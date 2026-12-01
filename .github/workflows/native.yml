@@ -74,6 +74,11 @@ jobs:
           echo "=== Cargo.lock ==="
           cat Cargo.lock
 
+      - name: Check the executable's resources
+        # build.rs downgrades a resource failure to a warning so the app still
+        # builds; this is what turns "the icon should be in there" into a fact.
+        run: pwsh -NoProfile -File .github/scripts/check-pe-resources.ps1
+
       - name: Publish the log
         # Always, not only on failure: the bench output and the decoded listing are
         # the evidence this milestone is judged on, and the log API is unreachable
