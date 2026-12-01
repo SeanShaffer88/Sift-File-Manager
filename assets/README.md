@@ -31,7 +31,7 @@ executable, which meant two files that had to stay equal; the native build now r
 |---|---|
 | `sift.ico`, `icon-*.png` | `native/build.rs` → `resgen` → the `.res` linked into `sift.exe` |
 | `icon-*.png`, `sift-icon-1024.png` | `public/manifest.webmanifest` and `public/index.html` |
-| `icon-256.png` | `native/src/lib.rs` as `ICON_PNG`, for the window class |
+| `icon-256.png` | `native/src/main.rs` as `ICON_PNG`, for the window itself and Alt-Tab |
 
 They are served by the engine at `/favicon.ico` and `/img/*`, mapped straight
 from this directory rather than copied into `public/`, so there is exactly one set

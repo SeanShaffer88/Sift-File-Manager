@@ -1,116 +1,172 @@
 # The native shell
 
-Sift 1.0.0 is a browser-rendered front end. Its own architecture doc named the
-next 10× as *"a GPUI or Win32+Direct2D front end over the same API."* This is
-that front end, in Rust, with the GPU path where the target platform puts it.
+A second front end for Sift: a file manager window for Windows, written in Rust.
+It browses the real file system without ever blocking the window on the disk, and
+lays the tags and folder colours from the Sift engine over what it lists.
 
 ```
-node tools/native-profile.mjs --dir workspace/Clients/Acme   # engine → binary profile
-cargo run --manifest-path native/Cargo.toml --release         # window
-cargo run -p sift-native --bin headless                       # frame bench, no display
+cd native
+cargo run --release -- [DIR]                      # the window; DIR defaults to your home folder
+cargo run --release -- DIR --dump                 # list DIR on standard output, no window
+cargo run --release -- DIR --profile FILE         # with tags and folder colours (see below)
+cargo run --release -p sift-bench -- --check      # what a key press and a frame cost
+
+cargo test --workspace                            # the adapters and the entry point
+cd nodeps && cargo test                           # the application itself; needs nothing but std
 ```
 
-## What is here
+Tags and colours live in the engine's database. `node tools/native-profile.mjs
+--dir SOME/FOLDER --out FILE` exports them as a snapshot, and `--profile FILE`
+loads it. The shell does not need the engine running, and does not need a
+snapshot to browse.
 
-| Path | Role | Needs a window? |
+## How it is put together
+
+```
+ native/nodeps/  standard library only,            native/  everything that needs more
+                 `unsafe` forbidden
+┌─────────────────────────────────────────┐      ┌──────────────────────────────────────────┐
+│ sift-core    the application: state,     │◀─────│ sift-render-egui   Scene → egui shapes   │
+│              commands, layout, and the   │      │                    egui input → core     │
+│              driver that runs it         │◀─────│ sift-platform      Win32: the only crate │
+│ sift-fs      std::fs behind a port, on   │      │                    with `unsafe`         │
+│              worker threads              │◀─────│ sift-native        main.rs: the window   │
+│ sift-resgen  writes the .res the linker  │      │ sift-bench         the cost harness      │
+│              embeds (icon, manifest)     │      └──────────────────────────────────────────┘
+└─────────────────────────────────────────┘
+```
+
+The inner workspace is the application. It has no file system, no clock, no
+threads of its own and no window: input arrives as data, and what comes out is
+data — a list of *effects* to perform and a *scene* to draw.
+
+```
+  input ──▶ App ──▶ effects ──▶ backends (worker threads) ──▶ events ──┐
+             ▲  │                                                      │
+             │  └──▶ layout ──▶ Scene + HitMap ──▶ a renderer          │
+             └─────────────────────────────────────────────────────────┘
+```
+
+| Crate | What it owns | Depends on | Tests |
+|---|---|---|---|
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 145 |
+| `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
+| `nodeps/resgen` | the Windows `.res` format | std | 17 |
+| `platform` | shell verbs, clipboard, drives and known folders | core, `windows-sys` | 9 on Linux, 20 on Windows |
+| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 33 |
+| `.` (`sift-native`) | the command line, `--dump`, and the window | all of the above, `eframe` | 10 on Linux, 9 on Windows |
+| `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
+
+Counts are as of 0.2.0; `cargo test` prints the current ones. Where the two
+platforms differ, it is because some tests can only run on one — Unix permission
+bits and symlinks on one side, the real shell and clipboard on the other.
+
+### What "standard library only" means, and how it is held
+
+`native/nodeps` is its own workspace. CI builds and tests it with an **empty
+cargo home and no network** (`CARGO_HOME=<empty dir> cargo test --offline
+--locked`): there is no registry index and no cached crate to resolve from, so a
+third-party dependency added to any of the three crates fails the build. Its
+committed `Cargo.lock` lists three packages and names no registry.
+
+### Third-party code
+
+Three crates, and `.github/scripts/check-no-deps.ps1` fails the build if a
+fourth appears without being added to its list:
+
+| Crate | Used for | Used by |
 |---|---|---|
-| `tools/native-profile.mjs` | Emit the binary profile from SQLite | no |
-| `native/src/profile.rs` | Decode it, strictly, borrowing the mapped bytes | no |
-| `native/src/view.rs` | Turn entries into rows with every string precomputed | no |
-| `native/src/shell.rs` | `ShellExecuteW`: open, reveal, the real context menu | Windows only |
-| `native/src/app.rs` | egui on wgpu: virtualised rows painted into the viewport | yes |
-| `native/src/bin/headless.rs` | Build/sort/frame costs at 1k, 10k and 100k rows | no |
+| `eframe` | the window, the event loop and the GPU surface (wgpu; Direct3D 12 on Windows) | `sift-native` |
+| `egui` | turning shapes into triangles, delivering input events, fonts | `render-egui`, `bench`, `sift-native` |
+| `windows-sys` | declarations of the Win32 functions; no wrapper layer | `platform`, on Windows |
 
-Three of the six are pure and are tested on every operating system. That split is
-not tidiness: it is what makes the milestone verifiable at all, because the place
-this was written had no Rust, no crates and no display.
+egui is used as a canvas and an event source and nothing else. None of its
+widgets, layout or interaction handling is involved: every rectangle, line and
+run of text on screen is placed by `sift-core`, and what a click means is decided
+there too. That is why the whole interface can be driven and inspected in tests
+with no window.
 
-## Why a binary profile instead of the HTTP API
+### `unsafe`
 
-The point of a native shell is that the first frame does not wait for a process
-to start. If the window opened and then asked a Node server for JSON, we would
-have rebuilt the browser's startup path with more steps. So the engine writes a
-sectioned binary file (documented at the top of `tools/native-profile.mjs`), and
-the shell maps it: names are borrowed `&str` slices into the map, not 100k
-`String` allocations before the first paint.
+Forbidden by the compiler in every target of every crate — libraries, binaries,
+tests and build scripts — with one exception: the module
+`platform/src/win32.rs`, which holds every foreign call behind functions that
+take and return ordinary Rust types. CI checks that the lint is still switched on
+everywhere and that there is still exactly one exemption.
 
-The format is versioned, every section is length-prefixed so unknown ones can be
-skipped, and the decoder rejects truncated or trailing bytes rather than painting
-a partial list. A file manager that shows *almost* the right metadata is worse
-than one that refuses.
+## What you can do in it
 
-## Why egui and not hand-written Direct2D
+Everything goes through one table of commands (`nodeps/core/src/command.rs`). A
+key, a button, a column header and the palette all name a command from that
+table, so there is no second way for anything to behave.
 
-Both are hardware accelerated on Windows — eframe's wgpu backend targets D3D12.
-The difference is what happens when something is wrong. Hand-written D2D and
-DirectComposition means COM vtable calls written against documentation, with no
-compiler in the development environment and a ten-minute CI round trip per
-mistake. That is not a design choice, it is a debugging strategy, and a bad one.
+| | |
+|---|---|
+| Move around | `Enter` open · `Backspace` or `Alt`+`↑` up · `Alt`+`←` / `→` back and forward · `F5` or `Ctrl`+`R` refresh |
+| Go somewhere | `Ctrl`+`L` or `Alt`+`D` edit the address (paste works) · click a breadcrumb · click a place in the sidebar |
+| Find | `Ctrl`+`F` filter this folder · type in the list to jump to a name |
+| Select | arrows, `Home`, `End`, `PageUp`, `PageDown`; with `Shift` to extend · click, `Ctrl`+click, `Shift`+click · `Ctrl`+`A` all · `Ctrl`+`I` invert |
+| Sort | click a column header, or pick a sort from the palette |
+| Files | `Enter` opens with the default program · `Ctrl`+`Shift`+`E` shows the item in Explorer · `Ctrl`+`Shift`+`C` copies its path |
+| View | `Ctrl`+`H` hidden files · `Ctrl`+`K` or `Ctrl`+`Shift`+`P` command palette · `F12` diagnostics |
+| Leave | `Esc` backs out one layer at a time · `Ctrl`+`Q` quits |
 
-The Win32 dependency is kept where it is indispensable and nowhere else:
-`ShellExecuteW` for the verbs, and the `IContextMenu` hand-off for the real
-context menu — the one thing a browser genuinely cannot do, because the menu
-belongs to the shell's own handlers (7-Zip, Git, "Send to", cloud placeholders).
+## What is not there
 
-If a later milestone moves to a custom D2D renderer, `app.rs` is the only file
-that changes. The profile, view model, tests and shell verbs stay.
+In rough order of how soon someone would notice:
 
-## Frame budget
+- **File names outside Latin, Greek and Cyrillic are drawn as empty boxes.** The
+  fonts bundled with egui have no glyphs for Chinese, Japanese, Korean, Hebrew,
+  Arabic, Thai or Devanagari, and only some emoji (measured: none of the sample
+  characters in those scripts, 1 of 3 emoji). The names are handled correctly —
+  listed, sorted, opened — but not legible. The fix is to load the system's fonts
+  as fallbacks, which needs no new dependency; right-to-left and shaped scripts
+  would then have glyphs but still not be laid out properly, because egui does
+  no text shaping.
+- **No file operations.** Nothing is copied, moved, renamed or deleted. This is
+  a browser of files, not yet a manager of them.
+- **No context menu.** The real one — the shell's own, with other programs'
+  entries in it — needs `IContextMenu`, which is not written.
+- **No screen-reader support.** The interface is drawn, not built from controls,
+  and exposes no accessibility tree. This is not a small gap.
+- **No live refresh.** A folder that changes on disk is not re-read until `F5`.
+- **Tags and colours are read-only, and only as fresh as the snapshot.**
+- **One layout, one window, one dark theme.** No dual pane, columns or tree; no
+  tabs; no light theme or high-contrast mode.
+- **No drag and drop, thumbnails, or search.**
 
-The rule from the web shell carries over and is enforced by a test:
+## What has and has not been verified
 
-> **No formatting on the paint path.** Every string a row shows is built when the
-> listing is rebuilt, off the frame. The paint loop lays out references only.
+Be clear about which is which.
 
-Rows are painted into the painter rather than composed from nested widgets, and
-only the rows intersecting the viewport are emitted, so a 100k-row folder costs
-the same per frame as a 100-row one.
+**Run and tested here, on Linux, headlessly.** The application core; the
+file-system workers against a real disk (including unreadable folders, broken
+links, names that are not Unicode, and ten thousand entries); the egui adapter
+against a real `egui::Context` and its real fonts; the command line and `--dump`;
+the cost harness; and the path from the engine's database through the snapshot to
+a tagged row (`test/native-e2e.test.mjs`).
 
-`headless` measures what a GPU-less runner can: profile decode, sort per key, and
-the layout+shape pass over a 40-row viewport. It does **not** measure
-rasterisation or present. The 8 ms p99 figure from the web shell is not claimed
-here until the shell's own frame instrumentation runs on a real device.
+**Compiled for Windows here, but run only by CI.** Everything in
+`platform/src/win32.rs`. CI runs the calls that cannot put a window on an
+unattended machine: errors for missing and malformed paths, a clipboard round
+trip, the list of places. Opening a real file and revealing one in Explorer are
+**not** exercised anywhere, because both open windows.
 
-## Verified, and how
+**Not compiled here at all.** The window itself: `eframe`, the event loop and
+the GPU. `src/main.rs` is type-checked locally against a stand-in with the same
+signatures; the real thing is built only by CI.
 
-There is no Rust toolchain, no crates.io access and no display in the
-environment this was written in. Saying "it builds" would therefore be a claim
-with no evidence behind it, so the evidence is CI:
+**Not verified by anyone.** How it looks. No person has run this on a Windows
+desktop, and there is no display where it was written. The layout is tested as
+geometry — what is drawn, where, and in which colour role — not as pixels. Treat
+the visual design as unproven. The same goes for the GPU's share of a frame,
+which the harness cannot see.
 
-- `.github/workflows/native.yml` builds, clippy-checks and tests on
-  `windows-latest`, decodes the fixture, runs the bench, and uploads `sift.exe`.
-- A second job does the same on `ubuntu-latest` for the portable half, which is
-  where the logic is actually edited.
+The toolchain used locally was an unofficial repackaging of Rust 1.100.1, run in
+a sandbox with no network and no access to this repository. Its results are a
+development aid. **CI, on GitHub's runners with the official toolchain, is the
+compiler of record**; the log of each run is pushed to the `ci-log-windows` and
+`ci-log-linux` refs.
 
-A green run is the only thing that counts as proof here. The run for a given
-commit is linked in the pull request.
-
-## Measured on windows-latest
-
-```
-n=1000    build  1.0 ms | sort avg  0.81 ms | frame median 0.103 ms max 2.448 ms
-n=10000   build  9.3 ms | sort avg  7.93 ms | frame median 0.106 ms max 1.747 ms
-n=100000  build 90.3 ms | sort avg 86.78 ms | frame median 0.105 ms max 1.904 ms
-```
-
-`frame` is layout+shape for a 40-row viewport with no rasterisation or present, so
-it is flat across 1k and 100k rows. `max` is the maximum of 30 frames, not a p99 —
-at n=30 a p99 *is* the maximum. `sort avg` is a full single-threaded re-sort of
-every row, which is why it is too slow to keep on the UI thread at 100k. Nothing
-here supports the brief's 8 ms p99 frame target; that needs instrumentation on a
-real device. See [../docs/NATIVE.md](../docs/NATIVE.md).
-
-## Known gaps
-
-- **Layouts.** The web shell has dual-pane, column and tree. The native shell has
-  one list and a sidebar; the other layouts are the next slice.
-- **Only two shortcuts are wired** (sort by name/size/modified) and the omnibar
-  is a text field that does not yet parse. Everything else is drawn, not wired.
-- **No drag and drop to other applications**, no thumbnails, no jump lists yet.
-  Those are `shell.rs` work and are the reason to be native at all.
-- **Tags are displayed, not edited.** The write path back to SQLite and NTFS ADS
-  is still the web shell's.
-- **Untested on a real Windows desktop.** The context menu in particular has a
-  known trap: `openas` is not the context-menu verb. `IContextMenu::QueryContextMenu`
-  plus `TrackPopupMenuEx` is the correct route and is the first item in the
-  follow-up list, because the current call opens a dialog rather than the menu.
+See [../docs/NATIVE.md](../docs/NATIVE.md) for the reasoning, the measurements,
+and what was found along the way.
