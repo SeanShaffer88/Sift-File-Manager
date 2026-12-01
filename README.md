@@ -349,7 +349,9 @@ The development sandbox has no Rust toolchain, no crates.io and no display, so
 `.github/workflows/native.yml` is therefore part of the deliverable: it runs
 clippy with `-D warnings`, a release build, 21 tests, the fixture decoded through
 the real `sift.exe`, and a frame-cost bench, on both `windows-latest` and
-`ubuntu-latest`. The `.exe` is uploaded as an artifact.
+`ubuntu-latest`. The `.exe` is uploaded as an artifact. The profile *writer* gets
+9 more tests in the main suite, so a change to the encoding fails `npm test`
+rather than shipping a shell that shows the wrong metadata.
 
 Because GitHub's log API is unreachable from the sandbox, each job also pushes its
 output to a `ci-log-windows` / `ci-log-linux` ref, so the compiler's own words can
@@ -444,7 +446,7 @@ public/
   js/decode.js           columnar decoding, lazy rows, cached collation
   js/perf.js             frame-work instrumentation
   js/icons.js            inline SVG
-test/                    43 tests
+test/                    52 tests
 tools/mkfixture.mjs      deterministic demo workspace + seeding
 tools/bench-cli.mjs      the five benchmarks, headless
 tools/native-profile.mjs engine → binary profile for the native shell
