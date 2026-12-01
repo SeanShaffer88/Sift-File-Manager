@@ -9,6 +9,8 @@ name = "sift-native"
 version = "0.1.0"
 edition = "2021"
 publish = false
+# Two binaries; `cargo run` should mean the shell, not the bench.
+default-run = "sift"
 
 # A virtual manifest would be cleaner, but a single crate with a lib+bin split
 # lets `cargo test` cover the pure logic on any OS and the Win32 shell only on
