@@ -12,7 +12,9 @@ name: native
 #
 # So each job tees its output and pushes it to a `ci-log-<os>` ref. git over https
 # works, so the compiler's own words come back. Losing that step would make this
-# project unmaintainable from a sandboxed editor.
+# project unmaintainable from a sandboxed editor. A pull request run writes
+# `ci-log-<os>-pr` instead: it runs beside the push run for the same commit, and
+# the two must not overwrite each other.
 #
 # What each part proves:
 #
@@ -33,7 +35,9 @@ name: native
 # first problem and hides the other four is an expensive way to learn one thing.
 # For the same reason clippy runs twice: once to say everything it has to say,
 # then again with warnings as errors. Enforced alone, it stops at the first crate
-# with a finding and never looks at the crates that depend on it.
+# with a finding and never looks at the crates that depend on it. And the tests
+# run with --no-fail-fast: without it one failing test hides every test binary
+# that would have run after it, which on Windows was the whole platform crate.
 
 on:
   push:
@@ -119,7 +123,7 @@ jobs:
           rm -rf "$empty" && mkdir -p "$empty"
           bad=""
           echo "=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===" | tee -a ../../ci.log
-          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked 2>&1 | tee -a ../../ci.log || bad="$bad test"
+          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked --no-fail-fast 2>&1 | tee -a ../../ci.log || bad="$bad test"
           echo "=== nodeps: clippy, everything it has to say ===" | tee -a ../../ci.log
           CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets 2>&1 | tee -a ../../ci.log || bad="$bad clippy-could-not-run"
           echo "=== nodeps: clippy, enforced ===" | tee -a ../../ci.log
@@ -144,7 +148,7 @@ jobs:
           echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
           cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log || bad="$bad clippy"
           echo "=== outer: test ===" | tee -a ../ci.log
-          cargo test --workspace $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
+          cargo test --workspace --no-fail-fast $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
           echo "=== outer: release build ===" | tee -a ../ci.log
           cargo build --release $locked 2>&1 | tee -a ../ci.log || bad="$bad release-build"
           if [ -n "$bad" ]; then echo "outer workspace failed:$bad" | tee -a ../ci.log; exit 1; fi
@@ -264,8 +268,11 @@ jobs:
       - name: Publish the log
         # Always, not only on failure: the bench output and the listing are the
         # evidence this is judged on, and the log API is unreachable from where
-        # the docs get written.
-        if: always()
+        # the docs get written. Except from a fork's pull request, whose token
+        # cannot write here: that would only fail a job over its own plumbing.
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/push-log.sh windows
 
       - name: Upload the binary
@@ -309,7 +316,7 @@ jobs:
           empty="$(mktemp -d)"
           bad=""
           echo "=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===" | tee -a ../../ci.log
-          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked 2>&1 | tee -a ../../ci.log || bad="$bad test"
+          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked --no-fail-fast 2>&1 | tee -a ../../ci.log || bad="$bad test"
           echo "=== nodeps: clippy, everything it has to say ===" | tee -a ../../ci.log
           CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets 2>&1 | tee -a ../../ci.log || bad="$bad clippy-could-not-run"
           echo "=== nodeps: clippy, enforced ===" | tee -a ../../ci.log
@@ -342,7 +349,7 @@ jobs:
           echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
           cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log || bad="$bad clippy"
           echo "=== outer: test ===" | tee -a ../ci.log
-          cargo test --workspace $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
+          cargo test --workspace --no-fail-fast $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
           if [ -n "$bad" ]; then echo "outer workspace failed:$bad" | tee -a ../ci.log; exit 1; fi
 
       - name: Run the real executable
@@ -415,7 +422,9 @@ jobs:
           fi
 
       - name: Publish the log
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/push-log.sh linux
 
       - name: Verdict

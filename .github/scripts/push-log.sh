@@ -11,9 +11,25 @@ os="${1:-unknown}"
 log="${GITHUB_WORKSPACE:-.}/ci.log"
 stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# A pull request run starts alongside the push run for the same commit, and
+# tests something slightly different: the merge with the base branch. Were both
+# to write one ref, the slower would overwrite the other, a reader could not
+# tell which they had, and now and then the two pushes would collide. So a pull
+# request run writes a ref of its own.
+ref="ci-log-${os}"
+if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+  ref="${ref}-pr"
+fi
+
 {
   echo "job: native / ${os}"
+  echo "event: ${GITHUB_EVENT_NAME:-?} (${GITHUB_REF:-?})"
   echo "commit: ${GITHUB_SHA:-?}"
+  # On a pull request the commit above is the merge that was tested; this is
+  # the branch commit that was merged into the base to make it.
+  if [ -n "${PR_HEAD_SHA:-}" ]; then
+    echo "merge of: ${PR_HEAD_SHA}"
+  fi
   echo "when: ${stamp}"
   echo "---"
   if [ -f "$log" ]; then
@@ -45,7 +61,7 @@ remote="https://x-access-token:${GITHUB_TOKEN:-}@github.com/${GITHUB_REPOSITORY}
 
 # A fresh orphan branch every run: no merge conflicts, no history to reconcile,
 # and a reader only ever needs the newest one.
-git checkout --orphan "ci-log-${os}" 2>/dev/null || git checkout -B "ci-log-${os}"
+git checkout --orphan "${ref}" 2>/dev/null || git checkout -B "${ref}"
 git rm -rf --cached . > /dev/null 2>&1 || true
 cp /tmp/report.txt "./ci-${os}.log"
 git add -f "./ci-${os}.log"
@@ -54,5 +70,18 @@ if [ -f /tmp/Cargo.lock.published ]; then
   git add -f "./ci-${os}.Cargo.lock"
 fi
 git -c user.name="sift-ci" -c user.email="ci@sift.local" \
-    commit -q -m "ci log: ${os} ${GITHUB_SHA:-?} (${stamp})"
-git push -q --force "$remote" "HEAD:refs/heads/ci-log-${os}" && echo "pushed ci-log-${os}"
+    commit -q -m "ci log: ${os} ${GITHUB_EVENT_NAME:-?} ${GITHUB_SHA:-?} (${stamp})"
+
+# The log is the evidence a run is judged on, so failing to publish it fails the
+# step. But a push can fail for reasons that pass in seconds, and a job should
+# not go red over one of those.
+for attempt in 1 2 3; do
+  if git push -q --force "$remote" "HEAD:refs/heads/${ref}"; then
+    echo "pushed ${ref}"
+    exit 0
+  fi
+  echo "push of ${ref} failed (attempt ${attempt} of 3)"
+  sleep $((attempt * 5))
+done
+echo "::error::could not publish ${ref}"
+exit 1

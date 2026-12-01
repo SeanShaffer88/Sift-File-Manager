@@ -260,8 +260,21 @@ mod tests {
         let here = std::env::current_dir().expect("a working directory");
         assert_eq!(start_dir(None, &[]), here);
         assert_eq!(start_dir(Some(Path::new("sub")), &places), here.join("sub"), "relative names are made absolute");
-        let missing = start_dir(Some(Path::new("/no/such/place")), &places);
-        assert_eq!(missing, PathBuf::from("/no/such/place"), "without asking whether it exists");
+
+        // An absolute name is kept exactly, and the disk is not asked whether
+        // it is there: that question belongs to the listing, which can answer
+        // it with a proper error. Built from the working directory so that it
+        // is absolute on whichever system this runs on.
+        let ghost = here.join("no").join("such").join("place");
+        assert!(!ghost.exists(), "the test needs a folder that is not there: {}", ghost.display());
+        assert_eq!(start_dir(Some(&ghost), &places), ghost, "without asking whether it exists");
+
+        // A name that starts at the root is absolute on Unix; on Windows it is
+        // missing its drive, and gets the current one. Either way what comes
+        // back is absolute and still ends the way it was written.
+        let rooted = start_dir(Some(Path::new("/no/such/place")), &places);
+        assert!(rooted.is_absolute(), "{} should be absolute", rooted.display());
+        assert!(rooted.ends_with("no/such/place"), "{} should end as it was written", rooted.display());
     }
 
     /// A scratch directory under the system's temporary one, removed on drop.
