@@ -360,7 +360,7 @@ impl Model {
             if !applies {
                 continue;
             }
-            if best.map_or(true, |b| key.len() > b.key.trim_end_matches('/').len()) {
+            if best.is_none_or(|b| key.len() > b.key.trim_end_matches('/').len()) {
                 best = Some(c);
             }
         }
