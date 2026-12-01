@@ -49,19 +49,19 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 145 on Linux, 144 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 160 on Linux, 163 on Windows |
 | `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 17 |
 | `platform` | shell verbs, clipboard, drives and known folders | core, `windows-sys` | 9 on Linux, 20 on Windows |
 | `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 33 |
-| `.` (`sift-native`) | the command line, `--dump`, and the window | all of the above, `eframe` | 10 on Linux, 9 on Windows |
+| `.` (`sift-native`) | the command line, `--dump`, and the window | all of the above, `eframe` | 11 on Linux, 10 on Windows |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 0.2.0, 228 on Linux and 236 on Windows, as CI ran them;
+Counts are as of 0.2.0, 244 on Linux and 256 on Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
-names that are not Unicode on one side; the hidden attribute, drive roots, the
-real shell and the clipboard on the other.
+names that are not Unicode on one side; drive letters and shares, the hidden
+attribute, the real shell and the clipboard on the other.
 
 ### What "standard library only" means, and how it is held
 
@@ -105,7 +105,7 @@ table, so there is no second way for anything to behave.
 | | |
 |---|---|
 | Move around | `Enter` open · `Backspace` or `Alt`+`↑` up · `Alt`+`←` / `→` back and forward · `F5` or `Ctrl`+`R` refresh |
-| Go somewhere | `Ctrl`+`L` or `Alt`+`D` edit the address (paste works) · click a breadcrumb · click a place in the sidebar |
+| Go somewhere | `Ctrl`+`L` or `Alt`+`D` edit the address (paste works; `..`, a relative path, or a bare drive such as `D:` mean what they do in Explorer) · click a breadcrumb · click a place in the sidebar |
 | Find | `Ctrl`+`F` filter this folder · type in the list to jump to a name |
 | Select | arrows, `Home`, `End`, `PageUp`, `PageDown`; with `Shift` to extend · click, `Ctrl`+click, `Shift`+click · `Ctrl`+`A` all · `Ctrl`+`I` invert |
 | Sort | click a column header, or pick a sort from the palette |
@@ -136,6 +136,8 @@ In rough order of how soon someone would notice:
 - **One layout, one window, one dark theme.** No dual pane, columns or tree; no
   tabs; no light theme or high-contrast mode.
 - **No drag and drop, thumbnails, or search.**
+- **The address bar does not expand `~` or `%VARIABLES%`**, and a folder you
+  reach by typing keeps the capitalisation you typed.
 
 ## What has and has not been verified
 
@@ -149,10 +151,11 @@ the cost harness; and the path from the engine's database through the snapshot t
 a tagged row (`test/native-e2e.test.mjs`).
 
 **Compiled for Windows here, but run only by CI.** Everything in
-`platform/src/win32.rs`. CI runs the calls that cannot put a window on an
-unattended machine: errors for missing and malformed paths, a clipboard round
-trip, the list of places. Opening a real file and revealing one in Explorer are
-**not** exercised anywhere, because both open windows.
+`platform/src/win32.rs`, and the tests of what an address with a drive or a
+share in it means, which have no meaning on Linux. CI runs the calls that cannot
+put a window on an unattended machine: errors for missing and malformed paths, a
+clipboard round trip, the list of places. Opening a real file and revealing one
+in Explorer are **not** exercised anywhere, because both open windows.
 
 **Not compiled here at all.** The window itself: `eframe`, the event loop and
 the GPU. `src/main.rs` is type-checked locally against a stand-in with the same

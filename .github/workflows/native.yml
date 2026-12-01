@@ -183,6 +183,10 @@ jobs:
           [ "$code" -eq 0 ] || fail "sift --dump exited $code"
           grep -q '^load: idle$' "$out" || fail "the dump does not report a finished load"
           grep -q 'sift\.ico$' "$out" || fail "the dump does not list assets/sift.ico"
+          # Asked for as ../assets. The folder is to be known by its own name: a
+          # '..' left in it becomes a breadcrumb, and breaks Up and tag matching.
+          grep -q '^dir: .*assets$' "$out" || fail "the dump does not name the folder it listed"
+          if grep -q '^dir: .*\.\.' "$out"; then fail "the folder is named with a '..' still in it"; fi
 
           echo "=== a folder that does not exist: exit 1, and the message names it ===" | tee -a ../ci.log
           run ./no-such-folder --dump
@@ -371,6 +375,10 @@ jobs:
           [ "$code" -eq 0 ] || fail "sift --dump exited $code"
           grep -q '^load: idle$' "$out" || fail "the dump does not report a finished load"
           grep -q 'sift\.ico$' "$out" || fail "the dump does not list assets/sift.ico"
+          # Asked for as ../assets. The folder is to be known by its own name: a
+          # '..' left in it becomes a breadcrumb, and breaks Up and tag matching.
+          grep -q '^dir: .*assets$' "$out" || fail "the dump does not name the folder it listed"
+          if grep -q '^dir: .*\.\.' "$out"; then fail "the folder is named with a '..' still in it"; fi
 
           echo "=== a folder that does not exist: exit 1, and the message names it ===" | tee -a ../ci.log
           run ./no-such-folder --dump

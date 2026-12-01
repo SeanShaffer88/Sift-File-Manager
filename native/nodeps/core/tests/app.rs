@@ -14,7 +14,7 @@ use sift_core::layout::{build, Frame, Metrics, ROW_H};
 use sift_core::meta::{ColorRule, Metadata, Tag};
 use sift_core::ports::{ClipboardError, ScanError, ShellError, ShellVerb};
 use sift_core::scene::{DrawCmd, FixedMeasure, Hit};
-use sift_core::state::{Effect, Event, Level, Load, Mode, INLINE_ORDER_LIMIT};
+use sift_core::state::{Config, Effect, Event, Level, Load, Mode, Place, INLINE_ORDER_LIMIT};
 use sift_core::theme::Theme;
 use sift_core::view::{Model, Sort, SortKey};
 use std::borrow::Cow;
@@ -25,6 +25,13 @@ const CTRL: Mods = Mods::CTRL;
 
 fn at_w() -> Harness {
     Harness::start(sample_fs(), "/w")
+}
+
+/// Open the address bar, type over what is there, and press Enter.
+fn go_to(h: &mut Harness, address: &str) {
+    h.key(CTRL, Key::Char('L'));
+    h.text(address);
+    h.press(Key::Enter);
 }
 
 fn v(names: &[&str]) -> Vec<String> {
@@ -560,6 +567,166 @@ fn the_address_bar_takes_absolute_relative_and_quoted_paths() {
     h.press(Key::Escape);
     assert_eq!(h.app.mode(), &Mode::Browse);
     assert!(h.at("/w/src"), "Escape abandons the edit");
+}
+
+// ---- addresses written the long way round ---------------------------------------
+//
+// The in-memory file system here knows a folder by its name and nothing else,
+// exactly as a tag does. Asked for "/w/Docs/.." it answers that there is no such
+// folder — so these tests fail if an address is ever kept the way it was typed.
+
+#[test]
+fn two_dots_in_the_address_go_where_up_goes() {
+    let mut h = Harness::start(sample_fs(), "/w/Docs");
+    go_to(&mut h, "..");
+
+    assert_eq!(h.app.load(), &Load::Idle);
+    assert!(h.at("/w"), "ended up in {}", h.app.dir().display());
+    assert_eq!(h.names(), v(&["Docs", "src", "a2.rs", "a10.rs", "b.txt", "notes.md"]));
+    let labels: Vec<&str> = h.app.crumbs().iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels.len(), 2, "the root and one folder: {labels:?}");
+    assert_eq!(labels[1], "w", "and no breadcrumb called '..'");
+
+    // Up leads further up. With the address kept as typed it led back down,
+    // into the folder that had just been left.
+    h.press(Key::Backspace);
+    assert!(h.at("/"), "ended up in {}", h.app.dir().display());
+
+    // And each of those was one step in the history, under its real name.
+    h.key(Mods::ALT, Key::Left);
+    assert!(h.at("/w"));
+    h.key(Mods::ALT, Key::Left);
+    assert!(h.at("/w/Docs"));
+    assert!(!h.app.can(Command::GoBack));
+}
+
+#[test]
+fn a_folder_reached_the_long_way_round_still_shows_its_tags() {
+    let meta = Metadata::new(
+        Vec::new(),
+        vec![Tag { id: 1, path: "Project/Urgent".into(), color: sift_core::geom::Color::rgb(255, 107, 107) }],
+        vec![("/w/b.txt".into(), vec![1]), ("/w/notes.md".into(), vec![1])],
+        false,
+    );
+    // Every way of writing "/w" from "/w/Docs" that is not simply its name.
+    let addresses =
+        ["..", "../", "..//.", "empty/../..", "/w/src/..", "/w//", "/w/./", "/w/Docs/./..", "/w/Docs/.././/"];
+    for address in addresses {
+        let mut h = Harness::start_with(sample_fs(), "/w/Docs", meta.clone(), (1180.0, 720.0));
+        let before = h.frame();
+        assert_eq!(before.iter().filter(|t| *t == "Urgent").count(), 1, "only the sidebar line, to begin with");
+
+        go_to(&mut h, address);
+
+        assert_eq!(h.app.load(), &Load::Idle, "{address:?}");
+        assert!(h.at("/w"), "{address:?} led to {}", h.app.dir().display());
+        let texts = h.frame();
+        assert_eq!(
+            texts.iter().filter(|t| *t == "Urgent").count(),
+            3,
+            "{address:?}: the two tagged files show their tag, as they do when the folder is reached by name"
+        );
+    }
+}
+
+#[test]
+fn the_folder_already_shown_written_another_way_is_refreshed_not_revisited() {
+    let mut h = Harness::start(sample_fs(), "/w/Docs");
+    for address in [".", "./", "../Docs", "empty/..", "/w/Docs/", "/w//Docs", "/w/src/../Docs/."] {
+        let scans = h.fs.scan_count();
+        go_to(&mut h, address);
+
+        assert_eq!(h.app.load(), &Load::Idle, "{address:?}");
+        assert!(h.at("/w/Docs"), "{address:?} led to {}", h.app.dir().display());
+        assert_eq!(h.fs.scan_count(), scans + 1, "{address:?} reads the folder again");
+        assert!(!h.app.can(Command::GoBack), "{address:?} is not somewhere new, so it is not history");
+        assert_eq!(h.app.dir().as_os_str(), "/w/Docs", "{address:?} must not respell where we already are");
+    }
+}
+
+#[test]
+fn a_start_folder_written_the_long_way_round_is_opened_under_its_own_name() {
+    let mut h = Harness::start(sample_fs(), "/w/src/../Docs/.");
+    assert_eq!(h.app.load(), &Load::Idle);
+    assert!(h.at("/w/Docs"), "started in {}", h.app.dir().display());
+    assert_eq!(h.names(), v(&["empty", "guide.md", "spec.pdf"]));
+    let labels: Vec<&str> = h.app.crumbs().iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(&labels[1..], &["w", "Docs"]);
+    h.press(Key::Backspace);
+    assert!(h.at("/w"));
+
+    // A start folder that needs nothing is kept exactly as it was given.
+    let h = at_w();
+    assert_eq!(h.app.dir().as_os_str(), "/w");
+}
+
+#[test]
+fn a_place_written_the_long_way_round_opens_and_is_known_by_its_own_name() {
+    let places = vec![
+        Place { label: "Sources".into(), path: PathBuf::from("/w/Docs/../src/.") },
+        Place { label: "Plain".into(), path: PathBuf::from("/w/Docs") },
+    ];
+    let cfg = Config {
+        start: PathBuf::from("/w"),
+        places,
+        meta: Metadata::default(),
+        now_ms: T0,
+        size: (1180.0, 720.0),
+    };
+    let mut h = Harness::start_from(sample_fs(), cfg);
+    assert_eq!(h.app.places()[0].path, Path::new("/w/src"));
+    assert_eq!(h.app.places()[1].path.as_os_str(), "/w/Docs", "one that needs nothing is not respelled");
+
+    h.click(Hit::Place(0));
+    assert_eq!(h.app.load(), &Load::Idle);
+    assert!(h.at("/w/src"), "ended up in {}", h.app.dir().display());
+    assert_eq!(h.names(), v(&["main.rs"]));
+}
+
+/// Drives, shares and a second separator exist only on Windows, so this can
+/// only be run there. The addresses are ones a person would really type, and
+/// each folder must end up spelled exactly as Explorer would show it.
+#[cfg(windows)]
+#[test]
+fn on_windows_an_address_may_name_a_drive_or_leave_it_out() {
+    let fs = FakeFs::default();
+    fs.dir(r"C:\", vec![Entry::dir("Users", None), Entry::dir("Windows", None)]);
+    fs.dir(r"C:\Users", vec![Entry::dir("sean", None), Entry::dir("bob", None)]);
+    fs.dir(r"C:\Users\sean", vec![Entry::file("notes.txt", Some(1), Some(T0))]);
+    fs.dir(r"C:\Users\bob", vec![]);
+    fs.dir(r"C:\Windows", vec![]);
+    fs.dir(r"D:\", vec![Entry::dir("work", None)]);
+    fs.dir(r"D:\work", vec![]);
+    let mut h = Harness::start(fs, r"C:\Users\sean");
+    assert_eq!(h.app.load(), &Load::Idle);
+    assert_eq!(h.app.dir().as_os_str(), r"C:\Users\sean");
+
+    // Each address is typed in the folder the one before it led to.
+    let steps = [
+        ("..", r"C:\Users"),
+        ("sean", r"C:\Users\sean"),
+        (r"..\bob", r"C:\Users\bob"),
+        (r"\Windows", r"C:\Windows"), // rooted but no drive: the drive we are on
+        ("D:", r"D:\"),               // a bare drive: its root
+        ("work", r"D:\work"),         // which is only found if the root is really there
+        (r"..\..\..", r"D:\"),        // as far up as a drive goes
+        ("D:work", r"D:\work"),       // no root written: from the root
+        ("C:/Users/sean/../bob/", r"C:\Users\bob"),
+        (r"C:\Users\\sean\.", r"C:\Users\sean"),
+    ];
+    for (address, expected) in steps {
+        go_to(&mut h, address);
+        assert_eq!(h.app.load(), &Load::Idle, "{address:?} did not find {expected:?}");
+        assert_eq!(h.app.dir().as_os_str(), expected, "after typing {address:?}");
+        let labels: Vec<&str> = h.app.crumbs().iter().map(|c| c.label.as_str()).collect();
+        assert!(!labels.iter().any(|l| *l == ".." || *l == "."), "{address:?} left a breadcrumb {labels:?}");
+    }
+
+    // At a drive root there is one breadcrumb, the drive, and nothing above it.
+    go_to(&mut h, "D:");
+    let labels: Vec<&str> = h.app.crumbs().iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, vec![r"D:\"]);
+    assert!(!h.app.can(Command::GoUp));
 }
 
 #[test]

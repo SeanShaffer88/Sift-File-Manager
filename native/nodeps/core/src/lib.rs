@@ -14,6 +14,7 @@
 //! | Module      | Owns                                                        |
 //! |-------------|-------------------------------------------------------------|
 //! | `entry`     | what a directory contains                                   |
+//! | `paths`     | bringing a path someone wrote into the form that is kept    |
 //! | `meta`      | folder colours and tags laid over a listing                 |
 //! | `profile`   | decoding the metadata snapshot the Node engine exports      |
 //! | `view`      | rows: formatted once, then only re-ordered                  |
@@ -42,6 +43,7 @@ pub mod geom;
 pub mod input;
 pub mod layout;
 pub mod meta;
+pub mod paths;
 pub mod perf;
 pub mod ports;
 pub mod profile;

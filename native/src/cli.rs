@@ -102,6 +102,12 @@ pub fn now_ms() -> i64 {
 
 /// Where to start: the folder that was asked for, made absolute; otherwise the
 /// first sidebar place (the home folder); otherwise wherever the process is.
+///
+/// Making a path absolute needs the working directory, which is why it happens
+/// here and not in the core. Resolving the `..` in it does not, and the core
+/// does that itself for every path it is given (`sift_core::paths::tidy`) — on
+/// Unix `absolute` leaves `..` alone, so `sift ../assets` arrives there as
+/// `/…/native/../assets`.
 pub fn start_dir(asked: Option<&Path>, places: &[Place]) -> PathBuf {
     match asked {
         // `absolute` only joins and tidies: it does not touch the disk, so a
@@ -139,7 +145,9 @@ pub fn dump(cfg: Config, timeout: Duration) -> Result<String, String> {
         // the dump has returned has nobody to tell, and that is fine.
         let _ = tx.send(());
     });
-    let dir = cfg.start.clone();
+    // Named the way the application will name it, so that a message about it
+    // and the listing of it agree.
+    let dir = sift_core::paths::tidy(&cfg.start);
     let workers: Box<dyn Backend> = Box::new(Workers::new(Arc::new(StdScanner), wake));
     let mut driver = Driver::new(cfg, vec![workers]);
 
@@ -322,6 +330,25 @@ mod tests {
         assert!(rows[1].starts_with("Zip") && rows[1].contains("3.0 MB") && rows[1].ends_with("big.zip"), "{}", rows[1]);
         assert!(rows[2].starts_with("Doc") && rows[2].contains("8 B") && rows[2].ends_with("notes.md"), "{}", rows[2]);
         assert!(!text.lines().any(|l| l.ends_with(' ')), "no trailing spaces");
+    }
+
+    #[test]
+    fn dump_names_the_folder_itself_however_roundabout_the_way_it_was_asked_for() {
+        let scratch = Scratch::new("roundabout");
+        fs::create_dir(scratch.0.join("sub")).expect("mkdir");
+        fs::write(scratch.0.join("here.txt"), b"x").expect("write");
+
+        // The way a command line gives it: through `start_dir`, then the core.
+        let asked = scratch.0.join("sub").join("..").join(".");
+        let text = dump(settings(&asked), DUMP_TIMEOUT).expect("the folder lists");
+        let first = text.lines().next().expect("a first line");
+        assert_eq!(first, format!("dir: {}", scratch.0.display()), "its own name, with no detour left in it");
+        assert!(text.lines().any(|l| l.ends_with("here.txt")), "{text}");
+
+        // A folder that is not there is named the same way in the complaint.
+        let gone = scratch.0.join("sub").join("..").join("not-here");
+        let message = dump(settings(&gone), DUMP_TIMEOUT).expect_err("there is nothing to list");
+        assert!(message.contains("not-here") && !message.contains(".."), "{message}");
     }
 
     #[test]

@@ -117,8 +117,13 @@ impl Harness {
             Place { label: "Workspace".into(), path: PathBuf::from("/w") },
             Place { label: "Docs".into(), path: PathBuf::from("/w/Docs") },
         ];
-        let (app, fx) =
-            App::new(Config { start: PathBuf::from(dir), places, meta, now_ms: T0, size });
+        Harness::start_from(fs, Config { start: PathBuf::from(dir), places, meta, now_ms: T0, size })
+    }
+
+    /// Start from a configuration made by hand, for tests about what a
+    /// configuration may contain.
+    pub fn start_from(fs: FakeFs, cfg: Config) -> Harness {
+        let (app, fx) = App::new(cfg);
         let mut h =
             Harness { app, fs, hits: HitMap::default(), outbox: Vec::new(), queue: Vec::new(), now: T0 };
         h.accept(fx);

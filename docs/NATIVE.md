@@ -26,7 +26,7 @@ empty boxes, and nobody could have known without a display.
 | Interactions | a few sort shortcuts | 33 commands in one registry, with a palette |
 | Disk and shell work | on the window's thread | never on the window's thread |
 | `unsafe` | a convention | a compile error outside one file |
-| Rust tests | 38 | 228 on Linux, 236 on Windows |
+| Rust tests | 38 | 244 on Linux, 256 on Windows |
 
 ## The rules it is built on
 
@@ -126,6 +126,7 @@ claim below about Windows, clippy or the real window comes from CI.
 | Core, file-system workers, resource writer | run | run, with an empty cargo home |
 | egui adapter | run against real egui | run |
 | Win32 module | type-checked for Windows | run on Windows |
+| Addresses with drives and shares (`D:`, `\\server\share`) | type-checked for Windows | run on Windows |
 | The window (`eframe`) | type-checked against a stand-in | built and linked |
 | clippy | not available | run, warnings are errors |
 | Opening a file, revealing one in Explorer | — | not run: both open windows |
@@ -142,6 +143,8 @@ several were checked by breaking the code they guard and confirming they notice:
 | The shell spells lookup paths differently from the engine | the database-to-row test: `Drafts` instead of `Drafts  #Urgent  (coloured)` |
 | The icon writer stores the width in both size bytes | the group-icon test, once it had a non-square image |
 | `unsafe` added outside the Win32 module | the compiler, in seven places |
+| A typed address, the start folder, or a sidebar place kept as written | an application test for each, through the address bar and the sidebar |
+| A path whose text hides a doubled separator left alone | the tag test: one tag shown where there are three |
 
 ## Measured
 
@@ -244,6 +247,24 @@ Most of what follows was found by running something rather than by reading it.
     `version.rc2` described the icon and version a second time, by hand, for a
     tool the build does not run. One named an icon file that did not exist; the
     other still said 0.1. They are gone, and a test keeps them gone.
+13. **An address kept the way it was typed.** The first complete CI run printed
+    the folder it had listed as `…/native/../assets`. The listing was right, so
+    nothing failed, and that was the problem: a path was being kept exactly as
+    it arrived, and three things read its text afterwards. The breadcrumbs grew
+    a segment called `..`. Up, from `C:\Users\you\..`, led *into* `you`. And a
+    tag is matched on the text of a path, so the same file reached the long way
+    round had none. Typing `..` in the address bar did all of that on Windows,
+    and typing `D:` gave a folder with no root, whose children were then
+    `D:name`. Every path from outside — the command line, the address bar, the
+    sidebar's places — now goes through one function (`nodeps/core/src/paths.rs`)
+    before the application holds it, so `..` goes where Up goes and `D:` is
+    `D:\`.
+
+    Two more cases came from writing its tests, not from the report. A doubled
+    separator and a `.` in the middle of an address are passed over by
+    `Path::components()`, so they survive every comparison of paths and still
+    change the text. With that one rule taken out, `/w//` lists the right
+    folder and shows one tag where there are three.
 
 ## What is deliberately not done
 
@@ -259,6 +280,10 @@ The ones that shape what comes next:
   handlers.
 - **Accessibility.** A drawn interface exposes nothing to a screen reader.
 - **Writing metadata**, live refresh, the other layouts, drag and drop.
+- **Asking the disk what an address means.** An address is tidied as text: `..`
+  is the folder Up goes to, which beside a symbolic link is not the folder the
+  kernel would pick. A typed address keeps the capitalisation it was typed
+  with, and `~` and `%VARIABLES%` are not expanded.
 - **A person at a Windows desktop.** Nobody has looked at this. The layout is
   tested as geometry, not as pixels.
 

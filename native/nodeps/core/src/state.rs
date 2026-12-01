@@ -22,6 +22,7 @@ use crate::geom::{Color, Point};
 use crate::input::{Chord, InputEvent, Key, Mods, PointerButton};
 use crate::layout::{Metrics, ROW_H};
 use crate::meta::Metadata;
+use crate::paths;
 use crate::ports::{ClipboardError, ScanError, ShellError, ShellVerb};
 use crate::scene::{Hit, HitMap};
 use crate::selection::Selection;
@@ -33,7 +34,7 @@ use std::sync::Arc;
 /// Listings up to this many entries are re-sorted and re-filtered on the calling
 /// thread; larger ones go to a worker and the old order stays on screen until the
 /// new one arrives. Measured cost at the limit is well under a millisecond-scale
-/// frame; `headless` prints the real figures.
+/// frame; `sift-bench` prints the real figures.
 pub const INLINE_ORDER_LIMIT: usize = 5_000;
 
 const DOUBLE_CLICK_MS: i64 = 500;
@@ -242,6 +243,11 @@ struct PendingOrder {
 }
 
 /// What to start with.
+///
+/// `start` and the places are paths from outside — a command line, an
+/// environment variable — so they are tidied on the way in ([`paths::tidy`]).
+/// They should be absolute: the core has no working directory to resolve a
+/// relative one against.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub start: PathBuf,
@@ -329,7 +335,7 @@ impl App {
     /// Start in `cfg.start`. The returned effects ask for its listing; until that
     /// arrives the list is empty and says it is loading.
     pub fn new(cfg: Config) -> (App, Vec<Effect>) {
-        let start = cfg.start.clone();
+        let start = paths::tidy(&cfg.start);
         let mut app = App::blank(cfg, Model::empty(start.clone()));
         let mut fx = Vec::new();
         app.begin_load(start, Intent::Initial, &mut fx);
@@ -356,7 +362,10 @@ impl App {
             failure: String::new(),
             failure_hint: "",
             meta: Arc::new(cfg.meta),
-            places: cfg.places,
+            // Tidied for the same reason as the start folder: a place is where a
+            // click on it goes, and the sidebar marks the one that is current by
+            // comparing it with where the application is.
+            places: cfg.places.into_iter().map(|p| Place { path: paths::tidy(&p.path), ..p }).collect(),
             crumbs,
             mode: Mode::Browse,
             load: Load::Idle,
@@ -779,14 +788,23 @@ impl App {
 
     /// A path typed into the address bar. Relative paths are taken from the
     /// current directory; surrounding quotes (as "Copy as path" adds) are removed.
+    ///
+    /// What was typed is tidied before anything is done with it, so `..` goes
+    /// where Up goes, `.` is the folder already shown, and on Windows `D:` is the
+    /// root of that drive. Kept as typed, `..` would become part of the current
+    /// folder's name: a breadcrumb called `..`, an Up that leads back down, and
+    /// tags that no longer match because the text of the path has changed.
     fn go_to_typed(&mut self, typed: &str, fx: &mut Vec<Effect>) {
         let trimmed = typed.trim().trim_matches('"').trim();
         if trimmed.is_empty() {
             return;
         }
         let path = Path::new(trimmed);
+        // `join` already does the right thing with the two half-absolute forms
+        // Windows has: `\Users` keeps the current drive, and `D:work` replaces
+        // the whole path, leaving the missing root for `tidy` to supply.
         let dir = if path.is_absolute() { path.to_path_buf() } else { self.dir().join(path) };
-        self.navigate(dir, fx);
+        self.navigate(paths::tidy(&dir), fx);
     }
 
     fn begin_load(&mut self, dir: PathBuf, intent: Intent, fx: &mut Vec<Effect>) {
