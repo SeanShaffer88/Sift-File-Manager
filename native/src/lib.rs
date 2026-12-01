@@ -4,6 +4,7 @@
 //!
 //!   profile  — decode the binary the generator wrote. Pure, testable anywhere.
 //!   view     — turn a profile into fully formatted rows. Pure, testable anywhere.
+//!   selection — multi-select arithmetic. Pure, and where users lose work.
 //!   shell    — Win32 verbs (open/reveal/context menu). Blocking, off-thread.
 //!   app      — egui-on-wgpu painting. The only part that needs a window.
 //!
@@ -14,6 +15,7 @@
 
 pub mod app;
 pub mod profile;
+pub mod selection;
 pub mod shell;
 pub mod view;
 

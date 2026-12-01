@@ -13,7 +13,15 @@
 //!    scrolled frame near the 8 ms p99 target.
 
 use crate::profile::Rgb;
+use crate::selection::Selection;
 use crate::view::{format_size, Column, Model, Row, SortKey};
+
+/// Modifier state captured at click time.
+#[derive(Debug, Clone, Copy, Default)]
+struct ClickMods {
+    ctrl: bool,
+    shift: bool,
+}
 
 const ROW_H: f32 = 26.0;
 const HEAD_H: f32 = 30.0;
@@ -26,7 +34,8 @@ fn color(rgb: Rgb) -> egui::Color32 {
 
 pub struct SiftApp {
     pub model: Model,
-    pub selected: Option<usize>,
+    pub selection: Selection,
+    /// Row the keyboard moved to, so the scroll area can follow it once per frame.
     pub scroll_to: Option<usize>,
     pub last_status: String,
     pub history: Vec<String>,
@@ -38,19 +47,32 @@ impl SiftApp {
         SiftApp {
             history: vec![model.profile.dir.clone()],
             history_pos: 0,
+            selection: Selection::new(model.rows.len()),
             model,
-            selected: None,
             scroll_to: None,
             last_status: String::new(),
         }
     }
 
     pub fn select(&mut self, row: usize) {
-        self.selected = Some(row);
+        self.selection.select_only(row);
     }
 
     pub fn selected_row(&self) -> Option<&Row> {
-        self.selected.and_then(|i| self.model.rows.get(i))
+        self.selection.lead().and_then(|i| self.model.rows.get(i))
+    }
+
+    /// One line describing the selection, because "3 of 18 selected" is the only
+    /// reassurance a user gets before an irreversible action.
+    pub fn selection_line(&self) -> String {
+        match self.selection.count() {
+            0 => String::new(),
+            1 => self
+                .selected_row()
+                .map(|r| r.name.clone())
+                .unwrap_or_else(|| "1 selected".to_string()),
+            n => format!("{n} selected"),
+        }
     }
 
     /// Status line: counts come from the model, which computes them on rebuild.
@@ -196,18 +218,25 @@ impl SiftApp {
         // Interactions are collected and applied after the scroll area closes.
         // A row painter that takes `&mut self` cannot run inside a closure that
         // already borrows `self.model`, which is the shape the compiler rejected.
-        let mut clicked: Option<usize> = None;
+        let mut clicked: Option<(usize, ClickMods)> = None;
         let mut opened: Option<String> = None;
-        let selected = self.selected;
+        let selection = &self.selection;
 
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show_rows(ui, ROW_H, row_count, |ui, range| {
                 for idx in range {
                     let Some(row) = selected_row(&self.model, idx) else { continue };
-                    let resp = paint_row(ui, row, idx, full, selected == Some(idx));
+                    let resp = paint_row(ui, row, idx, full, selection.contains(idx));
                     if resp.clicked() {
-                        clicked = Some(idx);
+                        // The modifiers come from the response, not a global read:
+                        // a click queued while the pointer sat still should act on
+                        // the state at click time.
+                        let m = ClickMods {
+                            ctrl: ui.input(|i| i.modifiers.command),
+                            shift: ui.input(|i| i.modifiers.shift),
+                        };
+                        clicked = Some((idx, m));
                     }
                     // Double-click is the shell's default verb. Dispatch goes to a
                     // worker in the real shell; here it records the intent so the
@@ -218,8 +247,17 @@ impl SiftApp {
                 }
             });
 
-        if let Some(i) = clicked {
-            self.selected = Some(i);
+        if let Some((i, m)) = clicked {
+            // Explorer's rules, exactly: plain replaces, ctrl toggles, shift
+            // extends from the anchor.
+            if m.shift {
+                self.selection.extend_to(i);
+            } else if m.ctrl {
+                self.selection.toggle(i);
+            } else {
+                self.selection.select_only(i);
+            }
+            self.scroll_to = Some(i);
         }
         if let Some(name) = opened {
             self.last_status = format!("open \u{2192} {name}");
@@ -345,6 +383,11 @@ fn paint_row(ui: &mut egui::Ui, row: &Row, idx: usize, full: f32, selected: bool
     resp
 }
 
+/// Row count for a model, named so the call sites read as intent.
+fn len_of(m: &Model) -> usize {
+    m.rows.len()
+}
+
 fn crumbs_for(root: &str, dir: &str) -> Vec<(String, String)> {
     let rel = dir.strip_prefix(root).unwrap_or(dir).trim_start_matches('/');
     let mut out = vec![(
@@ -377,7 +420,13 @@ impl eframe::App for SiftApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
-                    ui.label(egui::RichText::new(self.status_line()).size(11.5).weak());
+                    let line = self.status_line();
+                    ui.label(egui::RichText::new(line).size(11.5).weak());
+                    let sel = self.selection_line();
+                    if !sel.is_empty() {
+                        ui.label(egui::RichText::new("\u{00B7}").size(11.5).weak());
+                        ui.label(egui::RichText::new(sel).size(11.5));
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(10.0);
                         if !self.last_status.is_empty() {
@@ -400,21 +449,73 @@ impl eframe::App for SiftApp {
             self.rows(ui);
         });
 
-        // Keyboard-first: the shortcuts the web shell documents, mapped to the
-        // same actions. Sorting is the only one wired to real data so far.
+        // Keyboard-first. Sorting and selection are wired to real data; the rest
+        // of the shortcut map from the web shell is still to come (see README).
+        let mut resort: Option<SortKey> = None;
+        let mut clear_filter = false;
+        let mut select_all = false;
+        let mut invert = false;
+        let mut nav: Option<isize> = None;
+        let mut shift = false;
+        let len = self.model.rows.len();
         ctx.input(|i| {
-            if i.key_pressed(egui::Key::N) && i.modifiers.command {
-                self.model.set_sort(SortKey::Name);
+            let cmd = i.modifiers.command;
+            if cmd && i.key_pressed(egui::Key::N) {
+                resort = Some(SortKey::Name);
             }
-            if i.key_pressed(egui::Key::S) && i.modifiers.command {
-                self.model.set_sort(SortKey::Size);
+            if cmd && i.key_pressed(egui::Key::S) {
+                resort = Some(SortKey::Size);
             }
-            if i.key_pressed(egui::Key::M) && i.modifiers.command {
-                self.model.set_sort(SortKey::Modified);
+            if cmd && i.key_pressed(egui::Key::M) {
+                resort = Some(SortKey::Modified);
+            }
+            if cmd && i.key_pressed(egui::Key::A) {
+                select_all = true;
+            }
+            if cmd && i.key_pressed(egui::Key::I) {
+                invert = true;
             }
             if i.key_pressed(egui::Key::Escape) {
-                self.model.set_filter("");
+                clear_filter = true;
+            }
+            shift = i.modifiers.shift;
+            if i.key_pressed(egui::Key::ArrowDown) {
+                nav = Some(1);
+            }
+            if i.key_pressed(egui::Key::ArrowUp) {
+                nav = Some(-1);
+            }
+            if i.key_pressed(egui::Key::PageDown) {
+                nav = Some(12);
+            }
+            if i.key_pressed(egui::Key::PageUp) {
+                nav = Some(-12);
             }
         });
+
+        if let Some(k) = resort {
+            self.model.set_sort(k);
+            // A new order is a new set of indices; keeping the old selection would
+            // point at different files.
+            self.selection.resize(len_of(&self.model));
+            self.scroll_to = None;
+        }
+        if clear_filter {
+            self.model.set_filter("");
+            self.selection.resize(len_of(&self.model));
+        }
+        if select_all {
+            self.selection.resize(len);
+            self.selection.select_all();
+        }
+        if invert {
+            self.selection.resize(len);
+            self.selection.invert();
+        }
+        if let Some(d) = nav {
+            if self.selection.move_lead(d, shift, len) {
+                self.scroll_to = self.selection.lead();
+            }
+        }
     }
 }
