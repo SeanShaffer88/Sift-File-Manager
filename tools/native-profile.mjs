@@ -119,8 +119,10 @@ function section(type, fill) {
 export function buildProfile({ dbFile, dir, root, limit = 512 }) {
   const db = openDb(dbFile);
   try {
-    const absRoot = root || db.get?.('root') || ROOT_DIR + '/workspace';
-    const absDir = dir || absRoot;
+    // Normalise: a profile with `native/../workspace` in it makes every
+    // prefix match depend on how the caller spelled the path.
+    const absRoot = path.resolve(root || db.get?.('root') || path.join(ROOT_DIR, 'workspace'));
+    const absDir = path.resolve(dir || absRoot);
 
     // --- entries -----------------------------------------------------------
     let names;

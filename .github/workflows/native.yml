@@ -68,6 +68,11 @@ jobs:
           cargo test -- --nocapture 2>&1 | tee -a ../ci.log
           cargo run --release -- --dump 2>&1 | tee -a ../ci.log
           cargo run --release --bin headless 2>&1 | tee -a ../ci.log
+          # The resolved dependency graph travels back through the log ref so it
+          # can be committed: without a lockfile, a rebuild months later silently
+          # picks up whatever patch releases exist.
+          echo "=== Cargo.lock ==="
+          cat Cargo.lock
 
       - name: Publish the log
         # Always, not only on failure: the bench output and the decoded listing are

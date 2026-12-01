@@ -58,10 +58,18 @@ fn pstr(v: &mut Vec<u8>, s: &str) {
     v.extend_from_slice(s.as_bytes());
 }
 
-fn pct(mut v: Vec<f64>, p: f64) -> f64 {
+/// Median and maximum, not a percentile.
+///
+/// The web shell shipped a "p99" computed from four samples once; at n=30 a p99
+/// *is* the maximum with extra syllables, which makes it sound like a tail
+/// measurement while being a single unlucky frame. Report what was measured.
+fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let i = ((v.len() - 1) as f64 * p).round() as usize;
-    v[i]
+    v[v.len() / 2]
+}
+
+fn max(v: &[f64]) -> f64 {
+    v.iter().copied().fold(f64::MIN, f64::max)
 }
 
 fn main() {
@@ -107,12 +115,12 @@ fn main() {
         }
 
         println!(
-            "n={:<7} build {:>7.1} ms | sort avg {:>6.2} ms | frame p50 {:>6.2} ms p99 {:>6.2} ms (frames={})",
+            "n={:<7} build {:>7.1} ms | sort avg {:>6.2} ms | frame median {:>6.3} ms max {:>6.3} ms (frames={})",
             n,
             build_ms,
             sort_ms.iter().sum::<f64>() / sort_ms.len() as f64,
-            pct(frame_ms.clone(), 0.50),
-            pct(frame_ms.clone(), 0.99),
+            median(frame_ms.clone()),
+            max(&frame_ms),
             FRAMES,
         );
     }
