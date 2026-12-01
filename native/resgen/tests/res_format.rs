@@ -19,10 +19,13 @@ fn records(bytes: &[u8]) -> Vec<Record> {
     while i < bytes.len() {
         let data_len = u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
         let header_len = u32::from_le_bytes(bytes[i + 4..i + 8].try_into().unwrap()) as usize;
-        let header = &bytes[i + 8..i + 8 + header_len];
-        let data_start = i + 8 + header_len;
+        // HeaderSize counts the size prefix, so the header body is header_len - 8
+        // bytes and the data starts at 8 + header_len from the entry.
+        let header = &bytes[i + 8..i + header_len];
+        let data_start = i + 8 + (header_len - 8);
         let data = &bytes[data_start..data_start + data_len];
-        let padding = data_len % 2;
+        // Entries are DWORD aligned, not 16-bit aligned.
+        let padding = (4 - (data_len % 4)) % 4;
         out.push(Record {
             data_len,
             header_len,
@@ -90,7 +93,7 @@ fn read_name(header: &[u8], at: &mut usize) -> TName {
 }
 
 #[test]
-fn a_record_is_data_then_a_header_and_the_header_size_excludes_padding() {
+fn a_record_is_data_then_a_header_and_header_size_includes_the_prefix() {
     let data = [0xABu8; 5];
     let bytes = write(&[Resource::new(RT_MANIFEST, Name::Id(1), &data)]);
 
@@ -192,7 +195,17 @@ fn a_group_icon_names_every_image_and_encodes_256_as_zero() {
             *id,
             "the id must match the RT_ICON record it points at, or the icon is blank"
         );
-        assert_eq!(u16::from_le_bytes([group[e + 4], group[e + 5]]), *bits);
+        // Width, height, colour count, reserved: 4 bytes, then planes, then bits.
+        assert_eq!(
+            u16::from_le_bytes([group[e + 4], group[e + 5]]),
+            1,
+            "planes"
+        );
+        assert_eq!(
+            u16::from_le_bytes([group[e + 6], group[e + 7]]),
+            *bits,
+            "bit count of image {i}"
+        );
     }
     assert_eq!(MAIN_ICON_GROUP_ID, 1, "the group Explorer loads by default");
 }
