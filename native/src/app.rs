@@ -193,137 +193,156 @@ impl SiftApp {
     fn rows(&mut self, ui: &mut egui::Ui) {
         let full = ui.available_width();
         let row_count = self.model.rows.len();
+        // Interactions are collected and applied after the scroll area closes.
+        // A row painter that takes `&mut self` cannot run inside a closure that
+        // already borrows `self.model`, which is the shape the compiler rejected.
+        let mut clicked: Option<usize> = None;
+        let mut opened: Option<String> = None;
+        let selected = self.selected;
+
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show_rows(ui, ROW_H, row_count, |ui, range| {
                 for idx in range {
-                    let Some(row) = self.model.rows.get(idx) else { continue };
-                    self.row(ui, row, idx, full);
+                    let Some(row) = selected_row(&self.model, idx) else { continue };
+                    let resp = paint_row(ui, row, idx, full, selected == Some(idx));
+                    if resp.clicked() {
+                        clicked = Some(idx);
+                    }
+                    // Double-click is the shell's default verb. Dispatch goes to a
+                    // worker in the real shell; here it records the intent so the
+                    // status bar can prove the hit test worked.
+                    if resp.double_clicked() {
+                        opened = Some(row.name.clone());
+                    }
                 }
             });
-    }
 
-    fn row(&mut self, ui: &mut egui::Ui, row: &Row, idx: usize, full: f32) {
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(full, ROW_H), egui::Sense::click());
-        let painter = ui.painter_at(rect);
-        let selected = self.selected == Some(idx);
-        let bg = if selected {
-            egui::Color32::from_rgb(0x2b, 0x37, 0x55)
-        } else if let Some(t) = row.tint {
-            color(t)
-        } else if idx % 2 == 1 {
-            egui::Color32::from_rgb(0x1a, 0x1e, 0x26)
-        } else {
-            egui::Color32::from_rgb(0x18, 0x1b, 0x22)
-        };
-        painter.rect_filled(rect, 0.0, bg);
-
-        let mut x = rect.left() + 10.0;
-        let name_w = (full - 10.0) * Column::Name.fraction();
-        let body = egui::Color32::from_rgb(0xa8, 0xaf, 0xc0);
-        // Glyph first: colour-coded folders read correctly only if the swatch is
-        // the leftmost thing in the row.
-        let glyph_col = if row.kind == crate::profile::Kind::Dir {
-            row.tint.map(color).unwrap_or(egui::Color32::from_rgb(0x8b, 0x93, 0xff))
-        } else {
-            egui::Color32::from_rgb(0x6e, 0x76, 0x8a)
-        };
-        painter.text(
-            egui::pos2(x, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            row.glyph().to_string(),
-            egui::FontId::proportional(13.0),
-            glyph_col,
-        );
-        x += 18.0;
-        painter.text(
-            egui::pos2(x, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            &row.name,
-            egui::FontId::proportional(13.0),
-            egui::Color32::from_rgb(0xe4, 0xe7, 0xef),
-        );
-        x = rect.left() + 10.0 + name_w;
-
-        // One helper instead of a closure: a closure that mutates `x` cannot be
-        // called while another closure borrows it, which is exactly the shape the
-        // first draft had.
-        for (text, col, right) in [
-            (row.size_text.as_str(), Column::Size, true),
-            (row.age_text.as_str(), Column::Modified, false),
-            (row.kind_text, Column::Kind, false),
-        ] {
-            let w = (full - 10.0) * col.fraction();
-            let (align, px) = if right {
-                (egui::Align2::RIGHT_CENTER, x + w - 4.0)
-            } else {
-                (egui::Align2::LEFT_CENTER, x + 2.0)
-            };
-            painter.text(
-                egui::pos2(px, rect.center().y),
-                align,
-                text,
-                egui::FontId::proportional(12.0),
-                body,
-            );
-            x += w;
+        if let Some(i) = clicked {
+            self.selected = Some(i);
         }
-
-        // Tag chips: two max, then a count. Each chip is a filled rounded rect
-        // with the tag colour at low alpha behind its label.
-        let mut cx = x;
-        for (label, rgb) in &row.tags {
-            let galley = painter.layout_no_wrap(
-                label.clone(),
-                egui::FontId::proportional(10.5),
-                egui::Color32::WHITE,
-            );
-            let chip_w = galley.size().x + 10.0;
-            if cx + chip_w > rect.right() - 8.0 {
-                break;
-            }
-            let chip = egui::Rect::from_min_size(
-                egui::pos2(cx, rect.center().y - 8.0),
-                egui::vec2(chip_w, 16.0),
-            );
-            let c = color(*rgb);
-            painter.rect_filled(chip, 4.0, c.linear_multiply(0.28));
-            painter.text(
-                egui::pos2(chip.left() + 5.0, chip.center().y),
-                egui::Align2::LEFT_CENTER,
-                label,
-                egui::FontId::proportional(10.5),
-                c.linear_multiply(1.6),
-            );
-            cx += chip_w + 4.0;
-        }
-        if row.tag_overflow > 0 {
-            painter.text(
-                egui::pos2(cx, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                format!("+{}", row.tag_overflow),
-                egui::FontId::proportional(10.5),
-                egui::Color32::from_rgb(0x84, 0x8d, 0xa2),
-            );
-        }
-
-        if resp.clicked() {
-            self.select(idx);
-        }
-        // Double-click is the shell's "open with default verb", dispatched to a
-        // worker so a slow association never blocks a frame.
-        if resp.double_clicked() {
-            self.last_status = format!("open \u{2192} {}", row.name);
-        }
-        if resp.hovered() && !selected {
-            // A 1 px inset outline, drawn from four filled rects. `rect_stroke`
-            // changed signature between egui releases; this cannot.
-            let c = egui::Color32::from_rgb(0x2a, 0x31, 0x40);
-            painter.rect_filled(egui::Rect::from_min_max(rect.min, rect.min + egui::vec2(rect.width(), 1.0)), 0.0, c);
-            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.max), 0.0, c);
+        if let Some(name) = opened {
+            self.last_status = format!("open \u{2192} {name}");
         }
     }
+}
+
+/// The visible row, or `None` if the index outlived a rebuild.
+fn selected_row(model: &Model, idx: usize) -> Option<&Row> {
+    model.rows.get(idx)
+}
+
+/// Paints one row and returns its click response.
+///
+/// A free function on purpose: it needs the row and nothing else from the app, so
+/// the paint path cannot accidentally read mutable state mid-frame. Rows arrive
+/// with every string already formatted.
+fn paint_row(ui: &mut egui::Ui, row: &Row, idx: usize, full: f32, selected: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(full, ROW_H), egui::Sense::click());
+    let painter = ui.painter_at(rect);
+    let bg = if selected {
+        egui::Color32::from_rgb(0x2b, 0x37, 0x55)
+    } else if let Some(t) = row.tint {
+        color(t)
+    } else if idx % 2 == 1 {
+        egui::Color32::from_rgb(0x1a, 0x1e, 0x26)
+    } else {
+        egui::Color32::from_rgb(0x18, 0x1b, 0x22)
+    };
+    painter.rect_filled(rect, 0.0, bg);
+
+    let mut x = rect.left() + 10.0;
+    let name_w = (full - 10.0) * Column::Name.fraction();
+    let body = egui::Color32::from_rgb(0xa8, 0xaf, 0xc0);
+
+    // Glyph first: a colour-coded folder reads correctly only if the swatch is
+    // the leftmost thing in the row.
+    let glyph_col = if row.kind == crate::profile::Kind::Dir {
+        row.tint.map(color).unwrap_or(egui::Color32::from_rgb(0x8b, 0x93, 0xff))
+    } else {
+        egui::Color32::from_rgb(0x6e, 0x76, 0x8a)
+    };
+    painter.text(
+        egui::pos2(x, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        row.glyph().to_string(),
+        egui::FontId::proportional(13.0),
+        glyph_col,
+    );
+    x += 18.0;
+    painter.text(
+        egui::pos2(x, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        &row.name,
+        egui::FontId::proportional(13.0),
+        egui::Color32::from_rgb(0xe4, 0xe7, 0xef),
+    );
+    x = rect.left() + 10.0 + name_w;
+
+    for (text, col, right) in [
+        (row.size_text.as_str(), Column::Size, true),
+        (row.age_text.as_str(), Column::Modified, false),
+        (row.kind_text, Column::Kind, false),
+    ] {
+        let w = (full - 10.0) * col.fraction();
+        let (align, px) = if right {
+            (egui::Align2::RIGHT_CENTER, x + w - 4.0)
+        } else {
+            (egui::Align2::LEFT_CENTER, x + 2.0)
+        };
+        painter.text(egui::pos2(px, rect.center().y), align, text, egui::FontId::proportional(12.0), body);
+        x += w;
+    }
+
+    // Tag chips: two maximum, then a count. A filled rounded rect at low alpha
+    // behind its label, so the colour reads as a category and the text stays legible.
+    let mut cx = x;
+    for (label, rgb) in &row.tags {
+        let galley =
+            painter.layout_no_wrap(label.clone(), egui::FontId::proportional(10.5), egui::Color32::WHITE);
+        let chip_w = galley.size().x + 10.0;
+        if cx + chip_w > rect.right() - 8.0 {
+            break;
+        }
+        let chip =
+            egui::Rect::from_min_size(egui::pos2(cx, rect.center().y - 8.0), egui::vec2(chip_w, 16.0));
+        let c = color(*rgb);
+        painter.rect_filled(chip, 4.0, c.linear_multiply(0.28));
+        painter.text(
+            egui::pos2(chip.left() + 5.0, chip.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(10.5),
+            c.linear_multiply(1.6),
+        );
+        cx += chip_w + 4.0;
+    }
+    if row.tag_overflow > 0 {
+        painter.text(
+            egui::pos2(cx, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            format!("+{}", row.tag_overflow),
+            egui::FontId::proportional(10.5),
+            egui::Color32::from_rgb(0x84, 0x8d, 0xa2),
+        );
+    }
+
+    if resp.hovered() && !selected {
+        // A 1 px inset outline from two filled rects: `rect_stroke` changed
+        // signature between egui releases and this cannot.
+        let c = egui::Color32::from_rgb(0x2a, 0x31, 0x40);
+        painter.rect_filled(
+            egui::Rect::from_min_max(rect.min, rect.min + egui::vec2(rect.width(), 1.0)),
+            0.0,
+            c,
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.max),
+            0.0,
+            c,
+        );
+    }
+    resp
 }
 
 fn crumbs_for(root: &str, dir: &str) -> Vec<(String, String)> {

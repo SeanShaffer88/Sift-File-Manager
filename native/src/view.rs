@@ -7,7 +7,7 @@
 //! is the same mistake the web shell made once with lazy `stat` and paid 12 ms
 //! p99 for.
 
-use crate::profile::{ColorRule, Entry, Kind, ProfileRef, Rgb, Tag};
+use crate::profile::{ColorRule, Kind, OwnedEntry, ProfileRef, Rgb, Tag};
 use std::collections::HashMap;
 
 /// Row background in the dark theme; tinting blends toward it.
@@ -223,6 +223,19 @@ pub struct Model {
     /// Indices into `profile.entries`, in display order.
     pub order: Vec<usize>,
     pub now_ms: i64,
+}
+
+impl OwnedEntry {
+    /// Mirrors `profile::Entry::size_known`: `None` for directories and for
+    /// entries whose size could not be read. Repeating it here rather than
+    /// converting through a borrowed `Entry` keeps the rebuild allocation-free.
+    pub fn size_known(&self) -> Option<u64> {
+        if self.kind == Kind::Dir || self.size < 0 {
+            None
+        } else {
+            Some(self.size as u64)
+        }
+    }
 }
 
 /// The subset of the profile the model needs, owned so the model survives the
