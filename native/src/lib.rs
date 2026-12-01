@@ -19,5 +19,9 @@ pub mod selection;
 pub mod shell;
 pub mod view;
 
+/// The 256 px icon, embedded so the window class has artwork even when the
+/// executable is moved away from its assets directory.
+pub const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
+
 /// Where the generator's fixture lives relative to the crate root.
 pub const FIXTURE: &[u8] = include_bytes!("../tests/fixtures/acme.bin");

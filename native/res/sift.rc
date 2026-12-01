@@ -1,0 +1,15 @@
+// Windows resources for sift.exe — for compiling by hand:
+//
+//   rc.exe /fo sift.res res\sift.rc
+//   link ... sift.res
+//
+// The cargo build does NOT use this file: build.rs embeds the icon and manifest
+// with winresource, because a build script cannot depend on rc.exe being on PATH.
+// Keep the two in step — the icon here and res/icon.ico are the same bytes, and
+// the manifest is res/sift.exe.manifest.
+
+1 ICON "icon.ico"
+
+// RT_MANIFEST is 24. The DPI awareness and common-controls dependency inside this
+// file are what stop Windows bitmap-stretching the window on a scaled display.
+1 24 "sift.exe.manifest"

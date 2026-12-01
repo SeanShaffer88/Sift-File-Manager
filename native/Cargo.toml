@@ -45,6 +45,12 @@ eframe = { version = "0.31", default-features = false, features = [
 egui = "0.31"
 
 
+[build-dependencies]
+# Compiles the icon and manifest into sift.exe. Only does anything on Windows;
+# pulled in unconditionally because a build-dependency cannot be target-gated
+# without a second manifest.
+winresource = "0.1"
+
 [target.'cfg(windows)'.dependencies]
 # Win32 surface: shell verbs, reveal-in-Explorer, clipboard, jump lists.
 windows-sys = { version = "0.59", features = [

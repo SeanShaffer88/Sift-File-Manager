@@ -446,9 +446,11 @@ public/
   js/decode.js           columnar decoding, lazy rows, cached collation
   js/perf.js             frame-work instrumentation
   js/icons.js            inline SVG
-test/                    52 tests
+test/                    58 tests
 tools/mkfixture.mjs      deterministic demo workspace + seeding
 tools/bench-cli.mjs      the five benchmarks, headless
+assets/                  app icon: source, PNG ladder, sift.ico (see assets/README.md)
+tools/make-icons.sh      regenerates the whole icon set from the source artwork
 tools/native-profile.mjs engine → binary profile for the native shell
 
 native/                  Rust + Win32 + wgpu shell (see docs/NATIVE.md)

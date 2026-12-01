@@ -12,7 +12,8 @@
     "dev": "node --no-warnings=ExperimentalWarning --watch-path=./server --watch-path=./public server/index.mjs",
     "seed": "node --no-warnings=ExperimentalWarning tools/mkfixture.mjs",
     "bench": "node --no-warnings=ExperimentalWarning tools/bench-cli.mjs",
-    "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\""
+    "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\"",
+    "icons": "bash tools/make-icons.sh"
   },
   "license": "MIT"
 }
