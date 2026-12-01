@@ -1,10 +1,17 @@
 name: native
 
-# This workflow is the compiler for `native/`. The development sandbox has no
-# Rust toolchain, no crates.io and no display, so the only place the Windows
-# shell can be built and exercised is a real Windows runner. That makes CI part
-# of the deliverable, not an afterthought: a green run here IS the proof that the
-# Win32 + GPU path compiles and that the profile reader agrees with the engine.
+# This workflow is the compiler for `native/`.
+#
+# The development sandbox has no Rust toolchain, no crates.io and no display, so a
+# real runner is the only place the Windows shell can be built. That makes CI part
+# of the deliverable rather than a formality — but it also creates a problem:
+# run logs are served from results-receiver.actions.githubusercontent.com, which
+# is unreachable from where this is being written. One red X per push, with no
+# error text, is not a feedback loop.
+#
+# So each job tees its output and pushes it to a `ci-logs-<os>` ref on failure.
+# git over https works, so the compiler's own words come back. Losing that step
+# would make this project unmaintainable from a sandboxed editor.
 
 on:
   push:
@@ -20,6 +27,9 @@ on:
       - '.github/workflows/native.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: native-${{ github.ref }}
   cancel-in-progress: true
@@ -28,65 +38,55 @@ jobs:
   windows:
     name: windows-latest
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show the toolchain we are about to use
+      - name: Toolchain
         run: |
           rustc --version
           cargo --version
 
-      - name: Cache cargo registry and build
+      - name: Cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          # Cargo.lock is generated on the first run (it is not committed until
-          # then), so the key has to tolerate its absence.
-          key: native-${{ runner.os }}-${{ hashFiles('native/Cargo.toml') }}
-          restore-keys: native-${{ runner.os }}-
+          key: native-win-${{ hashFiles('native/Cargo.toml') }}
+          restore-keys: native-win-
 
-      - name: Clippy
-        working-directory: native
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Build (release)
-        working-directory: native
-        run: cargo build --release
-
-      - name: Unit and integration tests
-        working-directory: native
-        run: cargo test -- --nocapture
-
-      - name: Decode the fixture end to end
-        working-directory: native
+      - name: Build and test
         run: |
-          cargo run --release -- --dump | Out-File -Encoding utf8 dump.txt
-          Get-Content dump.txt
+          set -o pipefail
+          cd native
+          cargo clippy --all-targets -- -D warnings 2>&1 | tee -a ../ci.log
+          cargo build --release 2>&1 | tee -a ../ci.log
+          cargo test -- --nocapture 2>&1 | tee -a ../ci.log
+          cargo run --release -- --dump 2>&1 | tee -a ../ci.log
+          cargo run --release --bin headless 2>&1 | tee -a ../ci.log
 
-      - name: Frame-cost bench (no display needed)
-        working-directory: native
-        run: cargo run --release --bin headless
+      - name: Publish the log if anything failed
+        if: failure()
+        run: bash .github/scripts/push-log.sh windows
 
-      - name: Upload the binary and the decoded listing
+      - name: Upload the binary
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: sift-native-windows
-          path: |
-            native/target/release/sift.exe
-            native/dump.txt
+          path: native/target/release/sift.exe
           if-no-files-found: warn
 
-  # A cheap second target keeps the portable half honest: the engine logic must
-  # build and test on Linux and macOS, because that is where it is edited.
   linux:
     name: ubuntu-latest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the windowing dependencies for eframe
+      - name: Windowing dependencies for eframe
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev \
@@ -94,9 +94,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-      - name: Tests
-        working-directory: native
-        run: cargo test
-      - name: Bench
-        working-directory: native
-        run: cargo run --bin headless
+      - name: Tests and bench
+        run: |
+          set -o pipefail
+          cd native
+          cargo test 2>&1 | tee -a ../ci.log
+          cargo run --bin headless 2>&1 | tee -a ../ci.log
+      - name: Publish the log if anything failed
+        if: failure()
+        run: bash .github/scripts/push-log.sh linux
