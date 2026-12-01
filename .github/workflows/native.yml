@@ -26,6 +26,14 @@ name: native
 #             length of the listing.
 #   checks    `unsafe` appears in exactly one file, the std-only lockfile names no
 #             registry, and the finished .exe really carries its icon and manifest.
+#
+# Every checking step runs to the end even when an earlier one has failed, and a
+# final step turns the collected results into the job's verdict. A run costs
+# minutes and its log has to be fetched over git, so a run that stops at the
+# first problem and hides the other four is an expensive way to learn one thing.
+# For the same reason clippy runs twice: once to say everything it has to say,
+# then again with warnings as errors. Enforced alone, it stops at the first crate
+# with a finding and never looks at the crates that depend on it.
 
 on:
   push:
@@ -98,6 +106,8 @@ jobs:
           restore-keys: native-win-
 
       - name: The std-only workspace, with nothing to resolve from
+        id: nodeps
+        continue-on-error: true
         # An empty cargo home and --offline: there is no registry index and no
         # cached crate, so a third-party dependency added to any member fails
         # here. --locked: the committed lockfile, which names no registry, must
@@ -107,12 +117,18 @@ jobs:
           cd native/nodeps
           empty="$RUNNER_TEMP/empty-cargo-home"
           rm -rf "$empty" && mkdir -p "$empty"
+          bad=""
           echo "=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===" | tee -a ../../ci.log
-          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked 2>&1 | tee -a ../../ci.log
-          echo "=== nodeps: clippy ===" | tee -a ../../ci.log
-          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets -- -D warnings 2>&1 | tee -a ../../ci.log
+          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked 2>&1 | tee -a ../../ci.log || bad="$bad test"
+          echo "=== nodeps: clippy, everything it has to say ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets 2>&1 | tee -a ../../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== nodeps: clippy, enforced ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets -- -D warnings 2>&1 | tee -a ../../ci.log || bad="$bad clippy"
+          if [ -n "$bad" ]; then echo "std-only workspace failed:$bad" | tee -a ../../ci.log; exit 1; fi
 
       - name: The outer workspace
+        id: outer
+        continue-on-error: true
         run: |
           set -o pipefail
           cd native
@@ -120,14 +136,22 @@ jobs:
           # is resolved fresh and published with the log, to be committed.
           if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
           echo "=== outer: lockfile ${locked:-NOT COMMITTED - resolving fresh} ===" | tee -a ../ci.log
-          echo "=== outer: clippy ===" | tee -a ../ci.log
-          cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log
+          # Each of the three is attempted whatever the others did; the step
+          # fails at the end if any of them did.
+          bad=""
+          echo "=== outer: clippy, everything it has to say ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked 2>&1 | tee -a ../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log || bad="$bad clippy"
           echo "=== outer: test ===" | tee -a ../ci.log
-          cargo test --workspace $locked 2>&1 | tee -a ../ci.log
+          cargo test --workspace $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
           echo "=== outer: release build ===" | tee -a ../ci.log
-          cargo build --release $locked 2>&1 | tee -a ../ci.log
+          cargo build --release $locked 2>&1 | tee -a ../ci.log || bad="$bad release-build"
+          if [ -n "$bad" ]; then echo "outer workspace failed:$bad" | tee -a ../ci.log; exit 1; fi
 
       - name: Run the real executable
+        id: smoke
+        continue-on-error: true
         # No window: --dump lists a real folder through the same driver and
         # worker threads the window uses, with the release binary that ships.
         #
@@ -171,6 +195,8 @@ jobs:
           node-version: 22
 
       - name: From the engine's database to a row in the native shell
+        id: e2e
+        continue-on-error: true
         # The seam between the two halves, on this machine's real paths: the
         # JavaScript writer and the Rust shell must spell a path the same way,
         # backslashes and letter case included, or tags silently fail to appear.
@@ -181,6 +207,8 @@ jobs:
           SIFT_BIN=native/target/release/sift.exe node --no-warnings=ExperimentalWarning --test test/native-e2e.test.mjs 2>&1 | tee -a ci.log
 
       - name: Frame cost
+        id: bench
+        continue-on-error: true
         run: |
           set -o pipefail
           cd native
@@ -189,12 +217,16 @@ jobs:
           cargo run --release $locked -p sift-bench -- --check 2>&1 | tee -a ../ci.log
 
       - name: Hold the dependency and unsafe boundary
+        id: boundary
+        continue-on-error: true
         shell: pwsh
         run: |
           pwsh -NoProfile -NonInteractive -File .github/scripts/check-no-deps.ps1 *>&1 | Tee-Object -FilePath ci.log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check the executable's resources
+        id: resources
+        continue-on-error: true
         # build.rs downgrades a resource failure to a warning so the app still
         # builds; this is what turns "the icon should be in there" into a fact.
         #
@@ -205,6 +237,30 @@ jobs:
           set -o pipefail
           pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 2>&1 | tee -a ci.log
 
+      - name: Collect the results
+        # The steps above each ran to the end. This is where their results become
+        # the job's result: written into the log first, enforced after it has
+        # been published.
+        id: results
+        if: always()
+        run: |
+          failed=""
+          check() { if [ "$2" != "success" ]; then failed="$failed $1($2)"; fi; printf '  %-10s %s\n' "$1" "$2" | tee -a ci.log; }
+          echo "=== results ===" | tee -a ci.log
+          check nodeps    "${{ steps.nodeps.outcome }}"
+          check outer     "${{ steps.outer.outcome }}"
+          check smoke     "${{ steps.smoke.outcome }}"
+          check e2e       "${{ steps.e2e.outcome }}"
+          check bench     "${{ steps.bench.outcome }}"
+          check boundary  "${{ steps.boundary.outcome }}"
+          check resources "${{ steps.resources.outcome }}"
+          if [ -n "$failed" ]; then
+            echo "FAILED:$failed" | tee -a ci.log
+            echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          else
+            echo "every step passed" | tee -a ci.log
+          fi
+
       - name: Publish the log
         # Always, not only on failure: the bench output and the listing are the
         # evidence this is judged on, and the log API is unreachable from where
@@ -213,12 +269,22 @@ jobs:
         run: bash .github/scripts/push-log.sh windows
 
       - name: Upload the binary
-        if: success()
+        # Only a binary that passed everything is worth handing to anyone.
+        if: always() && steps.results.outputs.failed == ''
         uses: actions/upload-artifact@v4
         with:
           name: sift-native-windows
           path: native/target/release/sift.exe
-          if-no-files-found: warn
+          if-no-files-found: error
+
+      - name: Verdict
+        if: always()
+        run: |
+          if [ -n "${{ steps.results.outputs.failed }}" ]; then
+            echo "failed:${{ steps.results.outputs.failed }}"
+            exit 1
+          fi
+          echo "every step passed"
 
   linux:
     name: ubuntu-latest
@@ -233,16 +299,22 @@ jobs:
           { rustc --version; cargo --version; cargo clippy --version; } 2>&1 | tee -a ci.log
 
       - name: The std-only workspace, with nothing to resolve from
+        id: nodeps
+        continue-on-error: true
         # Before the windowing packages are installed and before any cache is
         # restored: this part needs neither, and running it first shows that.
         run: |
           set -o pipefail
           cd native/nodeps
           empty="$(mktemp -d)"
+          bad=""
           echo "=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===" | tee -a ../../ci.log
-          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked 2>&1 | tee -a ../../ci.log
-          echo "=== nodeps: clippy ===" | tee -a ../../ci.log
-          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets -- -D warnings 2>&1 | tee -a ../../ci.log
+          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked 2>&1 | tee -a ../../ci.log || bad="$bad test"
+          echo "=== nodeps: clippy, everything it has to say ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets 2>&1 | tee -a ../../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== nodeps: clippy, enforced ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets -- -D warnings 2>&1 | tee -a ../../ci.log || bad="$bad clippy"
+          if [ -n "$bad" ]; then echo "std-only workspace failed:$bad" | tee -a ../../ci.log; exit 1; fi
 
       - name: Windowing dependencies for eframe
         run: |
@@ -255,6 +327,8 @@ jobs:
           workspaces: native
 
       - name: The outer workspace
+        id: outer
+        continue-on-error: true
         # Linting here as well as on Windows is not duplication: each platform
         # compiles a different half of the platform crate.
         run: |
@@ -262,12 +336,18 @@ jobs:
           cd native
           if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
           echo "=== outer: lockfile ${locked:-NOT COMMITTED - resolving fresh} ===" | tee -a ../ci.log
-          echo "=== outer: clippy ===" | tee -a ../ci.log
-          cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log
+          bad=""
+          echo "=== outer: clippy, everything it has to say ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked 2>&1 | tee -a ../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log || bad="$bad clippy"
           echo "=== outer: test ===" | tee -a ../ci.log
-          cargo test --workspace $locked 2>&1 | tee -a ../ci.log
+          cargo test --workspace $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
+          if [ -n "$bad" ]; then echo "outer workspace failed:$bad" | tee -a ../ci.log; exit 1; fi
 
       - name: Run the real executable
+        id: smoke
+        continue-on-error: true
         # The debug build the tests just produced: the release build of the whole
         # window stack is the Windows job's business.
         run: |
@@ -295,12 +375,16 @@ jobs:
           node-version: 22
 
       - name: From the engine's database to a row in the native shell
+        id: e2e
+        continue-on-error: true
         run: |
           set -o pipefail
           echo "=== node --test test/native-e2e.test.mjs (debug sift) ===" | tee -a ci.log
           SIFT_BIN=native/target/debug/sift node --no-warnings=ExperimentalWarning --test test/native-e2e.test.mjs 2>&1 | tee -a ci.log
 
       - name: Frame cost
+        id: bench
+        continue-on-error: true
         run: |
           set -o pipefail
           cd native
@@ -308,9 +392,40 @@ jobs:
           echo "=== sift-bench --check ===" | tee -a ../ci.log
           cargo run --release $locked -p sift-bench -- --check 2>&1 | tee -a ../ci.log
 
+      - name: Collect the results
+        # The steps above each ran to the end. This is where their results become
+        # the job's result: written into the log first, enforced after it has
+        # been published.
+        id: results
+        if: always()
+        run: |
+          failed=""
+          check() { if [ "$2" != "success" ]; then failed="$failed $1($2)"; fi; printf '  %-10s %s\n' "$1" "$2" | tee -a ci.log; }
+          echo "=== results ===" | tee -a ci.log
+          check nodeps    "${{ steps.nodeps.outcome }}"
+          check outer     "${{ steps.outer.outcome }}"
+          check smoke     "${{ steps.smoke.outcome }}"
+          check e2e       "${{ steps.e2e.outcome }}"
+          check bench     "${{ steps.bench.outcome }}"
+          if [ -n "$failed" ]; then
+            echo "FAILED:$failed" | tee -a ci.log
+            echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          else
+            echo "every step passed" | tee -a ci.log
+          fi
+
       - name: Publish the log
         if: always()
         run: bash .github/scripts/push-log.sh linux
+
+      - name: Verdict
+        if: always()
+        run: |
+          if [ -n "${{ steps.results.outputs.failed }}" ]; then
+            echo "failed:${{ steps.results.outputs.failed }}"
+            exit 1
+          fi
+          echo "every step passed"
 
   contract:
     # The Node engine writes the metadata snapshot and the table of file kinds;

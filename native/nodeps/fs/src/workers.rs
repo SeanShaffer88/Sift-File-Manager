@@ -21,7 +21,7 @@ use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -100,10 +100,8 @@ impl Workers {
     /// The next finished result, waiting up to `timeout` for it. For tests and
     /// for the headless `--dump` path; the window polls instead.
     pub fn wait(&mut self, timeout: Duration) -> Option<Event> {
-        match self.rx.recv_timeout(timeout) {
-            Ok(event) => Some(event),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
-        }
+        // Timed out, or every sender is gone: either way there is no result.
+        self.rx.recv_timeout(timeout).ok()
     }
 }
 
