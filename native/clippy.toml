@@ -1,0 +1,4 @@
+# The CI runner installs current stable. Saying so explicitly keeps clippy from
+# suggesting APIs it thinks might be too new, which is how `is_none_or` slipped
+# through the first pass.
+msrv = "1.85"

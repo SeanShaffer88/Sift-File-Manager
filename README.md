@@ -337,6 +337,42 @@ computed from?" rather than by asserting it should be lower.
 
 ---
 
+## A native shell, and how it can be verified
+
+The architecture doc's last item — *"a GPUI or Win32+Direct2D front end over the
+same API"* — now exists as `native/`: Rust, `windows-sys` for the shell verbs, and
+egui on wgpu (D3D12) for the UI. It reads a binary profile the engine writes, so a
+first frame needs no Node process and no HTTP round trip.
+
+The development sandbox has no Rust toolchain, no crates.io and no display, so
+"it builds" had to mean something checkable rather than something asserted.
+`.github/workflows/native.yml` is therefore part of the deliverable: it runs
+clippy with `-D warnings`, a release build, 21 tests, the fixture decoded through
+the real `sift.exe`, and a frame-cost bench, on both `windows-latest` and
+`ubuntu-latest`. The `.exe` is uploaded as an artifact. The profile *writer* gets
+9 more tests in the main suite, so a change to the encoding fails `npm test`
+rather than shipping a shell that shows the wrong metadata.
+
+Because GitHub's log API is unreachable from the sandbox, each job also pushes its
+output to a `ci-log-windows` / `ci-log-linux` ref, so the compiler's own words can
+be read back over git. That is how this was debugged — including the borrow errors,
+a colour-inheritance bug in the profile generator, and a test whose expectation I
+had backwards.
+
+Measured on `windows-latest`, from the log ref:
+
+| | 1k rows | 10k rows | 100k rows |
+|---|---|---|---|
+| Profile decode + row build | 1.0 ms | 9.3 ms | 90.3 ms |
+| Re-sort every key | 0.81 ms | 7.9 ms | 86.8 ms |
+| Layout+shape, 40-row viewport | 0.10 ms | 0.11 ms | 0.11 ms |
+
+The last row is flat because rows are pre-formatted and only the viewport is laid
+out — that is the invariant being tested, not a GPU measurement. Rasterisation and
+present are **not** included, and the 8 ms p99 frame budget is **not** claimed
+here; that needs the shell's own instrumentation on a device. [NATIVE.md](docs/NATIVE.md)
+says all of this, plus what is deliberately unfinished and in what order it comes next.
+
 ## Honest limits
 
 A build that claims everything works is not worth trusting, so:
@@ -410,10 +446,21 @@ public/
   js/decode.js           columnar decoding, lazy rows, cached collation
   js/perf.js             frame-work instrumentation
   js/icons.js            inline SVG
-test/                    43 tests
+test/                    52 tests
 tools/mkfixture.mjs      deterministic demo workspace + seeding
 tools/bench-cli.mjs      the five benchmarks, headless
-docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md
+tools/native-profile.mjs engine → binary profile for the native shell
+
+native/                  Rust + Win32 + wgpu shell (see docs/NATIVE.md)
+  src/profile.rs         strict decoder for the binary profile
+  src/view.rs            rows with every display string precomputed
+  src/selection.rs       multi-select: anchor, extend, invert — 9 tests
+  src/shell.rs           ShellExecuteW: open, reveal
+  src/app.rs             egui on wgpu, virtualised rows
+  src/bin/headless.rs    frame-cost bench, no display needed
+.github/workflows/       native.yml — the compiler, since the sandbox has none
+
+docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md · NATIVE.md
 ```
 
 ## Keyboard
