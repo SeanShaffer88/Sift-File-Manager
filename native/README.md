@@ -49,7 +49,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 145 |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 145 on Linux, 144 on Windows |
 | `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 17 |
 | `platform` | shell verbs, clipboard, drives and known folders | core, `windows-sys` | 9 on Linux, 20 on Windows |
@@ -57,9 +57,11 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `.` (`sift-native`) | the command line, `--dump`, and the window | all of the above, `eframe` | 10 on Linux, 9 on Windows |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 0.2.0; `cargo test` prints the current ones. Where the two
-platforms differ, it is because some tests can only run on one — Unix permission
-bits and symlinks on one side, the real shell and clipboard on the other.
+Counts are as of 0.2.0, 228 on Linux and 236 on Windows, as CI ran them;
+`cargo test` prints the current ones. Where the two platforms differ, it is
+because some tests can only run on one — permission bits, symlinks and file
+names that are not Unicode on one side; the hidden attribute, drive roots, the
+real shell and the clipboard on the other.
 
 ### What "standard library only" means, and how it is held
 

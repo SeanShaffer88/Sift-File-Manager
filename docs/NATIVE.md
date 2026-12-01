@@ -26,7 +26,7 @@ empty boxes, and nobody could have known without a display.
 | Interactions | a few sort shortcuts | 33 commands in one registry, with a palette |
 | Disk and shell work | on the window's thread | never on the window's thread |
 | `unsafe` | a convention | a compile error outside one file |
-| Rust tests | 38 | 228 on Linux, 237 on Windows |
+| Rust tests | 38 | 228 on Linux, 236 on Windows |
 
 ## The rules it is built on
 
@@ -237,7 +237,9 @@ Most of what follows was found by running something rather than by reading it.
     folder, and a script that refers to the files beside it expects that.
 11. **A lockfile that never came back.** CI printed the resolved dependency
     graph outside the captured log, so it was never published and never
-    committed. It now travels as a file of its own.
+    committed. It now travels as a file of its own, and the one both platforms
+    produced, byte for byte the same, is committed as `native/Cargo.lock`: the
+    outer workspace builds with `--locked`.
 12. **Two descriptions of the same resources.** `native/res/sift.rc` and
     `version.rc2` described the icon and version a second time, by hand, for a
     tool the build does not run. One named an icon file that did not exist; the

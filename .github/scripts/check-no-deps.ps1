@@ -231,7 +231,12 @@ if ($exemptions.Count -ne 1) {
 }
 
 # --- the outer lockfile --------------------------------------------------------------
-if (Test-Path (Join-Path $root "Cargo.lock")) {
+# "Committed" has to mean tracked by git. Asking whether the file exists would
+# always say yes: a build writes it when it is missing, and this runs after one.
+# `git ls-files` prints the path when it is tracked and nothing when it is not,
+# and succeeds either way.
+$trackedLock = @(& git ls-files -- "native/Cargo.lock")
+if ($trackedLock.Count -gt 0) {
     Write-Host "outer lockfile: committed."
 } else {
     # Not yet an error: the graph can only be resolved where crates.io is reachable,
