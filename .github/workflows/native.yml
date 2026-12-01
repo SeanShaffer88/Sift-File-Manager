@@ -75,7 +75,11 @@ jobs:
           cd native
           cargo clippy --all-targets -- -D warnings 2>&1 | tee -a ../ci.log
           cargo build --release 2>&1 | tee -a ../ci.log
-          cargo test -- --nocapture 2>&1 | tee -a ../ci.log
+          # --workspace, not the default: resgen is a separate crate, and the default
+          # `cargo test` in a virtual-free workspace tests only the root package. Its
+          # tests are the ones that validate the resource format, so skipping them
+          # would leave the shipped path untested on the platform that ships it.
+          cargo test --workspace -- --nocapture 2>&1 | tee -a ../ci.log
           cargo run --release -- --dump 2>&1 | tee -a ../ci.log
           cargo run --release --bin headless 2>&1 | tee -a ../ci.log
           # The resolved dependency graph travels back through the log ref so it
@@ -134,7 +138,7 @@ jobs:
         run: |
           set -o pipefail
           cd native
-          cargo test 2>&1 | tee -a ../ci.log
+          cargo test --workspace 2>&1 | tee -a ../ci.log
           cargo run --bin headless 2>&1 | tee -a ../ci.log
       - name: Publish the log
         if: always()

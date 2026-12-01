@@ -56,10 +56,21 @@ if ($offenders.Count -gt 0) {
 }
 Write-Host "OK: unsafe appears only in the platform adapter."
 
-# --- 3. no crate added to the top-level dependency list by accident ----------
-# The shell needs eframe/egui/windows-sys; anything else has to justify itself in
-# review, so this prints the list for the log to hold.
-$deps = (Get-Content (Join-Path $root "Cargo.toml") -Raw) -split "`n" |
-    Where-Object { $_ -match '^\s*[a-z0-9_-]+\s*=\s*\{?\s*"' } |
-    ForEach-Object { ($_ -split '=')[0].Trim() }
-Write-Host ("declared dependencies: {0}" -f ($deps -join ", "))
+# --- 3. list the real dependencies, for the log ---------------------------------
+# Parsing only the [dependencies] and [target.*.dependencies] sections. The previous
+# version matched any `key = "value"` line and so printed the package metadata
+# (name, version, lto, strip) as if those were crates.
+$deps = @()
+$section = ""
+foreach ($line in (Get-Content (Join-Path $root "Cargo.toml"))) {
+    $trim = $line.Trim()
+    if ($trim -match '^\[(.*)\]$') { $section = $Matches[1]; continue }
+    if ($section -match 'dependencies$' -and $trim -and -not $trim.StartsWith("#")) {
+        $deps += ($trim -split '=')[0].Trim()
+    }
+}
+if ($deps.Count -eq 0) {
+    Write-Error "no dependencies were found, which means this parser is broken rather than that the crate has none"
+    exit 1
+}
+Write-Host ("sift-native depends on: {0}" -f ($deps -join ", "))
