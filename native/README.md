@@ -85,6 +85,21 @@ with no evidence behind it, so the evidence is CI:
 A green run is the only thing that counts as proof here. The run for a given
 commit is linked in the pull request.
 
+## Measured on windows-latest
+
+```
+n=1000    build  1.0 ms | sort avg  0.81 ms | frame median 0.103 ms max 2.448 ms
+n=10000   build  9.3 ms | sort avg  7.93 ms | frame median 0.106 ms max 1.747 ms
+n=100000  build 90.3 ms | sort avg 86.78 ms | frame median 0.105 ms max 1.904 ms
+```
+
+`frame` is layout+shape for a 40-row viewport with no rasterisation or present, so
+it is flat across 1k and 100k rows. `max` is the maximum of 30 frames, not a p99 —
+at n=30 a p99 *is* the maximum. `sort avg` is a full single-threaded re-sort of
+every row, which is why it is too slow to keep on the UI thread at 100k. Nothing
+here supports the brief's 8 ms p99 frame target; that needs instrumentation on a
+real device. See [../docs/NATIVE.md](../docs/NATIVE.md).
+
 ## Known gaps
 
 - **Layouts.** The web shell has dual-pane, column and tree. The native shell has
