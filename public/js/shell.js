@@ -580,20 +580,30 @@ export class Shell {
 
   onPaint(side, _ms, _count) {
     const list = this._lists?.[side];
-    if (!list) return;
+    if (!list?.listing) return;
+    if (list.listing.statsIncluded) return; // every row stat-ed eagerly already
+    // Scrolling paints every frame, and a fetch per frame is a request storm that
+    // starves the same budget it is trying to fill. Coalesce: wait for the scroll
+    // to settle, then fetch once for whatever the settled viewport contains.
+    clearTimeout(this._statTimer);
+    this._statTimer = setTimeout(() => this.fillVisibleStats(side), 90);
+    // If the viewport moved past rows we already know, nothing to do.
+  }
+
+  fillVisibleStats(side) {
+    const list = this._lists?.[side];
+    if (!list?.listing || this._statInFlight) return;
     const listing = list.listing;
-    // statsIncluded means the server stat-ed every entry already; otherwise keep
-    // filling as the user scrolls, one batch per viewport.
-    if (!listing || listing.statsIncluded) return;
-    if (this._statInFlight) return;
+    if (listing.statsIncluded) return;
     const [first, last] = list.visibleRange();
-    // Overscan so a normal scroll does not immediately need another round trip.
     const from = Math.max(0, first - 24);
     const to = Math.min(listing.n, last + 48);
+    // Read the typed arrays directly: materialising 72 row objects on every paint
+    // just to ask "is this one known yet" is work the frame budget pays for.
     const want = [];
     for (let i = from; i < to; i++) {
-      const row = listing.get(list.order[i]);
-      if (row && row.mtime == null) want.push(row.path);
+      const idx = list.order[i];
+      if (listing.mtime(idx) == null) want.push(listing.pathOf(idx));
     }
     if (!want.length) return;
     this._statInFlight = true;
@@ -603,10 +613,12 @@ export class Shell {
         if (!r?.stats) return;
         // Navigation may have moved on while this was in flight; patch whatever
         // listing is on screen now rather than a detached one.
-        const live = this._lists?.[side]?.listing;
-        if (!live) return;
-        live.fillStats(r.stats);
-        this._lists[side].paint(true);
+        const listNow = this._lists?.[side];
+        if (!listNow?.listing) return;
+        listNow.listing.fillStats(r.stats);
+        // Patch the cells that changed instead of repainting the window: this runs
+        // inside the frame budget, while the user may still be scrolling.
+        listNow.refreshRendered();
       })
       .catch(() => {})
       .finally(() => {

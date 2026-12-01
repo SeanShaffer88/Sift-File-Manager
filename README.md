@@ -37,11 +37,11 @@ Measured on this checkout (median of warm runs, 100,000-file folder):
 
 | Operation | Measured | Budget |
 |---|---|---|
-| Open a 100,000-entry folder | **71–87 ms** | < 200 ms |
+| Open a 100,000-entry folder | **75–98 ms** | < 200 ms |
 | New tab in an existing window | **0.1–0.2 ms** | < 150 ms |
 | Build a context menu | **0.8–1.1 ms** | < 50 ms |
-| Memory after listing 100,000 entries | **7–19 MB** V8 heap | < 80 MB |
-| Frame work during background churn | **5.4–6.4 ms p99** | < 8 ms |
+| Memory after listing 100,000 entries | **11–20 MB** V8 heap | < 80 MB |
+| Frame work during background churn | **5.8–6.2 ms p99** | < 8 ms |
 
 Ranges are five consecutive in-app runs, because a single number is a sales
 figure and a range is a measurement. The memory band is wide on purpose — it is
@@ -287,7 +287,7 @@ in the code with a comment explaining it.
    `a.localeCompare(b, undefined, {numeric:true})` took **493 ms** — a frozen
    window on every folder open and every sort. A cached `Intl.Collator` does the
    same job in **26 ms** (19×). The p99 frame cost while that sort ran fell from
-   **555 ms to 3 ms**; the steady-state p99 during scrolling is 5.4–6.4 ms, which
+   **555 ms to 3 ms**; the steady-state p99 during scrolling is 5.8–6.2 ms, which
    is the number in the table above.
 2. **Eagerly allocating 100,000 row objects** in the browser, when a virtualised
    list only ever needs ~40. Replaced with a bounded lazy cache.
@@ -361,9 +361,11 @@ A build that claims everything works is not worth trusting, so:
   real model is a one-function swap ([SEARCH.md](docs/SEARCH.md)); until then, the
   honest description of the retrieval is *"BM25 plus a fuzzy lexical second
   opinion"*, and the per-result badges tell you which one fired on each hit.
-- **The 8 ms p99 budget is the one with the least headroom** — 5.4–6.4 ms, so
+- **The 8 ms p99 budget is the one with the least headroom** — 5.8–6.2 ms, so
   ~1.3×, against 40× on the context menu. If this were shipped, that is the number
-  to keep instrumented.
+  to keep instrumented. It has already been broken once by a feature that looked
+  free (lazy metadata filling, which cost 2× until it was debounced); see
+  [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 

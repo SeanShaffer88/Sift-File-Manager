@@ -109,6 +109,37 @@ export class VirtualList {
     this.paint(true);
   }
 
+  /**
+   * Refresh already-rendered rows in place, without a layout pass.
+   *
+   * This is the lazy-metadata landing path. A full `paint(true)` rebuilds every
+   * visible row, which is the right cost for a sort but the wrong cost for "twelve
+   * sizes just arrived": rebuilding while the user scrolls a 100k folder pushed
+   * the p99 frame cost from ~6 ms past the 8 ms budget. Patching only the cells
+   * that changed keeps it at the cost of a few textContent writes.
+   */
+  refreshRendered() {
+    if (!this.order || !this.listing) return 0;
+    let touched = 0;
+    for (const [vi, el] of this.rendered) {
+      const row = this.listing.get(this.order[vi]);
+      if (!row) continue;
+      const sizeEl = el.querySelector('.c-size');
+      const sizeText = this.opts.sizeText ? this.opts.sizeText(row) : row.dir ? '—' : fmtSize(row.size);
+      if (sizeEl.textContent !== sizeText) {
+        sizeEl.textContent = sizeText;
+        touched++;
+      }
+      const mtimeEl = el.querySelector('.c-mtime');
+      const mText = row.mtime ? fmtDate(row.mtime) : '—';
+      if (mtimeEl.textContent !== mText) {
+        mtimeEl.textContent = mText;
+        touched++;
+      }
+    }
+    return touched;
+  }
+
   visibleRange() {
     const top = this.scroller.scrollTop;
     const h = this.scroller.clientHeight || 400;

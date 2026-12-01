@@ -28,11 +28,11 @@ Median of warm runs. Machine: 2 vCPU sandbox, ext4, Node 22.22, headless Chromiu
 
 | # | Measured | Budget | Margin |
 |---|---|---|---|
-| 1 | 71–87 ms (worker 37–50 ms, 2.2 MB payload; decode 7 ms, sort 30 ms in-page) | < 200 ms | ~2.5× |
+| 1 | 75–98 ms (worker 37–50 ms, 2.2 MB payload; decode 7 ms, sort 30 ms in-page) | < 200 ms | ~2× |
 | 2 | 0.1–0.2 ms | < 150 ms | ~1000× |
 | 3 | 0.8–1.1 ms | < 50 ms | ~45× |
-| 4 | 7–19 MB V8 heap (browser heap ~5–10 MB for 100k decoded entries) | < 80 MB | ~4× worst case |
-| 5 | 5.4–6.4 ms p99, median 2.5 ms | < 8 ms p99 | ~1.3× worst case |
+| 4 | 11–20 MB V8 heap (browser heap ~5–10 MB for 100k decoded entries) | < 80 MB | ~4× worst case |
+| 5 | 5.8–6.2 ms p99, median ~3 ms | < 8 ms p99 | ~1.3× worst case |
 
 These are five consecutive runs of the in-app panel, not a best-of. Quoting one
 number would hide the two rows where the spread is the interesting part:
@@ -85,6 +85,16 @@ artificial workload at 555 ms, and was wrong.
 **Cold vs warm.** The 100k number is warm (page cache populated) because cold
 reads measure the disk. The worker time is reported separately so the split
 between "reading the directory" and "moving it to the browser" is visible.
+
+**The fill path is measured too.** Rows in a 100,000-entry folder that were not
+stat-ed eagerly get their size and date from a batched request that lands *while
+the user is scrolling*. That is exactly the kind of convenience that quietly
+spends the frame budget, so it is called out here: the first implementation
+patched the rows by rebuilding every visible row on every fill, and issued a
+request per painted frame. Frame p99 went from ~6 ms to 12–17 ms — over budget in
+three of five runs. It is now debounced 90 ms after the scroll settles and patches
+only the cells that changed, which puts it back at 5.8–6.2 ms. Both changes were
+prompted by re-running this benchmark after adding a feature that looked harmless.
 
 ## Regression guards
 
