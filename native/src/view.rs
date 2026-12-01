@@ -250,7 +250,9 @@ impl From<crate::profile::ProfileVecs> for ProfileVecsClone {
     }
 }
 
-fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+/// Exposed because the ordering rule is worth testing directly, not just
+/// through a sort whose other inputs can mask it.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     // ASCII lowercase fold plus digit runs compared numerically: "file2" before
     // "file10", the single most-noticed ordering bug in any file list.
     let ab = a.as_bytes();
@@ -325,7 +327,8 @@ impl Model {
                 }
             }
         }
-        // Deepest-first would need depth here; alphabetical is stable and cheap.
+        // Alphabetical, then unique: two tags can share a leaf name, and the row
+        // has room for two chips total.
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out.dedup_by(|a, b| a.0 == b.0);
         out
@@ -457,16 +460,11 @@ impl Model {
     }
 
     /// Aggregate counts for the status bar. Computed on rebuild, not per frame.
-    pub fn counts(&self) -> (usize, usize, usize) {
+    pub fn counts(&self) -> (usize, usize, u64) {
         let dirs = self.profile.entries.iter().filter(|e| e.kind == Kind::Dir).count();
         let files = self.profile.entries.len() - dirs;
-        let total = self
-            .profile
-            .entries
-            .iter()
-            .filter_map(|e| e.size_known())
-            .sum::<u64>();
-        (dirs, files, total as usize)
+        let total = self.profile.entries.iter().filter_map(|e| e.size_known()).sum();
+        (dirs, files, total)
     }
 }
 

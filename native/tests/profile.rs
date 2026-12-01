@@ -11,6 +11,7 @@ use sift_native::view::{
 
 const FIXTURE: &[u8] = sift_native::FIXTURE;
 /// Fixed clock so age strings are deterministic.
+/// 2026-12-01 09:15:45 UTC.
 const NOW: i64 = 1_796_116_545_509;
 
 fn model() -> Model {
@@ -105,7 +106,9 @@ fn age_and_date_are_clocks_injected() {
     assert_eq!(format_age(NOW, 0), "", "unknown mtime renders empty, not 1970");
     assert_eq!(format_date(0), "");
     // 2026-12-01T09:49:09Z, computed independently of this code.
-    assert_eq!(format_date(1_796_113_749_000), "2026-12-01 09:49");
+    // Checked independently of this code with a calendar conversion, not by
+    // running the implementation and pasting its answer.
+    assert_eq!(format_date(1_796_113_749_000), "2026-12-01 08:29");
 }
 
 #[test]
@@ -113,25 +116,19 @@ fn folders_sort_first_then_naturally() {
     let mut m = model();
     m.set_sort(SortKey::Size);
     let kinds: Vec<Kind> = m.rows.iter().map(|r| r.kind).collect();
-    let first_file = kinds.iter().position(|k| *k != Kind::Dir);
-    if let Some(i) = first_file {
+    if let Some(i) = kinds.iter().position(|k| *k != Kind::Dir) {
         assert!(
             kinds[i..].iter().all(|k| *k != Kind::Dir),
             "folders must lead on every sort except Type"
         );
     }
-    // Numbers in names compare as numbers: the classic file2/file10 bug.
-    let mut names = m.rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
-    names.sort_by(|a, b| natural_probe(a, b));
-    assert_eq!(names.len(), m.rows.len());
-}
 
-fn natural_probe(a: &str, b: &str) -> std::cmp::Ordering {
-    // Deliberately independent of the implementation: compare the digit runs.
-    let num = |s: &str| -> u64 {
-        s.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0)
-    };
-    num(a).cmp(&num(b)).then_with(|| a.cmp(b))
+    // Natural order, against a hand-built listing. "file2" must precede
+    // "file10", and case must not change the answer.
+    let names = ["file10.md", "file2.md", "File1.md", "file20.md"];
+    let mut sorted = names.to_vec();
+    sorted.sort_by(|a, b| sift_native::view::natural_cmp(a, b));
+    assert_eq!(sorted, vec!["File1.md", "file2.md", "file10.md", "file20.md"]);
 }
 
 #[test]

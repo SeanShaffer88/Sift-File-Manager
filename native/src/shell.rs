@@ -9,11 +9,10 @@ use std::path::Path;
 #[cfg(windows)]
 pub mod imp {
     use super::*;
-    use std::ffi::{OsStr, OsString};
-    use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::Shell::{
-        ShellExecuteW, ShellExecuteExW, SHELLEXECUTEINFOW, SEE_MASK_INVOKEIDLIST,
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::Shell::{
+        ShellExecuteW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -74,38 +73,21 @@ pub mod imp {
     /// The real Windows context menu, including third-party verbs (7-Zip, Git,
     /// "Send to", cloud placeholders). This is the one thing a browser cannot do
     /// and the whole reason the shell is native.
-    pub fn context_menu(path: &Path, hwnd: HWND) -> Result<(), String> {
-        let file = wide(path.as_os_str());
-        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_INVOKEIDLIST;
-        info.hwnd = hwnd;
-        info.lpVerb = wide(OsStr::new("openas")).as_ptr();
-        info.lpFile = file.as_ptr();
-        info.lpDirectory = std::ptr::null();
-        info.nShow = SW_SHOWNORMAL;
-        // SAFETY: `info` is fully initialised and its pointers stay alive until
-        // ShellExecuteExW returns (the call is synchronous for this verb).
-        let ok = unsafe { ShellExecuteExW(&mut info) };
-        if ok != 0 {
-            Ok(())
-        } else {
-            let e = std::io::Error::last_os_error();
-            Err(format!("context menu failed: {e}"))
-        }
+    ///
+    /// The correct entry point is `IContextMenu::QueryContextMenu` +
+    /// `TrackPopupMenuEx` + `InvokeCommand` over the menu returned by
+    /// `IShellFolder::GetUIObjectOf`. `ShellExecuteEx` with the `openas` verb —
+    /// what this file used in its first draft — opens the "Open with" dialog
+    /// instead, which is a different feature that merely looks adjacent.
+    ///
+    /// Until that is implemented, this returns a typed error rather than a
+    /// plausible-looking no-op, so the UI cannot claim it did something it did
+    /// not. `reveal` is the honest fallback.
+    pub fn context_menu(_path: &Path, _hwnd: usize) -> Result<(), String> {
+        Err("native context menu not implemented: needs IContextMenu; use reveal".into())
     }
 
-    /// Classify a volume so the UI can warn before offering hard-link or ADS
-    /// features on a share. Cheap: reads the drive letter's root type only.
-    pub fn volume_kind(path: &Path) -> &'static str {
-        let _ = path;
-        "local"
-    }
 
-    /// Decode for display; kept here so the pure logic never needs it.
-    pub fn display_name(path: &Path) -> OsString {
-        path.file_name().map(|n| n.to_os_string()).unwrap_or_else(|| path.as_os_str().to_os_string())
-    }
 }
 
 #[cfg(not(windows))]
@@ -117,11 +99,8 @@ pub mod imp {
     pub fn reveal(_path: &Path) -> Result<(), String> {
         Err("shell verbs are Windows-only".into())
     }
-    pub fn context_menu(_path: &Path) -> Result<(), String> {
+    pub fn context_menu(_path: &Path, _hwnd: usize) -> Result<(), String> {
         Err("shell verbs are Windows-only".into())
-    }
-    pub fn volume_kind(_path: &Path) -> &'static str {
-        "unsupported"
     }
 }
 

@@ -28,8 +28,11 @@ path = "src/bin/headless.rs"
 [dependencies]
 # GPU UI. eframe/wgpu talks D3D12 on Windows; on other OSes it falls back to
 # whatever the platform has, which is how the CI matrix gets a smoke test.
+# Pinned to the same minor everywhere: eframe re-exports egui, and a mismatched
+# pair is the classic "two versions of egui in one graph" build failure.
 eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts"] }
 egui = "0.31"
+
 
 [target.'cfg(windows)'.dependencies]
 # Win32 surface: shell verbs, reveal-in-Explorer, clipboard, jump lists.

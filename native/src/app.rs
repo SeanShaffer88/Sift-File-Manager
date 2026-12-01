@@ -101,19 +101,24 @@ impl SiftApp {
             });
             // Tag counts, deepest segment only — the sidebar is 216 px wide.
             let mut counts: Vec<(String, Rgb, usize)> = Vec::new();
-            for t in &self.model.profile.tags {
-                let leaf = t.path.rsplit('/').next().unwrap_or(&t.path).to_string();
-                let n = self
-                    .model
-                    .profile
-                    .assigns
-                    .iter()
-                    .filter(|(_, ids)| ids.contains(&t.id))
-                    .count();
+            // Snapshot the assigns first: building `counts` while iterating
+            // `self.model.profile.tags` and reading `assigns` inside the loop
+            // borrows the model twice.
+            let tags_snapshot: Vec<(u32, String, Rgb)> = self
+                .model
+                .profile
+                .tags
+                .iter()
+                .map(|t| (t.id, t.path.clone(), t.rgb))
+                .collect();
+            let assigns_snapshot: Vec<(String, Vec<u32>)> = self.model.profile.assigns.clone();
+            for (id, path, rgb) in &tags_snapshot {
+                let leaf = path.rsplit('/').next().unwrap_or(path).to_string();
+                let n = assigns_snapshot.iter().filter(|(_, ids)| ids.contains(id)).count();
                 if let Some(slot) = counts.iter_mut().find(|(l, _, _)| *l == leaf) {
                     slot.2 += n;
                 } else {
-                    counts.push((leaf, t.rgb, n));
+                    counts.push((leaf, *rgb, n));
                 }
             }
             for (leaf, rgb, n) in counts {
@@ -216,6 +221,7 @@ impl SiftApp {
 
         let mut x = rect.left() + 10.0;
         let name_w = (full - 10.0) * Column::Name.fraction();
+        let body = egui::Color32::from_rgb(0xa8, 0xaf, 0xc0);
         // Glyph first: colour-coded folders read correctly only if the swatch is
         // the leftmost thing in the row.
         let glyph_col = if row.kind == crate::profile::Kind::Dir {
@@ -240,22 +246,29 @@ impl SiftApp {
         );
         x = rect.left() + 10.0 + name_w;
 
-        let mut cell = |text: &str, w: f32, right: bool| {
-            let align = if right { egui::Align2::RIGHT_CENTER } else { egui::Align2::LEFT_CENTER };
-            let px = if right { x + w - 4.0 } else { x + 2.0 };
+        // One helper instead of a closure: a closure that mutates `x` cannot be
+        // called while another closure borrows it, which is exactly the shape the
+        // first draft had.
+        for (text, col, right) in [
+            (row.size_text.as_str(), Column::Size, true),
+            (row.age_text.as_str(), Column::Modified, false),
+            (row.kind_text, Column::Kind, false),
+        ] {
+            let w = (full - 10.0) * col.fraction();
+            let (align, px) = if right {
+                (egui::Align2::RIGHT_CENTER, x + w - 4.0)
+            } else {
+                (egui::Align2::LEFT_CENTER, x + 2.0)
+            };
             painter.text(
                 egui::pos2(px, rect.center().y),
                 align,
                 text,
                 egui::FontId::proportional(12.0),
-                egui::Color32::from_rgb(0xa8, 0xaf, 0xc0),
+                body,
             );
             x += w;
-        };
-        let mut w = |c: Column| (full - 10.0) * c.fraction();
-        cell(&row.size_text, w(Column::Size), true);
-        cell(&row.age_text, w(Column::Modified), false);
-        cell(row.kind_text, w(Column::Kind), false);
+        }
 
         // Tag chips: two max, then a count. Each chip is a filled rounded rect
         // with the tag colour at low alpha behind its label.
@@ -304,12 +317,11 @@ impl SiftApp {
             self.last_status = format!("open \u{2192} {}", row.name);
         }
         if resp.hovered() && !selected {
-            painter.rect_stroke(
-                rect,
-                0.0,
-                egui::Stroke::new(1.0, egui::Color32::from_rgb(0x2a, 0x31, 0x40)),
-                egui::StrokeKind::Inside,
-            );
+            // A 1 px inset outline, drawn from four filled rects. `rect_stroke`
+            // changed signature between egui releases; this cannot.
+            let c = egui::Color32::from_rgb(0x2a, 0x31, 0x40);
+            painter.rect_filled(egui::Rect::from_min_max(rect.min, rect.min + egui::vec2(rect.width(), 1.0)), 0.0, c);
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.max), 0.0, c);
         }
     }
 }

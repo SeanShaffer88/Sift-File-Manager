@@ -6,7 +6,7 @@
 //! as a blank window someone has to notice.
 
 use sift_native::app::SiftApp;
-use sift_native::view::{format_size, Model};
+use sift_native::view::Model;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now_ms() -> i64 {
@@ -38,8 +38,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for r in &model.rows {
             let tags: Vec<String> = r.tags.iter().map(|(t, _)| t.clone()).collect();
             println!(
-                "{:<10} {:>9}  {:<14} {:<28} {}{}",
-                format_size(0).chars().take(0).collect::<String>() + r.kind_text,
+                "{:<10} {:>9}  {:<13} {:<28} {}{}",
+                r.kind_text,
                 r.size_text,
                 r.age_text,
                 r.name,
