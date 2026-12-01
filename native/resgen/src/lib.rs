@@ -30,15 +30,20 @@
 //! * Strings are UTF-16LE with a length prefix counted in **units**, and a numeric id
 //!   is stored as a single unit in that position. Using a UTF-8 length here is the
 //!   classic way to get a `.res` the linker rejects.
-//! * `HeaderSize` counts the header alone and is not padded, even though the header is
-//!   the fixed 16-byte tail plus a length-prefixed type and name. Only the *data* is
-//!   padded, and only when it is an odd length.
+//! * `HeaderSize` is the whole header **including the 8-byte `DataSize`/`HeaderSize`
+//!   prefix**: 32 for an ordinal type and name, more if either is a string. MSDN's
+//!   wording ("the size of the resource header structure that follows") reads as if it
+//!   excludes the prefix, and that reading is wrong.
+//! * A 32-byte **null entry is mandatory at offset 0**. It is empty — size 0, header
+//!   size 32, type and name both ordinal 0 — and it is the file's practical signature.
+//!   `rc` always writes it; LINK rejects a file without one, reporting only
+//!   "invalid or corrupt file".
+//! * Entry data is padded to a **4-byte** boundary, not to an even length.
 //!
-//! The last one cost a CI round trip: the fixed tail is `DataVersion`(u32),
-//! `MemoryFlags`(u16), `LanguageId`(u16), `Version`(u32), `Characteristics`(u32). Not
-//! six fields, and no code page — there is no 2-byte field after `LanguageId`, and
-//! adding one makes the header 14 bytes and link.exe answers LNK1136 without naming
-//! the structure it choked on.
+//! The fixed tail of a header is `DataVersion`(u32), `MemoryFlags`(u16),
+//! `LanguageId`(u16), `Version`(u32), `Characteristics`(u32): 16 bytes. No code page —
+//! there is no 2-byte field after `LanguageId`. Each of these cost a CI round trip
+//! before it was right, which is why they are listed rather than assumed.
 //! * In `VS_VERSIONINFO`, `wValueLength` is a byte count for binary blocks and a
 //!   **count of UTF-16 units** for text blocks. A version block with that field
 //!   wrong does not fail to load; Explorer just shows blank file properties.
@@ -122,14 +127,31 @@ impl<'a> Resource<'a> {
 }
 
 /// Serialise every resource into a `.res` image, in the order given.
+///
+/// The image always opens with the mandatory null entry, even when `resources` is
+/// empty: the entry is what makes the file a 32-bit resource file at all.
 #[must_use]
 pub fn write(resources: &[Resource<'_>]) -> Vec<u8> {
-    let mut out = Vec::new();
+    let mut out = NULL_ENTRY.to_vec();
     for res in resources {
         write_record(&mut out, res);
     }
     out
 }
+
+/// The 32-byte empty entry every Win32 `.res` starts with:
+/// size 0, header size 32, type and name both ordinal 0, then zeroes.
+const NULL_ENTRY: [u8; 32] = [
+    0, 0, 0, 0, // DataSize
+    32, 0, 0, 0, // HeaderSize: the whole header, prefix included
+    0xFF, 0xFF, 0, 0, // type: ordinal 0
+    0xFF, 0xFF, 0, 0, // name: ordinal 0
+    0, 0, 0, 0, // DataVersion
+    0, 0, // MemoryFlags
+    0, 0, // LanguageId
+    0, 0, 0, 0, // Version
+    0, 0, 0, 0, // Characteristics
+];
 
 fn write_record(out: &mut Vec<u8>, res: &Resource<'_>) {
     // The header is the type and name, then exactly five fixed fields, 16 bytes:
@@ -154,13 +176,19 @@ fn write_record(out: &mut Vec<u8>, res: &Resource<'_>) {
     header.extend_from_slice(&0u32.to_le_bytes()); // Characteristics
 
     let data_len = u32::try_from(res.data.len()).expect("resource larger than 4 GiB");
-    let header_len = u32::try_from(header.len()).expect("resource header larger than 4 GiB");
+    // HeaderSize covers the two size fields as well as the header body: seeking to
+    // `DataSize + HeaderSize` from the start of the entry must land on the data.
+    let header_len =
+        u32::try_from(header.len() + 8).expect("resource header larger than 4 GiB");
 
     out.extend_from_slice(&data_len.to_le_bytes());
     out.extend_from_slice(&header_len.to_le_bytes());
     out.extend_from_slice(&header);
     out.extend_from_slice(res.data);
-    if res.data.len() % 2 == 1 {
+    // Entries start on a DWORD boundary, so the data is padded to 4 and not merely to
+    // an even length. Since the header is always a multiple of 4 here, padding the
+    // whole entry is the same thing.
+    while out.len() % 4 != 0 {
         out.push(0);
     }
 }

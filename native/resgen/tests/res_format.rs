@@ -14,7 +14,8 @@ use resgen::{
 /// tests can check the framing rather than parsing the same way the writer wrote.
 fn records(bytes: &[u8]) -> Vec<Record> {
     let mut out = Vec::new();
-    let mut i = 0;
+    // Skip the mandatory null entry: 8 bytes of sizes plus a 24-byte header body.
+    let mut i = 32;
     while i < bytes.len() {
         let data_len = u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
         let header_len = u32::from_le_bytes(bytes[i + 4..i + 8].try_into().unwrap()) as usize;
@@ -98,11 +99,13 @@ fn a_record_is_data_then_a_header_and_the_header_size_excludes_padding() {
     assert_eq!(rec.data, &data);
 
     // Type id, name id, then DataVersion, MemoryFlags, LanguageId, CodePage,
-    // Type and name (4 bytes each: a length-of-1 marker plus the id), then the five
-    // fixed fields, 16 bytes: DataVersion 4, MemoryFlags 2, LanguageId 2, Version 4,
-    // Characteristics 4. The header is not padded, so it is exactly 24.
-    assert_eq!(rec.header_len, 24, "HeaderSize covers only the header");
-    assert_eq!(bytes.len(), 8 + 24 + 5 + 1, "odd data gets one padding byte");
+    // Type and name (4 bytes each: the 0xFFFF sentinel plus the id), then the five
+    // fixed fields: DataVersion 4, MemoryFlags 2, LanguageId 2, Version 4,
+    // Characteristics 4. HeaderSize counts the 8-byte size prefix too, so 8 + 4 + 4 +
+    // 16 = 32.
+    assert_eq!(rec.header_len, 32, "HeaderSize includes the DataSize/HeaderSize pair");
+    // 5 bytes of data padded to 8, so the next entry starts on a DWORD boundary.
+    assert_eq!(bytes.len(), 32 + 8 + 8, "the null entry, then one entry padded to 4");
     assert_eq!(bytes[bytes.len() - 1], 0, "the pad is a zero byte");
 }
 
@@ -110,7 +113,8 @@ fn a_record_is_data_then_a_header_and_the_header_size_excludes_padding() {
 fn even_length_data_is_not_padded() {
     let data = [0xCDu8; 6];
     let bytes = write(&[Resource::new(RT_MANIFEST, Name::Id(1), &data)]);
-    assert_eq!(bytes.len(), 8 + 24 + 6);
+    // 6 bytes of data pad to 8 as well: only the entry is padded, not each field.
+    assert_eq!(bytes.len(), 32 + 8 + 8);
     assert_eq!(records(&bytes).len(), 1);
 }
 
@@ -279,8 +283,13 @@ fn the_version_block_is_deterministic() {
 }
 
 #[test]
-fn writing_an_empty_list_produces_an_empty_file_rather_than_a_broken_one() {
-    assert!(write(&[]).is_empty());
+fn an_empty_list_still_produces_the_null_entry() {
+    // A truly empty file is not a resource file; LINK says only "invalid or corrupt
+    // file", which is why the null entry is unconditional.
+    let bytes = write(&[]);
+    assert_eq!(bytes.len(), 32);
+    assert_eq!(&bytes[0..8], &[0, 0, 0, 0, 32, 0, 0, 0]);
+    assert_eq!(&bytes[8..16], &[0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0]);
 }
 
 /// The checked-in expectation, so the writer cannot drift without a test failing.
@@ -310,6 +319,7 @@ fn output_matches_the_checked_in_expectation() {
         Resource::new(RT_ICON, Name::Id(1), data),
         Resource::new(RT_MANIFEST, Name::Id(1), &version),
     ]);
+    // The expectation includes the null entry and both real entries.
     let want = include_bytes!("golden/one-icon-and-version.res");
 
     assert_eq!(
@@ -342,10 +352,10 @@ fn output_matches_the_checked_in_expectation() {
 #[test]
 fn ordinals_use_the_0xffff_sentinel_not_a_string() {
     let bytes = write(&[Resource::new(RT_MANIFEST, Name::Id(1), &[0u8; 4])]);
-    // type field: sentinel, then 24
-    assert_eq!(&bytes[8..10], &ORDINAL_SENTINEL.to_le_bytes());
-    assert_eq!(&bytes[10..12], &RT_MANIFEST.to_le_bytes());
-    // name field: sentinel, then 1
-    assert_eq!(&bytes[12..14], &ORDINAL_SENTINEL.to_le_bytes());
-    assert_eq!(&bytes[14..16], &1u16.to_le_bytes());
+    // Past the 32-byte null entry and the 8-byte size prefix: type field is the
+    // sentinel then 24, name field is the sentinel then 1.
+    assert_eq!(&bytes[40..42], &ORDINAL_SENTINEL.to_le_bytes());
+    assert_eq!(&bytes[42..44], &RT_MANIFEST.to_le_bytes());
+    assert_eq!(&bytes[44..46], &ORDINAL_SENTINEL.to_le_bytes());
+    assert_eq!(&bytes[46..48], &1u16.to_le_bytes());
 }
