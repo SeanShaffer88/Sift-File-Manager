@@ -280,8 +280,9 @@ hold the window hostage.
 
 ## What measuring actually caught
 
-Seven findings that only appeared because the numbers were instrumented. Each is
-in the code with a comment explaining it.
+Findings that only appeared because something was measured or read rather than
+assumed. Each is in the code with a comment explaining it, and the retrieval one
+has a test that fails without the fix.
 
 1. **`localeCompare` with per-call options.** Sorting 100,000 names with
    `a.localeCompare(b, undefined, {numeric:true})` took **493 ms** — a frozen
@@ -317,10 +318,22 @@ in the code with a comment explaining it.
    the event loop deadlocked. A suite that should finish in 0.9 s hung for as long
    as you were willing to wait — which is what a test suite is for.
 
-Two smaller ones: the PDF tokeniser shadowed its own stack variable and silently
+Three smaller ones: the PDF tokeniser shadowed its own stack variable and silently
 dropped bracketed `TJ` arrays (looked fine on a single-page test PDF; the suite
-caught it), and `ftsQuery` skipped the stopword list its lexical twin used, so
-"the paper about…" flooded on function words.
+caught it); `ftsQuery` skipped the stopword list its lexical twin used, so "the
+paper about…" flooded on function words; and **the frame sampler reported LoAF
+long frames as a p99** when it had fewer than eight paint samples, printing
+`p99 61 ms` next to a documented 6 ms. It was measuring "the one 61 ms frame that
+happened" and calling it a percentile. Under 20 samples the UI now reports the
+worst paint and the sample count, and the benchmark row declines to issue a verdict
+at all rather than issue a false one.
+
+That last one names the pattern: **the numbers in this build that were wrong were
+all wrong by substitution, not by arithmetic**. Cosine normalised against the
+query's own best match. A percentile over four samples. A size column showing
+`0 B` for a value that had not arrived yet. None of them crashed, all of them
+looked like success, and each was found by asking "what is this number actually
+computed from?" rather than by asserting it should be lower.
 
 ---
 
