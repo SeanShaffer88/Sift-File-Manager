@@ -50,17 +50,18 @@ impl Record<'_> {
         (first, second)
     }
 
-    /// The six fixed fields, in order, after the type and name.
-    fn fixed(&self) -> (u32, u16, u16, u16, u32) {
+    /// The five fixed fields, in order, after the type and name: DataVersion (u32),
+    /// MemoryFlags (u16), LanguageId (u16), Version (u32), Characteristics (u32).
+    fn fixed(&self) -> (u32, u16, u16, u32, u32) {
         let mut at = 0;
         read_name(self.header, &mut at);
         read_name(self.header, &mut at);
         let data_version = u32::from_le_bytes(self.header[at..at + 4].try_into().unwrap());
         let flags = u16::from_le_bytes(self.header[at + 4..at + 6].try_into().unwrap());
         let language = u16::from_le_bytes(self.header[at + 6..at + 8].try_into().unwrap());
-        let code_page = u16::from_le_bytes(self.header[at + 8..at + 10].try_into().unwrap());
-        let characteristics = u32::from_le_bytes(self.header[at + 10..at + 14].try_into().unwrap());
-        (data_version, flags, language, code_page, characteristics)
+        let version = u32::from_le_bytes(self.header[at + 8..at + 12].try_into().unwrap());
+        let characteristics = u32::from_le_bytes(self.header[at + 12..at + 16].try_into().unwrap());
+        (data_version, flags, language, version, characteristics)
     }
 }
 
@@ -97,10 +98,11 @@ fn a_record_is_data_then_a_header_and_the_header_size_excludes_padding() {
     assert_eq!(rec.data, &data);
 
     // Type id, name id, then DataVersion, MemoryFlags, LanguageId, CodePage,
-    // Type and name (4 bytes each: a length-of-1 marker plus the id), then
-    // DataVersion, MemoryFlags, LanguageId, CodePage, Characteristics.
-    assert_eq!(rec.header_len, 22, "HeaderSize covers only the header");
-    assert_eq!(bytes.len(), 8 + 22 + 5 + 1, "odd data gets one padding byte");
+    // Type and name (4 bytes each: a length-of-1 marker plus the id), then the five
+    // fixed fields, 16 bytes: DataVersion 4, MemoryFlags 2, LanguageId 2, Version 4,
+    // Characteristics 4. The header is not padded, so it is exactly 24.
+    assert_eq!(rec.header_len, 24, "HeaderSize covers only the header");
+    assert_eq!(bytes.len(), 8 + 24 + 5 + 1, "odd data gets one padding byte");
     assert_eq!(bytes[bytes.len() - 1], 0, "the pad is a zero byte");
 }
 
@@ -108,7 +110,7 @@ fn a_record_is_data_then_a_header_and_the_header_size_excludes_padding() {
 fn even_length_data_is_not_padded() {
     let data = [0xCDu8; 6];
     let bytes = write(&[Resource::new(RT_MANIFEST, Name::Id(1), &data)]);
-    assert_eq!(bytes.len(), 8 + 22 + 6);
+    assert_eq!(bytes.len(), 8 + 24 + 6);
     assert_eq!(records(&bytes).len(), 1);
 }
 
@@ -122,11 +124,11 @@ fn numeric_ids_are_not_written_as_strings() {
     assert_eq!(ty, TName::Id(RT_ICON));
     assert_eq!(name, TName::Id(7));
 
-    let (data_version, flags, language, code_page, characteristics) = rec.fixed();
+    let (data_version, flags, language, version, characteristics) = rec.fixed();
     assert_eq!(data_version, 0);
     assert_eq!(flags, 0x1030, "MOVEABLE | PURE | DISCARDABLE");
     assert_eq!(language, LANGUAGE_EN_US);
-    assert_eq!(code_page, 0);
+    assert_eq!(version, 0);
     assert_eq!(characteristics, 0);
 }
 

@@ -30,9 +30,15 @@
 //! * Strings are UTF-16LE with a length prefix counted in **units**, and a numeric id
 //!   is stored as a single unit in that position. Using a UTF-8 length here is the
 //!   classic way to get a `.res` the linker rejects.
-//! * `HeaderSize` counts the header alone and is not padded, even though the header
-//!   is 32 bytes plus a length-prefixed type and name. Only the *data* is padded, and
-//!   only when it is an odd length.
+//! * `HeaderSize` counts the header alone and is not padded, even though the header is
+//!   the fixed 16-byte tail plus a length-prefixed type and name. Only the *data* is
+//!   padded, and only when it is an odd length.
+//!
+//! The last one cost a CI round trip: the fixed tail is `DataVersion`(u32),
+//! `MemoryFlags`(u16), `LanguageId`(u16), `Version`(u32), `Characteristics`(u32). Not
+//! six fields, and no code page — there is no 2-byte field after `LanguageId`, and
+//! adding one makes the header 14 bytes and link.exe answers LNK1136 without naming
+//! the structure it choked on.
 //! * In `VS_VERSIONINFO`, `wValueLength` is a byte count for binary blocks and a
 //!   **count of UTF-16 units** for text blocks. A version block with that field
 //!   wrong does not fail to load; Explorer just shows blank file properties.
@@ -79,12 +85,15 @@ pub enum Name {
 }
 
 /// One record in the `.res` file.
+///
+/// There is deliberately no code-page field. Code pages belong to the *contents* of a
+/// string table, not to the framing; adding one here is what produced a header the
+/// linker rejected, because it shifts every field after it by two bytes.
 #[derive(Clone, Copy, Debug)]
 pub struct Resource<'a> {
     pub type_id: u16,
     pub name: Name,
     pub data: &'a [u8],
-    pub code_page: u16,
     pub language: u16,
 }
 
@@ -96,7 +105,6 @@ impl<'a> Resource<'a> {
             type_id,
             name,
             data,
-            code_page: 0,
             language: LANGUAGE_EN_US,
         }
     }
@@ -120,17 +128,26 @@ pub fn write(resources: &[Resource<'_>]) -> Vec<u8> {
 }
 
 fn write_record(out: &mut Vec<u8>, res: &Resource<'_>) {
-    // The header is type, name, then six fixed fields. `DataVersion` is a developer
-    // version of the body, not the app version (which lives in RT_VERSION), so it is
-    // always 0 here.
+    // The header is the type and name, then exactly five fixed fields, 16 bytes:
+    //
+    //   DataVersion     u32  a developer version of the body, not the app version
+    //   MemoryFlags     u16
+    //   LanguageId      u16
+    //   Version         u32  the resource's own version, almost always 0
+    //   Characteristics u32
+    //
+    // The two u32 fields after the u16s are the part that is easy to get wrong: with a
+    // 2-byte field in either place the header is 14 bytes instead of 16, and link.exe
+    // reports LNK1136, "invalid or corrupt file", without saying which structure it
+    // could not read.
     let mut header = Vec::new();
     write_name(&mut header, Name::Id(res.type_id));
     write_name(&mut header, res.name);
-    header.extend_from_slice(&0u32.to_le_bytes());
-    header.extend_from_slice(&FLAGS_DEFAULT.to_le_bytes());
-    header.extend_from_slice(&res.language.to_le_bytes());
-    header.extend_from_slice(&res.code_page.to_le_bytes());
-    header.extend_from_slice(&0u32.to_le_bytes());
+    header.extend_from_slice(&0u32.to_le_bytes()); // DataVersion
+    header.extend_from_slice(&FLAGS_DEFAULT.to_le_bytes()); // MemoryFlags
+    header.extend_from_slice(&res.language.to_le_bytes()); // LanguageId
+    header.extend_from_slice(&0u32.to_le_bytes()); // Version
+    header.extend_from_slice(&0u32.to_le_bytes()); // Characteristics
 
     let data_len = u32::try_from(res.data.len()).expect("resource larger than 4 GiB");
     let header_len = u32::try_from(header.len()).expect("resource header larger than 4 GiB");
