@@ -1,0 +1,536 @@
+//! The adapter against a real `egui::Context`, with no window and no GPU.
+//!
+//! Everything a frame does short of putting pixels on a screen happens here:
+//! egui's own input processing, its fonts, its shape list. What these tests cannot
+//! see is the rasterised result; that needs a device.
+
+use egui::{pos2, vec2, Event, FullOutput, Modifiers, RawInput, Shape, ViewportId};
+use sift_core::driver::{Backend, Driver};
+use sift_core::effects::perform;
+use sift_core::entry::{Entry, Listing};
+use sift_core::layout::ROW_H;
+use sift_core::meta::Metadata;
+use sift_core::ports::{Cancel, ScanError, Scanner};
+use sift_core::scene::Hit;
+use sift_core::state::{Config, Effect, Event as CoreEvent, Load, Mode, Place};
+use sift_render_egui::Frontend;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const T0: i64 = 1_796_116_545_509;
+const SIZE: egui::Vec2 = vec2(1180.0, 720.0);
+
+// ---- an in-memory file system ----------------------------------------------------
+
+#[derive(Default)]
+struct MemFs {
+    dirs: HashMap<PathBuf, Vec<Entry>>,
+}
+
+impl Scanner for MemFs {
+    fn scan(&self, dir: &Path, _cancel: &Cancel) -> Result<Listing, ScanError> {
+        match self.dirs.get(dir) {
+            Some(entries) => Ok(Listing { dir: dir.to_path_buf(), entries: entries.clone(), unreadable: 0 }),
+            None => Err(ScanError::NotFound { path: dir.to_path_buf() }),
+        }
+    }
+}
+
+/// Does the work inside `submit` and holds the answer until `poll`.
+struct Inline {
+    fs: MemFs,
+    done: VecDeque<CoreEvent>,
+}
+
+impl Backend for Inline {
+    fn name(&self) -> &'static str {
+        "inline"
+    }
+
+    fn submit(&mut self, effect: Effect) -> Option<Effect> {
+        match perform(effect, &self.fs, &Cancel::new()) {
+            Ok(event) => {
+                self.done.push_back(event);
+                None
+            }
+            Err(other) => Some(other),
+        }
+    }
+
+    fn poll(&mut self) -> Option<CoreEvent> {
+        self.done.pop_front()
+    }
+}
+
+fn sample() -> MemFs {
+    let mut fs = MemFs::default();
+    fs.dirs.insert(
+        PathBuf::from("/w"),
+        vec![
+            Entry::dir("Docs", Some(T0 - 9_000_000)),
+            Entry::dir("src", Some(T0 - 90_000)),
+            Entry::file("a2.rs", Some(4096), None),
+            Entry::file("a10.rs", Some(20), Some(T0 - 1_000)),
+            Entry::file("b.txt", Some(300), Some(T0 - 5_000)),
+            Entry::file("notes.md", Some(2048), Some(T0 - 86_400_000)),
+            Entry::file("photo.png", Some(5_000_000), Some(T0 - 3_600_000)),
+            Entry::file("bundle.zip", Some(123_456_789), Some(T0 - 40_000_000)),
+            Entry::file("report.pdf", Some(88_000), Some(T0 - 700_000_000)),
+        ],
+    );
+    fs.dirs.insert(PathBuf::from("/w/src"), vec![Entry::file("main.rs", Some(512), Some(T0))]);
+    fs.dirs.insert(PathBuf::from("/w/Docs"), Vec::new());
+    fs
+}
+
+fn many(n: usize) -> MemFs {
+    let mut fs = MemFs::default();
+    let entries = (0..n).map(|i| Entry::file(&format!("file-{i:05}.txt"), Some(i as u64), Some(T0))).collect();
+    fs.dirs.insert(PathBuf::from("/w"), entries);
+    fs
+}
+
+// ---- a window that is not there ------------------------------------------------------
+
+struct Rig {
+    ctx: egui::Context,
+    front: Frontend,
+    driver: Driver,
+    now: i64,
+    time: f64,
+    size: egui::Vec2,
+    held: Modifiers,
+}
+
+impl Rig {
+    fn new(fs: MemFs) -> Rig {
+        Rig::at(fs, "/w")
+    }
+
+    fn at(fs: MemFs, dir: &str) -> Rig {
+        let ctx = egui::Context::default();
+        Frontend::configure(&ctx);
+        let driver = Driver::new(
+            Config {
+                start: PathBuf::from(dir),
+                places: vec![Place { label: "Workspace".into(), path: PathBuf::from("/w") }],
+                meta: Metadata::default(),
+                now_ms: T0,
+                size: (SIZE.x, SIZE.y),
+            },
+            vec![Box::new(Inline { fs, done: VecDeque::new() })],
+        );
+        let mut rig =
+            Rig { ctx, front: Frontend::default(), driver, now: T0, time: 0.0, size: SIZE, held: Modifiers::NONE };
+        // The first frame delivers the listing; the second draws it settled.
+        rig.frame(Vec::new());
+        rig.frame(Vec::new());
+        rig
+    }
+
+    /// One frame with the given events, 16 ms after the last.
+    fn frame(&mut self, events: Vec<Event>) -> FullOutput {
+        self.now += 16;
+        self.time += 0.016;
+        let raw = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), self.size)),
+            time: Some(self.time),
+            modifiers: self.held,
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        let (front, driver, now) = (&mut self.front, &mut self.driver, self.now);
+        self.ctx.run(raw, |ctx| {
+            front.frame(ctx, driver, now);
+        })
+    }
+
+    fn press(&mut self, key: egui::Key, modifiers: Modifiers) -> FullOutput {
+        self.held = modifiers;
+        let down = Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        let up = Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers };
+        let out = self.frame(vec![down, up]);
+        self.held = Modifiers::NONE;
+        out
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.frame(vec![Event::Text(text.to_string())]);
+    }
+
+    fn click(&mut self, hit: Hit) {
+        let r = self.driver.hits().rect_of(hit).unwrap_or_else(|| panic!("{hit:?} is not on screen"));
+        let pos = pos2(r.center_x(), r.center_y());
+        let button = egui::PointerButton::Primary;
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton { pos, button, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos, button, pressed: false, modifiers: Modifiers::NONE },
+        ]);
+    }
+
+    fn names(&self) -> Vec<String> {
+        let m = self.driver.app().model();
+        (0..m.len()).filter_map(|i| m.row(i)).map(|r| r.name.clone()).collect()
+    }
+}
+
+const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: true };
+const CTRL_SHIFT: Modifiers = Modifiers { alt: false, ctrl: true, shift: true, mac_cmd: false, command: true };
+
+fn texts(out: &FullOutput) -> Vec<String> {
+    out.shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn repaint_delay(out: &FullOutput) -> Duration {
+    out.viewport_output.get(&ViewportId::ROOT).expect("the root viewport reports").repaint_delay
+}
+
+// ---- painting ------------------------------------------------------------------------
+
+#[test]
+fn a_frame_draws_the_listing_as_shapes_and_nothing_else() {
+    let mut rig = Rig::new(sample());
+    assert!(matches!(rig.driver.app().load(), Load::Idle));
+    let out = rig.frame(Vec::new());
+    let drawn = texts(&out);
+    for name in ["Docs", "src", "a2.rs", "a10.rs", "b.txt", "notes.md", "photo.png", "bundle.zip", "report.pdf"] {
+        assert!(drawn.iter().any(|t| t == name), "{name} is not drawn; drew {drawn:?}");
+    }
+    // Sizes are formatted by the core, not by this crate.
+    assert!(drawn.iter().any(|t| t == "4.0 KB"), "{drawn:?}");
+
+    // Every shape is one of the three the scene can ask for: no egui widget
+    // slipped a frame, a shadow or a background of its own into the picture.
+    let (mut rects, mut lines, mut text) = (0, 0, 0);
+    for s in &out.shapes {
+        match &s.shape {
+            Shape::Rect(_) => rects += 1,
+            Shape::LineSegment { .. } => lines += 1,
+            Shape::Text(_) => text += 1,
+            other => panic!("unexpected shape from the adapter: {other:?}"),
+        }
+    }
+    assert!(rects > 10 && lines > 0 && text > 20, "{rects} rects, {lines} lines, {text} texts");
+}
+
+#[test]
+fn the_report_counts_what_was_drawn() {
+    let mut rig = Rig::new(sample());
+    let mut report = None;
+    let (front, driver) = (&mut rig.front, &mut rig.driver);
+    let raw = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), SIZE)),
+        time: Some(1.0),
+        ..Default::default()
+    };
+    let out = rig.ctx.run(raw, |ctx| report = Some(front.frame(ctx, driver, T0 + 100)));
+    let report = report.expect("the frame ran");
+    assert_eq!(report.painted.total(), out.shapes.len(), "one shape per drawing command");
+    assert_eq!(report.painted.texts, texts(&out).len());
+    assert_eq!(report.inputs, 1, "just the clock tick");
+    assert_eq!(report.events, 0);
+    assert!(!report.quit);
+    assert!(report.cpu_ms >= 0.0 && report.cpu_ms.is_finite());
+}
+
+#[test]
+fn text_is_clipped_to_the_cell_it_belongs_to() {
+    let mut rig = Rig::new(sample());
+    let out = rig.frame(Vec::new());
+    let screen = egui::Rect::from_min_size(pos2(0.0, 0.0), SIZE);
+    let mut narrowed = 0;
+    for s in &out.shapes {
+        assert!(screen.contains_rect(s.clip_rect), "a clip rectangle leaves the window: {:?}", s.clip_rect);
+        if matches!(s.shape, Shape::Text(_)) && s.clip_rect != screen {
+            narrowed += 1;
+        }
+    }
+    assert!(narrowed > 20, "row text is clipped to its column; only {narrowed} runs were");
+    // And shapes that are not text are never clipped tighter than the window.
+    assert!(out.shapes.iter().filter(|s| !matches!(s.shape, Shape::Text(_))).all(|s| s.clip_rect == screen));
+}
+
+#[test]
+fn every_character_the_interface_draws_exists_in_the_font() {
+    // The shell this replaced drew nine glyphs egui's fonts do not contain, and
+    // each showed as an empty box. This walks the interface through its states
+    // and asks the font about every character that reaches the screen.
+    let mut rig = Rig::new(sample());
+    let mut seen: Vec<String> = Vec::new();
+    let mut collect = |out: &FullOutput| seen.extend(texts(out));
+
+    collect(&rig.frame(Vec::new()));
+    collect(&rig.press(egui::Key::F12, Modifiers::NONE)); // diagnostics
+    for _ in 0..40 {
+        collect(&rig.frame(Vec::new())); // long enough for a frame-time line
+    }
+    collect(&rig.press(egui::Key::H, CTRL)); // a status message
+    collect(&rig.press(egui::Key::A, CTRL)); // a selection summary
+    collect(&rig.press(egui::Key::K, CTRL)); // the palette, with every chord label
+    rig.type_text("o");
+    collect(&rig.frame(Vec::new()));
+    collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    collect(&rig.press(egui::Key::F, CTRL)); // the filter
+    rig.type_text("zzz");
+    collect(&rig.frame(Vec::new())); // "no matches"
+    collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    collect(&rig.press(egui::Key::L, CTRL)); // the address bar
+    rig.type_text("/nowhere/at/all");
+    collect(&rig.press(egui::Key::Enter, Modifiers::NONE));
+    collect(&rig.frame(Vec::new())); // a failed load
+    rig.size = vec2(420.0, 300.0); // narrow: names are cut with an ellipsis
+    collect(&rig.frame(Vec::new()));
+
+    assert!(seen.len() > 400, "the walk drew {} runs of text", seen.len());
+    assert!(seen.iter().any(|t| t.contains('\u{2026}')), "an ellipsis was drawn somewhere");
+    let font = egui::FontId::proportional(13.0);
+    let mut missing: Vec<(char, String)> = Vec::new();
+    rig.ctx.fonts(|fonts| {
+        for text in &seen {
+            for ch in text.chars() {
+                if !fonts.has_glyph(&font, ch) && !missing.iter().any(|(c, _)| *c == ch) {
+                    missing.push((ch, text.clone()));
+                }
+            }
+        }
+    });
+    assert!(missing.is_empty(), "characters with no glyph (shown as boxes): {missing:?}");
+}
+
+// ---- input ---------------------------------------------------------------------------
+
+#[test]
+fn keys_reach_the_command_registry() {
+    let mut rig = Rig::new(sample());
+    rig.press(egui::Key::ArrowDown, Modifiers::NONE);
+    rig.press(egui::Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(rig.driver.app().selection().lead(), Some(1));
+    rig.press(egui::Key::Enter, Modifiers::NONE);
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().dir(), Path::new("/w/src"));
+    assert_eq!(rig.names(), vec!["main.rs"]);
+    rig.press(egui::Key::Backspace, Modifiers::NONE);
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().dir(), Path::new("/w"));
+}
+
+#[test]
+fn typing_in_the_filter_narrows_the_list() {
+    let mut rig = Rig::new(sample());
+    rig.press(egui::Key::F, CTRL);
+    assert!(matches!(rig.driver.app().mode(), Mode::Filter(_)));
+    rig.type_text("a1");
+    assert_eq!(rig.names(), vec!["a10.rs"]);
+    rig.press(egui::Key::Backspace, Modifiers::NONE);
+    assert_eq!(rig.names(), vec!["a2.rs", "a10.rs"]);
+    rig.press(egui::Key::Escape, Modifiers::NONE);
+    rig.press(egui::Key::Escape, Modifiers::NONE);
+    assert_eq!(rig.names().len(), 9);
+}
+
+#[test]
+fn paste_arrives_from_the_window_layer_and_lands_in_the_field() {
+    let mut rig = Rig::new(sample());
+    rig.press(egui::Key::L, CTRL);
+    rig.held = CTRL;
+    rig.frame(vec![Event::Paste("/w/src\r\n".to_string())]);
+    rig.held = Modifiers::NONE;
+    assert!(matches!(rig.driver.app().mode(), Mode::EditPath(f) if f.text() == "/w/src"));
+    rig.press(egui::Key::Enter, Modifiers::NONE);
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().dir(), Path::new("/w/src"));
+}
+
+#[test]
+fn the_swallowed_copy_shortcut_still_copies_the_path() {
+    // Ctrl+Shift+C reaches egui as a bare `Copy` with no key event. With no
+    // clipboard backend attached here, the proof that it was understood is the
+    // specific refusal.
+    let mut rig = Rig::new(sample());
+    rig.held = CTRL_SHIFT;
+    rig.frame(vec![Event::Copy]);
+    rig.held = Modifiers::NONE;
+    let status = rig.driver.app().status().expect("copying was attempted").text.clone();
+    assert_eq!(status, "Copy failed: no clipboard backend is attached");
+}
+
+#[test]
+fn a_click_selects_and_a_double_click_opens() {
+    let mut rig = Rig::new(sample());
+    rig.click(Hit::Row(4));
+    assert_eq!(rig.driver.app().selection().lead(), Some(4));
+    assert_eq!(rig.driver.app().selection().count(), 1);
+    rig.click(Hit::Row(1));
+    rig.click(Hit::Row(1));
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().dir(), Path::new("/w/src"));
+}
+
+#[test]
+fn the_wheel_scrolls_three_rows_a_notch() {
+    let mut rig = Rig::new(many(500));
+    assert_eq!(rig.driver.app().scroll(), 0.0);
+    let notch = |y: f32| Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, y), modifiers: Modifiers::NONE };
+    rig.frame(vec![notch(-1.0)]);
+    assert_eq!(rig.driver.app().scroll(), f64::from(3.0 * ROW_H));
+    rig.frame(vec![notch(-1.0), notch(-1.0)]);
+    assert_eq!(rig.driver.app().scroll(), f64::from(9.0 * ROW_H));
+    rig.frame(vec![notch(1.0)]);
+    assert_eq!(rig.driver.app().scroll(), f64::from(6.0 * ROW_H));
+    // Only the rows in view are drawn, however long the list.
+    let out = rig.frame(Vec::new());
+    let rows = texts(&out).iter().filter(|t| t.starts_with("file-")).count();
+    assert!((20..=30).contains(&rows), "{rows} rows drawn for a 720 px window");
+}
+
+#[test]
+fn a_new_window_size_reaches_the_layout() {
+    let mut rig = Rig::new(sample());
+    assert_eq!(rig.driver.app().metrics().window.w, 1180.0);
+    rig.size = vec2(640.0, 480.0);
+    let out = rig.frame(Vec::new());
+    let m = rig.driver.app().metrics();
+    assert_eq!((m.window.w, m.window.h), (640.0, 480.0));
+    let screen = egui::Rect::from_min_size(pos2(0.0, 0.0), rig.size);
+    assert!(out.shapes.iter().all(|s| screen.contains_rect(s.clip_rect)));
+}
+
+// ---- what the window is told to do next ----------------------------------------------------
+
+#[test]
+fn an_idle_window_is_not_asked_to_repaint() {
+    let mut rig = Rig::new(sample());
+    // egui asks for one more frame after any frame that had events; let it.
+    rig.frame(Vec::new());
+    let out = rig.frame(Vec::new());
+    assert_eq!(repaint_delay(&out), Duration::MAX, "nothing is animating, so nothing is redrawn");
+}
+
+#[test]
+fn a_blinking_caret_asks_for_a_repaint_at_its_next_flip() {
+    let mut rig = Rig::new(sample());
+    rig.press(egui::Key::L, CTRL);
+    rig.frame(Vec::new());
+    let out = rig.frame(Vec::new());
+    let delay = repaint_delay(&out);
+    let expected = 530 - rig.now.rem_euclid(530);
+    assert_eq!(delay, Duration::from_millis(expected.unsigned_abs()), "not sooner, not a busy loop");
+}
+
+#[test]
+fn a_caret_costs_one_frame_per_blink() {
+    // Drive the context the way a window does: sleep for as long as egui says,
+    // then draw. Over ten seconds a caret flips about nineteen times, and that
+    // is how many frames it should take — not six hundred.
+    let mut rig = Rig::new(sample());
+    rig.press(egui::Key::L, CTRL);
+    rig.frame(Vec::new());
+    let mut out = rig.frame(Vec::new());
+    let (mut elapsed, mut frames, mut flips) = (0i64, 0u32, 0u32);
+    let mut phase = rig.now.div_euclid(530) & 1;
+    while elapsed < 10_000 {
+        // Bounded, so that a regression fails instead of spinning: a window
+        // asked to repaint at once still takes real time to do it.
+        assert!(frames < 5_000, "{frames} frames in {elapsed} ms: the window is being redrawn continuously");
+        let delay = repaint_delay(&out);
+        assert!(delay < Duration::from_secs(1), "the caret must keep waking the window");
+        // Round up to the clock's resolution, and never less than a millisecond.
+        let whole = i64::try_from(delay.as_millis()).expect("a short delay");
+        let step = (whole + i64::from(delay.subsec_nanos() % 1_000_000 != 0)).max(1);
+        rig.now += step - 16; // `frame` adds its own 16 ms
+        elapsed += step;
+        out = rig.frame(Vec::new());
+        frames += 1;
+        let now_phase = rig.now.div_euclid(530) & 1;
+        if now_phase != phase {
+            flips += 1;
+            phase = now_phase;
+        }
+    }
+    let periods = elapsed / 530;
+    assert!((i64::from(flips) - periods).abs() <= 1, "{flips} flips in {elapsed} ms");
+    assert_eq!(frames, flips, "every frame drawn showed a change, and no change was missed");
+}
+
+#[test]
+fn quitting_closes_the_window() {
+    let mut rig = Rig::new(sample());
+    let out = rig.press(egui::Key::Q, CTRL);
+    let commands = &out.viewport_output.get(&ViewportId::ROOT).expect("root").commands;
+    assert!(commands.iter().any(|c| matches!(c, egui::ViewportCommand::Close)), "{commands:?}");
+}
+
+#[test]
+fn the_pointer_becomes_an_i_beam_over_the_address_bar() {
+    let mut rig = Rig::new(sample());
+    let bar = rig.driver.hits().rect_of(Hit::PathBar).expect("the address bar is on screen");
+    let out = rig.frame(vec![Event::PointerMoved(pos2(bar.right() - 4.0, bar.center_y()))]);
+    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::Text);
+    let row = rig.driver.hits().rect_of(Hit::Row(0)).expect("a row is on screen");
+    let out = rig.frame(vec![Event::PointerMoved(pos2(row.center_x(), row.center_y()))]);
+    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::Default);
+}
+
+#[test]
+fn egui_does_not_zoom_behind_the_registry() {
+    let mut rig = Rig::new(sample());
+    let before = rig.ctx.zoom_factor();
+    rig.press(egui::Key::Plus, CTRL);
+    rig.press(egui::Key::Equals, CTRL);
+    rig.press(egui::Key::Minus, CTRL);
+    rig.frame(Vec::new());
+    assert_eq!(rig.ctx.zoom_factor(), before, "Ctrl+Plus is not a Sift command, so it does nothing");
+}
+
+// ---- measuring ---------------------------------------------------------------------------
+
+#[test]
+fn widths_come_from_the_font_and_are_remembered() {
+    let mut rig = Rig::new(sample());
+    let (hits_before, misses_before) = rig.front.advances().stats();
+    assert!(misses_before > 0, "the first frames had to ask the font");
+    rig.frame(Vec::new());
+    let (hits_after, misses_after) = rig.front.advances().stats();
+    assert_eq!(misses_after, misses_before, "an unchanged frame asks the font nothing");
+    assert!(hits_after > hits_before);
+    assert!(rig.front.advances().len() < 200, "a small alphabet, not one entry per lookup");
+}
+
+#[test]
+fn a_change_of_display_scale_forgets_the_old_widths() {
+    let mut rig = Rig::new(sample());
+    let (_, misses_before) = rig.front.advances().stats();
+    rig.ctx.set_pixels_per_point(2.0);
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    let (_, misses_after) = rig.front.advances().stats();
+    assert!(misses_after > misses_before, "glyphs fit the pixel grid, so a new scale is measured again");
+}
+
+#[test]
+fn frame_times_are_recorded_for_the_diagnostics_panel() {
+    let mut rig = Rig::new(sample());
+    for _ in 0..10 {
+        rig.frame(Vec::new());
+    }
+    assert_eq!(rig.front.times().len(), 12, "two settling frames and ten more");
+    rig.press(egui::Key::F12, Modifiers::NONE);
+    for _ in 0..40 {
+        rig.frame(Vec::new());
+    }
+    let out = rig.frame(Vec::new());
+    let drawn = texts(&out);
+    let line = drawn.iter().find(|t| t.starts_with("frame work median")).unwrap_or_else(|| panic!("no frame-time line in {drawn:?}"));
+    // Fewer than 200 samples: the line must say so rather than print a tail figure.
+    assert!(line.contains("p99 needs 200") && !line.contains("p99 0") , "{line}");
+}

@@ -4,14 +4,14 @@
 // including the mistakes that were actually made while writing it.
 //
 // Note on strictness: `dumpProfile` is a debugging/inspection tool and is lenient.
-// The decoder that ships is `native/src/profile.rs`, and *that* one rejects
+// The decoder that ships is `native/nodeps/core/src/profile.rs`, and *that* one rejects
 // truncation, trailing bytes and unknown versions (see the Rust tests). These
 // tests hold the writer to its own contract, which is the half that lives here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildProfile, dumpProfile, expectText, kindOf, KINDS } from '../tools/native-profile.mjs';
+import { buildProfile, dumpProfile, expectText, kindOf, kindTable, KINDS } from '../tools/native-profile.mjs';
 import { normKey } from '../server/lib/db.mjs';
 import { sandbox } from './helpers.mjs';
 
@@ -160,4 +160,17 @@ test('an unreadable directory is an error, not an empty listing', async () => {
     /cannot read/
   );
   await env.cleanup();
+});
+
+test('the extension table is the one the native classifier is tested against', () => {
+  // Rust classifies files itself (native/nodeps/core/src/entry.rs), so the table
+  // exists twice. This file is the hinge: it must equal the table here, and the
+  // Rust tests require their classifier to agree with every line of it.
+  const file = path.join('native', 'tests', 'fixtures', 'kinds.expect');
+  assert.equal(
+    fs.readFileSync(file, 'utf8'),
+    kindTable(),
+    `the extension table changed; run: node tools/native-profile.mjs --kinds > ${file}`
+  );
+  assert.ok(kindTable().split('\n').length > 60, 'the table covers every classified extension');
 });

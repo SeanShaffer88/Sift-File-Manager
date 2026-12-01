@@ -144,6 +144,19 @@ test('the native shell reads the one icon set rather than a copy', () => {
   const build = fs.readFileSync(path.join('native', 'build.rs'), 'utf8');
   assert.match(build, /assets\/sift\.ico/, 'build.rs no longer reads the shipped .ico');
 
-  const lib = fs.readFileSync(path.join('native', 'src', 'lib.rs'), 'utf8');
-  assert.match(lib, /include_bytes!\("\.\.\/\.\.\/assets\/icon-256\.png"\)/);
+  // The window's own icon (title bar, Alt-Tab) is embedded by the entry point.
+  // The root crate is a binary now, so this lives in main.rs rather than lib.rs.
+  const main = fs.readFileSync(path.join('native', 'src', 'main.rs'), 'utf8');
+  assert.match(main, /include_bytes!\("\.\.\/\.\.\/assets\/icon-256\.png"\)/);
+
+  // The hand-written .rc files described the resources a second time and had
+  // already drifted (one named an icon.ico that does not exist). build.rs and the
+  // resgen tests are the description now; a second one must not come back.
+  for (const stale of ['sift.rc', 'version.rc2']) {
+    assert.equal(
+      fs.existsSync(path.join('native', 'res', stale)),
+      false,
+      `native/res/${stale} is back: the build does not read it, so it can only drift`
+    );
+  }
 });

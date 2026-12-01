@@ -1,0 +1,24 @@
+# The file-system adapter: `std::fs` behind the `Scanner` port, and the worker
+# threads that keep it off the UI thread.
+#
+# Standard library only. Disk access is confined to this crate so that a slow or
+# dead volume is this crate's problem and nobody else's.
+[package]
+name = "sift-fs"
+description = "Directory scanning for Sift: std::fs behind a port, run off the UI thread."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_fs"
+path = "src/lib.rs"
+
+[dependencies]
+sift-core = { path = "../core" }
+
+[lints]
+workspace = true

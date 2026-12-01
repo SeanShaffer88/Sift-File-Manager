@@ -1,0 +1,30 @@
+# The egui adapter: the only crate that knows what toolkit Sift is drawn with.
+#
+# It translates in both directions and decides nothing. The core's `Scene` becomes
+# egui shapes; egui's input events become the core's `InputEvent`s; egui's fonts
+# answer the core's text-measurement questions. No egui widget, layout or
+# interaction code is used — the interface is Sift's own, and egui is the canvas
+# and the event source.
+#
+# `egui` is the only third-party dependency, without the window or GPU crates, so
+# everything here runs headlessly and is tested that way.
+[package]
+name = "sift-render-egui"
+description = "Sift's egui adapter: scene painting, input translation, text measurement."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_render_egui"
+path = "src/lib.rs"
+
+[dependencies]
+sift-core = { path = "../nodeps/core" }
+egui = { workspace = true }
+
+[lints]
+workspace = true

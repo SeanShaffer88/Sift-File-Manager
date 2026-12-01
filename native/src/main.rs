@@ -1,75 +1,155 @@
-//! Entry point. Loads a profile (a fixture by default), then opens the window.
+//! Sift's entry point: read the command line, then open the window.
 //!
-//! `--dump` prints the decoded listing and exits, which is what CI runs on
-//! Windows: it exercises the whole decode-and-format path without needing a
-//! display, so a regression in the reader fails the build rather than showing up
-//! as a blank window someone has to notice.
+//! This file is the only one in the repository that names the window toolkit's
+//! application framework, and it is kept to the wiring: build the backends, hand
+//! them to the driver, and call the adapter once per frame. Everything a user
+//! can see or do is decided in `sift-core`; this file decides nothing.
+//!
+//! In a release build this is a windowed program, not a console one, so that
+//! starting it from Explorer does not open a console window beside it. The cost
+//! is that a windowed program has no output streams of its own, which is what
+//! `attach_parent_console` is for.
 
-use sift_native::app::SiftApp;
-use sift_native::view::Model;
-use std::time::{SystemTime, UNIX_EPOCH};
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![forbid(unsafe_code)]
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
+mod cli;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let profile_arg = args
-        .windows(2)
-        .find(|w| w[0] == "--profile")
-        .map(|w| w[1].clone());
+use cli::{Args, Invocation};
+use sift_core::driver::{Backend, Driver, Wake};
+use sift_core::meta::Metadata;
+use sift_core::state::{Event, Level};
+use sift_fs::{StdScanner, Workers};
+use sift_platform::Platform;
+use sift_render_egui::Frontend;
+use std::process::ExitCode;
+use std::sync::Arc;
 
-    let bytes = match &profile_arg {
-        Some(p) => std::fs::read(p)?,
-        None => sift_native::FIXTURE.to_vec(),
+/// The 256 px icon, embedded so the window has its artwork wherever the
+/// executable is moved to. The same image is in the executable's resources for
+/// Explorer and the taskbar; this copy is for the window itself and Alt-Tab.
+const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
+
+const WINDOW: [f32; 2] = [1180.0, 720.0];
+/// Small enough that the narrow layout — no sidebar — can actually be reached.
+const MIN_WINDOW: [f32; 2] = [420.0, 300.0];
+
+fn main() -> ExitCode {
+    sift_platform::attach_parent_console();
+
+    let args = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(Invocation::Run(args)) => args,
+        Ok(Invocation::Help) => {
+            println!("{}", cli::USAGE);
+            return ExitCode::SUCCESS;
+        }
+        Ok(Invocation::Version) => {
+            println!("sift {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Err(message) => {
+            eprintln!("sift: {message}\n\n{}", cli::USAGE);
+            return ExitCode::from(2);
+        }
     };
 
-    let t0 = std::time::Instant::now();
-    let model = Model::build(sift_native::profile::parse(&bytes)?.into(), now_ms());
-    let decode_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let fold_case = sift_platform::case_insensitive_paths();
+    // A snapshot that cannot be read does not stop the window from opening: the
+    // folder is still worth showing, and the reason is put in front of the user.
+    // With --dump there is no window to show it in, so there it is an error.
+    let (meta, profile_problem) = match &args.profile {
+        None => (Metadata::default(), None),
+        Some(file) => match cli::load_profile(file, fold_case) {
+            Ok(meta) => (meta, None),
+            Err(problem) => (Metadata::default(), Some(problem)),
+        },
+    };
 
-    if args.iter().any(|a| a == "--dump") {
-        println!("dir {}", model.profile.dir);
-        println!("rows {} (decode {:.2} ms)", model.rows.len(), decode_ms);
-        for r in &model.rows {
-            let tags: Vec<String> = r.tags.iter().map(|(t, _)| t.clone()).collect();
-            println!(
-                "{:<10} {:>9}  {:<13} {:<28} {}{}",
-                r.kind_text,
-                r.size_text,
-                r.age_text,
-                r.name,
-                tags.join(","),
-                if r.tint_inherited { "  (inherited colour)" } else { "" },
-            );
+    if args.dump {
+        if let Some(problem) = profile_problem {
+            eprintln!("sift: {problem}");
+            return ExitCode::FAILURE;
         }
-        return Ok(());
+        let cfg = cli::config(&args, sift_platform::places(), meta, (WINDOW[0], WINDOW[1]));
+        return match cli::dump(cfg, cli::DUMP_TIMEOUT) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("sift: {message}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
-    // The icon is the same artwork the web shell and the installer use. It is
-    // embedded in the binary twice on purpose: as an RT_GROUP_ICON so Explorer and
-    // the taskbar find it without running the app, and decoded here so the window
-    // class and Alt-Tab have it at runtime.
+    match open_window(&args, meta, profile_problem) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("sift: the window could not be opened: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The window: a driver, the adapter that draws it, and nothing else.
+struct Shell {
+    driver: Driver,
+    front: Frontend,
+}
+
+impl eframe::App for Shell {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.front.frame(ctx, &mut self.driver, cli::now_ms());
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.front.clear_color()
+    }
+}
+
+fn open_window(args: &Args, meta: Metadata, profile_problem: Option<String>) -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1180.0, 720.0])
-        .with_min_inner_size([720.0, 400.0])
+        .with_inner_size(WINDOW)
+        .with_min_inner_size(MIN_WINDOW)
         .with_title("Sift");
-    match eframe::icon_data::from_png_bytes(sift_native::ICON_PNG) {
+    match eframe::icon_data::from_png_bytes(ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => eprintln!("sift: window icon unavailable ({e}); running without one"),
     }
-
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+
+    // Looked up before the window exists: it touches the disk.
+    let cfg = cli::config(args, sift_platform::places(), meta, (WINDOW[0], WINDOW[1]));
 
     eframe::run_native(
         "Sift",
         options,
-        Box::new(move |_cc| Ok(Box::new(SiftApp::new(model)))),
+        Box::new(move |cc| {
+            Frontend::configure(&cc.egui_ctx);
+
+            // Workers finish on their own threads; this is how they get the
+            // window to come and collect the result.
+            let ctx = cc.egui_ctx.clone();
+            let wake: Wake = Arc::new(move || ctx.request_repaint());
+            let backends: Vec<Box<dyn Backend>> = vec![
+                Box::new(Workers::new(Arc::new(StdScanner), Arc::clone(&wake))),
+                Box::new(Platform::new(wake)),
+            ];
+            let mut driver = Driver::new(cfg, backends);
+
+            // What the frames are drawn with, for the diagnostics panel.
+            if let Some(state) = &cc.wgpu_render_state {
+                let info = state.adapter.get_info();
+                driver.notify(Event::Backend { label: format!("{:?} \u{00B7} {}", info.backend, info.name) });
+            }
+            if let Some(problem) = profile_problem {
+                driver.notify(Event::Notice {
+                    level: Level::Warn,
+                    text: format!("Tags and colours were not loaded: {problem}"),
+                });
+            }
+            Ok(Box::new(Shell { driver, front: Frontend::default() }))
+        }),
     )
-    .map_err(|e| format!("window failed: {e}"))?;
-    Ok(())
 }

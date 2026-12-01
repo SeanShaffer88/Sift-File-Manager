@@ -1,0 +1,48 @@
+# The Win32 adapter: the one crate in this repository that may use `unsafe`.
+#
+# Everything the application needs from Windows — opening a file with its default
+# program, revealing it in Explorer, the clipboard, the list of drives and known
+# folders — is here, behind functions that take and return ordinary Rust types and
+# report failure as the core's typed errors. Nothing outside this crate declares
+# an `extern` or holds a raw pointer.
+#
+# `windows-sys` is the only dependency: raw bindings, no wrapper layer.
+[package]
+name = "sift-platform"
+description = "Sift's Win32 adapter: shell verbs, clipboard, drives and known folders."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_platform"
+path = "src/lib.rs"
+
+[dependencies]
+sift-core = { path = "../nodeps/core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    # SHELLEXECUTEINFOW has an HKEY field, so the struct is gated on this.
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Not inherited from the workspace, on purpose. The workspace level is `forbid`,
+# which nothing can override; this crate needs exactly one override, on the module
+# that holds the Win32 calls. `deny` is an error everywhere else in the crate —
+# including its tests — and `#[allow(unsafe_code)]` on `mod win32` is the single
+# exception. CI checks that it stays single.
+[lints.rust]
+unsafe_code = "deny"
