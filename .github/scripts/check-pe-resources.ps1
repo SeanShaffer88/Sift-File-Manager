@@ -161,29 +161,42 @@ function Read-FirstData([int]$typeId) {
 }
 
 $group = Read-FirstData 14
-if ($null -ne $group -and $group.Length -ge 6) {
-    $entries = [BitConverter]::ToUInt16($group, 4)
-    Write-Host ("RT_GROUP_ICON lists {0} images, {1} bytes" -f $entries, $group.Length)
-    if ($entries -ne $icoImages) {
-        Write-Error ("the group icon lists {0} images but sift.ico has {1}: the build and the asset disagree" -f $entries, $icoImages)
+if ($null -eq $group -or $group.Length -lt 6) {
+    # Not a skip: if the group cannot be read, the icon that Explorer draws is the
+    # wrong one (or none), and that is exactly what this step exists to catch. Say so
+    # rather than printing OK over an unread resource.
+    Write-Error ("could not read the RT_GROUP_ICON data (got {0} bytes). The resource exists but its contents could not be located, so the icon Explorer draws is unverified." -f ($group.Length))
+    exit 1
+}
+
+$entries = [BitConverter]::ToUInt16($group, 4)
+$iconDir = Find-TypeDir 3
+$iconCount = if ($iconDir -ge 0) { (U16 ($iconDir + 12)) + (U16 ($iconDir + 14)) } else { 0 }
+Write-Host ("RT_GROUP_ICON lists {0} images, {1} bytes; the table has {2} RT_ICON records" -f $entries, $group.Length, $iconCount)
+if ($iconCount -ne $entries) {
+    Write-Error ("{0} RT_ICON records but the group names {1}: some sizes are missing from the table" -f $iconCount, $entries)
+    exit 1
+}
+if ($entries -ne $icoImages) {
+    Write-Error ("the group icon lists {0} images but sift.ico has {1}: the build and the asset disagree" -f $entries, $icoImages)
+    exit 1
+}
+
+# Every entry must name a real RT_ICON id, contiguously from 1. A hole means the
+# loader finds nothing for that size and draws a blank square.
+for ($i = 0; $i -lt $entries; $i++) {
+    $e = 6 + $i * 14
+    $id = [BitConverter]::ToUInt16($group, $e + 12)
+    if ($id -ne ($i + 1)) {
+        Write-Error ("group entry {0} points at RT_ICON id {1}, expected {2}" -f $i, $id, ($i + 1))
         exit 1
     }
-    # Each entry names its RT_ICON by id; ids start at 1 and must be contiguous, or
-    # the loader finds a hole and draws nothing for that size.
-    for ($i = 0; $i -lt $entries; $i++) {
-        $e = 6 + $i * 14
-        $id = [BitConverter]::ToUInt16($group, $e + 12)
-        if ($id -ne ($i + 1)) {
-            Write-Error ("group entry {0} points at RT_ICON id {1}, expected {2}" -f $i, $id, ($i + 1))
-            exit 1
-        }
-        $bytes = [BitConverter]::ToUInt32($group, $e + 8)
-        if ($bytes -le 0) {
-            Write-Error ("group entry {0} is empty" -f $i)
-            exit 1
-        }
+    $bytes = [BitConverter]::ToUInt32($group, $e + 8)
+    if ($bytes -le 0) {
+        Write-Error ("group entry {0} is empty" -f $i)
+        exit 1
     }
-    Write-Host "OK: every group entry names a real, non-empty icon image."
 }
+Write-Host "OK: every group entry names a real, non-empty icon image."
 
 Write-Host "OK: the executable carries its icon, its icon group and its manifest."

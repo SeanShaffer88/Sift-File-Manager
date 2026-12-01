@@ -16,5 +16,6 @@
 // resource 24, and the link fails on the duplicate.
 1 24 "sift.exe.manifest"
 
-// RT_VERSION is 16. Generated from CARGO_PKG_VERSION; see resgen::version.
-1 16 "version.rc2"
+// RT_VERSION is 16. The VERSIONINFO statement lives in version.rc2 and is included
+// here the way rc expects it (a .rc2 is a fragment, not a file to embed).
+#include "version.rc2"
