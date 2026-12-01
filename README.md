@@ -347,9 +347,11 @@ first frame needs no Node process and no HTTP round trip.
 The development sandbox has no Rust toolchain, no crates.io and no display, so
 "it builds" had to mean something checkable rather than something asserted.
 `.github/workflows/native.yml` is therefore part of the deliverable: it runs
-clippy with `-D warnings`, a release build, 21 tests, the fixture decoded through
-the real `sift.exe`, and a frame-cost bench, on both `windows-latest` and
-`ubuntu-latest`. The `.exe` is uploaded as an artifact. The profile *writer* gets
+clippy with `-D warnings`, a release build, 38 tests across the workspace, the
+fixture decoded through the real `sift.exe`, a frame-cost bench, and a walk of the
+built executable's resource directory — which is how the icon and the manifest are
+known to be in the binary rather than assumed to be. That runs on both
+`windows-latest` and `ubuntu-latest`; the `.exe` is uploaded as an artifact. The profile *writer* gets
 9 more tests in the main suite, so a change to the encoding fails `npm test`
 rather than shipping a shell that shows the wrong metadata.
 

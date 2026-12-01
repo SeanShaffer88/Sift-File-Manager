@@ -21,7 +21,7 @@ engine writes, so it can paint a first frame without starting Node.
 | Layouts | dual-pane, column, tree | single list + sidebar |
 | Tests | 43 (engine) | 21 (profile, view, selection) |
 
-## The four rules this milestone is built on
+## The rules this milestone is built on
 
 1. **No formatting on the paint path.** Every string a row shows is built when the
    listing is rebuilt. The web shell shipped a bug by breaking this (finding #7 in
@@ -32,7 +32,24 @@ engine writes, so it can paint a first frame without starting Node.
    `selection.rs` with nine tests, because the failure mode of getting it wrong is
    deleting the wrong file.
 4. **Win32 only where it is indispensable.** `ShellExecuteW` and the shell menu
-   hand-off. Everything else stays portable so it can be tested on any OS.
+   hand-off, both confined to `src/shell.rs`. Everything else stays portable so it
+   can be tested on any OS.
+5. **Own the code that touches the format.** The resource table — icon, manifest,
+   version info — is written by `resgen`, in this repository, with no
+   dependencies, instead of by `rc.exe` or a crate wrapping it. The reason is not
+   purity: `rc.exe` needs the Windows SDK, so a step that used it could never run
+   on the Linux job, and what cannot run in CI is what quietly stops working.
+
+### Dependencies, and what each one is for
+
+Four, and `check-no-deps.ps1` fails the build if this list grows without the
+manifest changing:
+
+| Crate | For | Why not ours |
+|---|---|---|
+| `eframe` / `egui` | the GPU surface and immediate-mode painting | a window, a swapchain and a text stack are more code than the app |
+| `windows-sys` | `ShellExecuteW`, `SHOpenFolderAndSelectItems`, the shell menu | raw bindings only; no safe wrapper layer to inherit |
+| `sift-resgen` | the `.res` format | ours, and the only one of the four that is |
 
 ## Measured on windows-latest
 
@@ -64,8 +81,9 @@ Read this carefully, because it is easy to overclaim:
 There is no Rust toolchain, no crates.io and no display where this was written,
 so the honest answer to "does it build?" is "the runner says so."
 
-- `windows-latest`: clippy with `-D warnings`, release build, 21 tests, the
-  fixture decoded through the real binary, the bench, then `sift.exe` uploaded.
+- `windows-latest`: clippy with `-D warnings`, release build, **38 tests across the
+  workspace**, the fixture decoded through the real binary, the bench, a walk of
+  `sift.exe`'s resource directory, then the binary uploaded.
 - `ubuntu-latest`: the same tests plus the bench, for the portable half.
 - Both jobs tee their output and push it to `ci-log-windows` / `ci-log-linux`,
   because GitHub's log API is unreachable from the development sandbox
@@ -74,6 +92,21 @@ so the honest answer to "does it build?" is "the runner says so."
 
 That log channel is not a convenience. Without it this milestone could not be
 developed from a sandboxed editor at all: each push would be one unknown bit.
+
+Two of these checks exist because the obvious version of them lied:
+
+- `check-pe-resources.ps1` reads the *built executable*, not the build log. The
+  build script turns a resource failure into a cargo warning so the app still
+  builds without the SDK, which makes a green run entirely compatible with an
+  `.exe` that has no icon. It also asserts the group icon's nine entries match the
+  `.ico`'s nine images and that each names a real `RT_ICON` id.
+- The resgen tests exist because the `.res` format does not fail loudly. Six
+  separate mistakes in the first version — a missing null entry, `HeaderSize`
+  counting or not counting the size prefix, ordinals as strings instead of
+  `0xFFFF`, an invented code-page field, 2-byte padding, and version payloads
+  aligned to the key — all produced the same message from the linker:
+  `LNK1136: invalid or corrupt file`, with no indication of which structure it
+  could not read.
 
 ## What is deliberately not done
 
@@ -89,6 +122,17 @@ developed from a sandboxed editor at all: each push would be one unknown bit.
 - **A real Windows desktop.** CI compiles and tests, but nobody has clicked this on
   a physical Windows machine yet. Treat the visual design as unproven until
   someone has.
+
+## The icon
+
+`assets/` holds one source image and everything derived from it; `npm run icons`
+regenerates the lot. The native build reads `assets/sift.ico` directly, so there is
+one `.ico` in the repository rather than a copy that has to be kept in step.
+
+One honest caveat: **the 16 px icon is a smear.** The artwork is four letters plus
+two ornaments, and at 16 px that is roughly two pixels per glyph. It reads cleanly
+at 32 px and up. A purpose-drawn 16 px mark — two letters, or the ornament alone —
+is the right fix, and `tools/make-icons.sh` is where it belongs.
 
 ## Next, in order
 
