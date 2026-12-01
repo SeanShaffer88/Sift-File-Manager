@@ -1,0 +1,11 @@
+# Local state — never commit
+.siftdata/
+node_modules/
+
+# The 100,000-file benchmark folder is generated on first run, not stored:
+# 100k inodes of noise does not belong in a git history.
+workspace/Archive/bulk-100k/
+
+# Scratch
+*.log
+.DS_Store

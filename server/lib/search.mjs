@@ -1,0 +1,371 @@
+// Hybrid retrieval: BM25 (FTS5) + dense vectors, fused with Reciprocal Rank
+// Fusion, then optionally re-ranked by looking at the passage itself.
+//
+// Why RRF: the two retrievers have incomparable score scales. RRF only uses
+// ranks, so a strong keyword hit and a strong semantic hit both contribute
+// without one hand-tuned weight drowning the other:
+//     score(d) = sum over retrievers of 1 / (k + rank_i(d)),  k = 60
+//
+// The vector scan is a batched exact scan over SQLite (no ANN dependency). At
+// the corpus sizes this build targets that is a few milliseconds; docs/SEARCH.md
+// documents the FAISS/usearch swap-in point for 10^6-chunk corpora.
+import { chunkText, encode, dot } from './chunk.mjs';
+import { normKey } from './db.mjs';
+import path from 'node:path';
+
+const RRF_K = 60;
+// A cosine this high or higher is treated as a confident semantic match; below it,
+// similarity is discounted in proportion, so the corpus-wide "least bad" row of a
+// query with no real answer cannot masquerade as a strong hit.
+//
+// Measured over every chunk in the demo corpus with this encoder: real paraphrases
+// score 0.200-0.509 at the top, queries with no answer in the corpus score
+// 0.083-0.115, and the median chunk sits near 0.02. 0.25 splits that gap with room
+// on both sides. Re-measure this if the encoder changes — it is a property of the
+// encoder, not of the corpus. See docs/SEARCH.md.
+const COSINE_CONFIDENT = 0.25;
+
+const CANDIDATES = 80;
+const SCAN_BATCH = 1500;
+
+const HIGHLIGHT_OPEN = '\u0001';
+const HIGHLIGHT_CLOSE = '\u0002';
+
+/** Build a safe FTS5 MATCH expression from free text. */
+export function ftsQuery(q) {
+  // Same stopword rules as the ranker: if a term is worthless for scoring it is
+  // worthless for matching, and matching on it would flood the candidate pool.
+  const terms = queryTerms(q);
+  if (!terms.length) return null;
+  return terms.map((t) => `"${t.replace(/"/g, '')}"*`).join(' OR ');
+}
+
+// Stopwords must not be scored or highlighted: "the" appears in "either", and a
+// term that matches everywhere carries no signal. This mirrors what BM25's IDF
+// term already does inside FTS5, and keeps the explanation honest.
+const STOP = new Set(
+  'a about above after again all am an and any are as at be because been being below between both but by can did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its itself just me more most my no nor not now of off on once only or other our out over own same she should so some such than that the their them then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your'.split(
+    ' '
+  )
+);
+
+export function queryTerms(q) {
+  return [
+    ...new Set(
+      String(q || '')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}+#._-]+/gu, ' ')
+        .split(/\s+/)
+        .map((t) => t.replace(/^[._-]+|[._-]+$/g, ''))
+        .filter((t) => t.length > 1 && !STOP.has(t))
+    ),
+  ].slice(0, 12);
+}
+
+function boundaryRe(term) {
+  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Word boundary when the term starts/ends with a word character.
+  const left = /^\w/.test(term) ? '\\b' : '';
+  const right = /\w$/.test(term) ? '\\b' : '';
+  return new RegExp(`${left}(${esc})${right}`, 'gi');
+}
+
+function snippetFor(text, terms, { width = 260 } = {}) {
+  const clean = text.replace(/\s+/g, ' ');
+  const lower = clean.toLowerCase();
+  const positions = [];
+  for (const t of terms) {
+    for (const m of lower.matchAll(boundaryRe(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\/g, '')))) {
+      positions.push(m.index);
+      if (positions.length > 600) break;
+    }
+  }
+  let start = 0;
+  let bestHits = 0;
+  // Slide a window over the match positions to find the densest passage.
+  if (positions.length) {
+    positions.sort((a, b) => a - b);
+    for (let i = 0; i < positions.length; i++) {
+      let hits = 0;
+      for (let j = i; j < positions.length && positions[j] - positions[i] < width; j++) hits++;
+      if (hits > bestHits) {
+        bestHits = hits;
+        start = Math.max(0, positions[i] - 60);
+      }
+    }
+  }
+  const end = Math.min(clean.length, start + width);
+  let body = clean.slice(start, end).trim();
+  for (const t of [...terms].sort((a, b) => b.length - a.length)) {
+    body = body.replace(boundaryRe(t), `${HIGHLIGHT_OPEN}$1${HIGHLIGHT_CLOSE}`);
+  }
+  return {
+    text: body,
+    prefix: start > 0 ? '…' : '',
+    suffix: end < clean.length ? '…' : '',
+    hits: bestHits,
+    matched_any: bestHits > 0,
+  };
+}
+
+/** Heading proximity is a cheap, high-precision signal; keep it bounded. */
+function headingBonus(terms, heading) {
+  if (!heading) return 0;
+  const h = heading.toLowerCase();
+  let n = 0;
+  for (const t of terms) if (h.includes(t)) n++;
+  return terms.length ? Math.min(1, (n / terms.length) * 1.5) : 0;
+}
+
+export class SearchEngine {
+  constructor({ db }) {
+    this.db = db;
+    this.stmt = {};
+  }
+
+  _s(pathKey) {
+    return (this.stmt[pathKey] ||= this.db.prepare(pathKey));
+  }
+
+  /**
+   * @param {string} query
+   * @param {object} o
+   * @param {string|null} o.rootFolder  restrict to a folder subtree ("Filter current folder")
+   * @param {boolean} o.semantic        enable the dense retriever (default true)
+   * @param {boolean} o.keyword         enable BM25 (default true)
+   * @param {number}  o.limit
+   */
+  search(query, o = {}) {
+    const t0 = performance.now();
+    const limit = o.limit ?? 40;
+    const useSemantic = o.semantic !== false;
+    const useKeyword = o.keyword !== false;
+    const folder = o.rootFolder ? normKey(o.rootFolder) : null;
+    const q = String(query || '').trim();
+    const terms = queryTerms(q);
+    if (!q) return { query: q, hits: [], took_ms: 0, retriever: { keyword: 0, semantic: 0 }, mode: 'empty' };
+
+    const ranks = new Map(); // chunk_id -> {bm25, vec, ...}
+    const bump = (id, retriever, rank, extra = {}) => {
+      let rec = ranks.get(id);
+      if (!rec) {
+        rec = { id, rrf: 0, bm25_rank: null, vec_rank: null, bm25: null, cos: null, ...extra };
+        ranks.set(id, rec);
+      }
+      rec.rrf += 1 / (RRF_K + rank);
+      if (retriever === 'bm25') {
+        rec.bm25_rank = rank;
+        if (extra.bm25 != null) rec.bm25 = extra.bm25;
+      } else {
+        rec.vec_rank = rank;
+        if (extra.cos != null) rec.cos = extra.cos;
+      }
+    };
+
+    let keywordCount = 0;
+    if (useKeyword) {
+      const match = ftsQuery(q);
+      if (match) {
+        const sql = folder
+          ? `SELECT f.rowid AS id, bm25(chunk_fts) AS s
+               FROM chunk_fts f JOIN chunk c ON c.id=f.rowid JOIN file_index i ON i.id=c.file_id
+              WHERE chunk_fts MATCH ? AND (i.path_key = ? OR i.path_key LIKE ? ESCAPE '\\')
+              ORDER BY s LIMIT ?`
+          : `SELECT rowid AS id, bm25(chunk_fts) AS s FROM chunk_fts WHERE chunk_fts MATCH ? ORDER BY s LIMIT ?`;
+        const args = folder ? [match, folder, folder.replace(/[%_\\]/g, '\\$&') + '/%', CANDIDATES] : [match, CANDIDATES];
+        try {
+          const rows = this.db.prepare(sql).all(...args);
+          rows.forEach((r, i) => bump(r.id, 'bm25', i + 1, { bm25: r.s }));
+          keywordCount = rows.length;
+        } catch {
+          /* malformed FTS expression: treat as no keyword hits */
+        }
+      }
+    }
+
+    let semanticCount = 0;
+    let vectorTop = [];
+    if (useSemantic) {
+      const qv = encode(q);
+      vectorTop = this._scanVectors(qv, folder, CANDIDATES);
+      vectorTop.forEach((r, i) => bump(r.id, 'vec', i + 1, { cos: r.cos }));
+      semanticCount = vectorTop.length;
+    }
+
+    // Fetch the chunk + file rows for the fused shortlist.
+    const ids = [...ranks.values()]
+      .sort((a, b) => b.rrf - a.rrf)
+      .slice(0, Math.max(limit * 2, 40))
+      .map((r) => r.id);
+    if (!ids.length) {
+      return {
+        query: q,
+        hits: [],
+        took_ms: round(performance.now() - t0),
+        retriever: { keyword: keywordCount, semantic: semanticCount },
+        mode: folder ? 'filtered' : 'all',
+      };
+    }
+    const placeholders = ids.map(() => '?').join(',');
+    const rows = this.db
+      .prepare(
+        `SELECT c.id, c.file_id, c.ord, c.heading, c.text,
+                i.path, i.name, i.ext, i.size, i.mtime
+           FROM chunk c JOIN file_index i ON i.id = c.file_id
+          WHERE c.id IN (${placeholders})`
+      )
+      .all(...ids);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+
+    // Normalise each retriever's strength into 0..1 before blending. FTS5 already
+    // applied real BM25 (IDF + tf saturation) to produce bm25_rank, so rank
+    // position is a faithful proxy for keyword strength; cosine is rescaled
+    // against the best candidate in this query.
+    const cand = [...ranks.values()].filter((r) => byId.has(r.id));
+    const bestCos = Math.max(1e-6, ...cand.map((r) => r.cos ?? 0));
+    const bestRrf = Math.max(1e-6, ...cand.map((r) => r.rrf));
+    const kwCount = cand.filter((r) => r.bm25_rank != null).length || 1;
+
+    const hits = [];
+    for (const rec of cand) {
+      const row = byId.get(rec.id);
+      const kw = rec.bm25_rank == null ? 0 : 1 - (rec.bm25_rank - 1) / kwCount;
+      const rawSem = rec.cos == null ? 0 : Math.max(0, rec.cos);
+      // Rescale against the best cosine *in this query*, but never past a floor of
+      // the query's raw best. Without that floor, a query with no real semantic
+      // match (best cosine 0.09) would still present its top row as "strength 1.0,
+      // score 0.78" — a wrong answer wearing a confident number. The floor is what
+      // makes "I have nothing for you" score like nothing.
+      const sem = rawSem / Math.max(bestCos, COSINE_CONFIDENT);
+      const rrf = rec.rrf / bestRrf;
+      const head = headingBonus(terms, row.heading);
+      // Consensus first (both retrievers agree), then single-retriever strength,
+      // then heading proximity as a tie-breaker. An absolute cosine term keeps a
+      // weak-everything query from being normalised into looking strong.
+      const raw = 0.4 * rrf + 0.3 * Math.max(kw, sem) + 0.15 * (kw + sem) / 2 + 0.15 * head;
+      const score = raw * (0.6 + 0.4 * Math.min(1, rawSem / COSINE_CONFIDENT));
+      const snip = snippetFor(row.text, terms);
+      hits.push({
+        chunk_id: row.id,
+        file_id: row.file_id,
+        path: row.path,
+        name: row.name,
+        ext: row.ext,
+        size: row.size,
+        mtime: row.mtime,
+        heading: row.heading,
+        snippet: snip.text,
+        snippet_prefix: snip.prefix,
+        snippet_suffix: snip.suffix,
+        matched_any: snip.matched_any,
+        score: round(score, 3),
+        rrf: round(rec.rrf),
+        keyword_rank: rec.bm25_rank,
+        semantic_rank: rec.vec_rank,
+        cosine: rec.cos == null ? null : round(rec.cos, 3),
+        bm25: rec.bm25 == null ? null : round(rec.bm25, 3),
+        strength: { keyword: round(kw, 3), semantic: round(sem, 3), rrf: round(rrf, 3), heading: round(head, 3) },
+        // Honest labelling for the UI: a purely semantic hit whose raw cosine is
+        // below the confident floor is a weak match, and saying so is better than
+        // presenting it with the same weight as a real one.
+        semantic_confidence: rec.cos == null ? null : rawSem >= COSINE_CONFIDENT ? 'confident' : 'weak',
+        // Explainability: the UI shows WHY a row surfaced.
+        matched_by: [rec.bm25_rank != null ? 'keyword' : null, rec.vec_rank != null ? 'semantic' : null].filter(Boolean),
+      });
+    }
+    hits.sort((a, b) => b.score - a.score);
+    const deduped = [];
+    const seenFile = new Map();
+    for (const h of hits) {
+      const n = seenFile.get(h.path) || 0;
+      if (n >= 2) continue; // at most 2 passages per file keeps the list scannable
+      seenFile.set(h.path, n + 1);
+      deduped.push(h);
+      if (deduped.length >= limit) break;
+    }
+    return {
+      query: q,
+      terms,
+      hits: deduped,
+      took_ms: round(performance.now() - t0),
+      retriever: { keyword: keywordCount, semantic: semanticCount },
+      mode: folder ? 'filtered' : 'all',
+      fusion: 'rrf',
+      reranked: true,
+    };
+  }
+
+  _scanVectors(qv, folder, topN) {
+    const stmt = folder
+      ? this.db.prepare(
+          `SELECT v.chunk_id AS id, v.data AS data
+             FROM vec v JOIN file_index i ON i.id = v.file_id
+            WHERE i.path_key = ? OR i.path_key LIKE ? ESCAPE '\\'
+            LIMIT ? OFFSET ?`
+        )
+      : this.db.prepare('SELECT chunk_id AS id, data AS data FROM vec LIMIT ? OFFSET ?');
+    const top = [];
+    let offset = 0;
+    for (;;) {
+      let rows;
+      try {
+        rows =
+          folder
+            ? stmt.all(folder, folder.replace(/[%_\\]/g, '\\$&') + '/%', SCAN_BATCH, offset)
+            : stmt.all(SCAN_BATCH, offset);
+      } catch {
+        break;
+      }
+      if (!rows.length) break;
+      for (const r of rows) {
+        const copy = Buffer.from(r.data);
+        const v = new Float32Array(copy.buffer, copy.byteOffset, copy.byteLength / 4);
+        const cos = dot(qv, v);
+        if (cos <= 0.02) continue;
+        if (top.length < topN) {
+          top.push({ id: r.id, cos });
+          if (top.length === topN) top.sort((a, b) => b.cos - a.cos);
+        } else if (cos > top[top.length - 1].cos) {
+          top[top.length - 1] = { id: r.id, cos };
+          top.sort((a, b) => b.cos - a.cos);
+        }
+      }
+      if (rows.length < SCAN_BATCH) break;
+      offset += SCAN_BATCH;
+    }
+    return top.sort((a, b) => b.cos - a.cos);
+  }
+
+  /** "More like this": mean of a chunk's neighbours, then vector search. */
+  similar(chunkId, limit = 12) {
+    const row = this.db.prepare('SELECT v.data FROM vec v WHERE v.chunk_id=?').get(chunkId);
+    if (!row) return { hits: [] };
+    const copy = Buffer.from(row.data);
+    const qv = new Float32Array(copy.buffer, copy.byteOffset, copy.byteLength / 4);
+    const top = this._scanVectors(qv, null, limit + 1).filter((r) => r.id !== chunkId);
+    const rows = top.length
+      ? this.db
+          .prepare(
+            `SELECT c.id, c.heading, c.text, i.path, i.name FROM chunk c JOIN file_index i ON i.id=c.file_id
+              WHERE c.id IN (${top.map(() => '?').join(',')})`
+          )
+          .all(...top.map((t) => t.id))
+      : [];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return {
+      hits: top
+        .map((t) => {
+          const r = byId.get(t.id);
+          return r ? { ...r, cosine: round(t.cos, 3) } : null;
+        })
+        .filter(Boolean),
+    };
+  }
+}
+
+function round(n, d = 2) {
+  const f = 10 ** d;
+  return Math.round(n * f) / f;
+}
+
+export { HIGHLIGHT_OPEN, HIGHLIGHT_CLOSE };

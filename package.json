@@ -1,0 +1,18 @@
+{
+  "name": "sift-file-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sift \u2014 a fast, non-blocking file manager with hierarchical tags, folder-path colors, local-first semantic search and transactional undo.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning server/index.mjs",
+    "dev": "node --no-warnings=ExperimentalWarning --watch-path=./server --watch-path=./public server/index.mjs",
+    "seed": "node --no-warnings=ExperimentalWarning tools/mkfixture.mjs",
+    "bench": "node --no-warnings=ExperimentalWarning tools/bench-cli.mjs",
+    "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\""
+  },
+  "license": "MIT"
+}
