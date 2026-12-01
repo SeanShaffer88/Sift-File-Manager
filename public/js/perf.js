@@ -11,6 +11,9 @@
 // `frame work` comes from the Long Animation Frame API where available (it
 // includes style, layout and paint), falling back to timing our own render path.
 
+// Below this many paint samples, percentiles are reported but not trusted.
+const MIN_SAMPLES = 20;
+
 class Ring {
   constructor(size = 900) {
     this.size = size;
@@ -130,19 +133,24 @@ export const perf = {
       max: +this.work.pct(100).toFixed(2),
       n: this.work.n,
     };
-    if (own.n >= 8) return { source: 'instrumented render path', ...own };
+    // A percentile over a handful of samples is not a percentile. Rather than
+    // quietly swapping in a differently-defined number when the sample is thin —
+    // which once turned "p99" into "the single long frame we happened to record" —
+    // the sample is reported as sample-limited and the caller says so.
+    if (own.n >= MIN_SAMPLES) return { source: 'instrumented render path', confident: true, ...own };
+    return { source: 'instrumented render path', confident: false, ...own };
+  },
+
+  /**
+   * Long animation frames, as a separate fact rather than a substitute for the
+   * budget number. LoAF only reports frames over 50 ms, so it cannot verify an
+   * 8 ms budget — but it is exactly the right tool for "did any frame stall", and
+   * that is what it is used for.
+   */
+  longFrames() {
     const now = performance.now();
-    const recent = this.loaf.filter((e) => e.start > now - 20000).map((e) => e.dur).sort((a, b) => a - b);
-    if (recent.length) {
-      return {
-        source: 'long-animation-frame (long frames only)',
-        p50: +recent[Math.floor(recent.length / 2)].toFixed(2),
-        p99: +recent[Math.min(recent.length - 1, Math.floor(recent.length * 0.99))].toFixed(2),
-        max: +recent[recent.length - 1].toFixed(2),
-        n: recent.length,
-      };
-    }
-    return { source: 'instrumented render path', ...own };
+    const recent = this.loaf.filter((e) => e.start > now - 20000);
+    return { count: recent.length, max_ms: recent.length ? +Math.max(...recent.map((e) => e.dur)).toFixed(1) : 0 };
   },
 
   snapshot() {
@@ -156,10 +164,13 @@ export const perf = {
       frame_p99: fw.p99,
       frame_max: fw.max,
       frame_source: fw.source,
+      frame_confident: fw.confident,
+      frame_samples_wanted: MIN_SAMPLES,
       frames: fw.n,
       long_tasks_15s: lt.length,
       long_task_ms_15s: Math.round(lt.reduce((a, b) => a + b.dur, 0)),
-      long_frames: this.loaf.filter((e) => e.start > performance.now() - 20000).length,
+      long_frames: this.longFrames().count,
+      long_frame_max_ms: this.longFrames().max_ms,
       frame_interval_p95: +this.intervals.pct(95).toFixed(2),
       heap_mb: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
       heap_limit_mb: performance.memory ? +(performance.memory.jsHeapSizeLimit / 1048576).toFixed(0) : null,

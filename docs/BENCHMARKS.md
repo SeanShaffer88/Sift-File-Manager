@@ -28,11 +28,23 @@ Median of warm runs. Machine: 2 vCPU sandbox, ext4, Node 22.22, headless Chromiu
 
 | # | Measured | Budget | Margin |
 |---|---|---|---|
-| 1 | 75–95 ms (worker 38–50 ms, 2.2 MB payload) | < 200 ms | ~2.5× |
+| 1 | 71–87 ms (worker 37–50 ms, 2.2 MB payload; decode 7 ms, sort 30 ms in-page) | < 200 ms | ~2.5× |
 | 2 | 0.1–0.2 ms | < 150 ms | ~1000× |
-| 3 | 0.7–1.3 ms | < 50 ms | ~40× |
-| 4 | 13–17 MB heap (9.5 MB browser heap for 100k decoded entries) | < 80 MB | ~5× |
-| 5 | ~3 ms p99 | < 8 ms p99 | ~2.5× |
+| 3 | 0.8–1.1 ms | < 50 ms | ~45× |
+| 4 | 7–19 MB V8 heap (browser heap ~5–10 MB for 100k decoded entries) | < 80 MB | ~4× worst case |
+| 5 | 5.4–6.4 ms p99, median 2.5 ms | < 8 ms p99 | ~1.3× worst case |
+
+These are five consecutive runs of the in-app panel, not a best-of. Quoting one
+number would hide the two rows where the spread is the interesting part:
+
+- **Memory** moves by 2.5× run to run because it is *heap after a listing*, and
+  where GC lands between runs changes it. The budget is 80 MB rather than 20 for
+  that reason.
+- **Frame p99** has a thin margin against an 8 ms budget, and the median (2.5 ms)
+  is three times lower than the p99. That ratio is the thing to watch: the p99
+  frames are the ones where the indexer's worker posts a large result while the
+  list is painting. It passes, but it is the closest budget to its limit, and it
+  is the one a native shell would improve most.
 
 ![Benchmark panel](shots/11-benchmarks.png)
 
@@ -45,6 +57,11 @@ direction. The verdict uses the V8 heap, which is the memory the application
 actually retains, and reports the browser heap alongside it because the client is
 half the product. On native hardware the comparison to Explorer's ~70 MB should be
 made with a native shell, not with this renderer.
+
+**A note on the thin margins.** Two of the five are comfortable by 40× or more;
+two are comfortable by ~2.5×; the p99 frame budget is the tight one at ~1.3×.
+Reporting all five as "passed" without that ranking would be the least useful
+thing this document could do.
 
 **Frame work, not frame interval.** At 60 Hz the time between vsyncs is ~16.7 ms
 regardless of what the app does, so reporting it would be measuring the display.

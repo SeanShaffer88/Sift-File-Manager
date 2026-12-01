@@ -115,3 +115,31 @@ test('the indexer skips bulk folders and records failures per file', async () =>
   assert.ok(out.skipped_bulk_dirs.some((d) => d.dir.endsWith('bulk')));
   await box.cleanup();
 });
+
+// Regression: a query with no real answer in the corpus used to return its least
+// bad row at strength 1.0 / score 0.78, because cosine was normalised against the
+// best candidate in the query and the best candidate was noise. Normalisation that
+// only ever compares a query to itself can always manufacture a winner.
+test('a query with no relevant document does not report a confident hit', async () => {
+  const box = await sandbox('norelevance');
+  const idx = new Indexer({ dbFile: box.dbFile, root: box.root });
+  await box.write('notes/plan.md', '# Delivery plan\n\nWe will ship the file manager in five phases.');
+  await box.write('notes/budget.md', '# Budget\n\nLicensing costs nothing per seat; one-time purchase only.');
+  await idx.build({});
+  const engine = new SearchEngine({ db: box.db });
+
+  const unanswerable = engine.search('quantum chromodynamics lattice');
+  const strong = unanswerable.hits.filter((h) => h.score >= 0.7);
+  assert.equal(strong.length, 0, 'no hit may score like a confident match');
+  assert.ok(
+    unanswerable.hits.every((h) => h.semantic_confidence !== 'confident' || h.matched_by.includes('keyword')),
+    'weak semantic hits are labelled weak'
+  );
+
+  // The same corpus must still answer a question it can answer.
+  const answerable = engine.search('delivery plan phases');
+  assert.ok(answerable.hits.length >= 1);
+  assert.ok(answerable.hits[0].score > (unanswerable.hits[0]?.score ?? 0), 'a real match outscores noise');
+  assert.equal(answerable.hits[0].semantic_confidence, 'confident');
+  await box.cleanup();
+});

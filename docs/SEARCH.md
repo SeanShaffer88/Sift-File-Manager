@@ -21,8 +21,10 @@ query ──tokenise+stopwords──┬─────────────�
 
 ### Extraction
 
-`server/lib/extract.mjs`. 54 extensions across seven families; see the table in
-the README. Notable implementations:
+`server/lib/extract.mjs`. 53 extensions — 25 code, 11 plain-text, 5 OOXML
+containers, 3 JSON, 3 HTML, 2 CSV, 2 markdown, and one each for PDF and
+notebooks. `SUPPORTED_FORMATS` is the source of truth; the README's table
+regroups the same list by purpose. Notable implementations:
 
 - **PDF**: scans for `stream` objects, inflates `FlateDecode` with `node:zlib`,
   then walks the content stream honouring `Tj`, `TJ`, `'` and `"`. A kerning
@@ -97,12 +99,47 @@ The candidate pool is 80 per retriever. After fusion, each candidate gets:
 
 - `rrf` normalised against the best candidate in this query,
 - keyword strength from BM25 rank,
-- semantic strength from cosine, normalised against the best cosine,
+- semantic strength from cosine, normalised against `max(best cosine, 0.25)`,
 - a heading-proximity bonus (a query term in the chunk's heading is high precision),
 
-combined as `0.40·rrf + 0.30·max(kw, sem) + 0.15·mean(kw, sem) + 0.15·heading`.
-The `max` term rewards being strong in *either* retriever; the `mean` term rewards
-agreement.
+combined as `0.40·rrf + 0.30·max(kw, sem) + 0.15·mean(kw, sem) + 0.15·heading`,
+then multiplied by a confidence factor `0.6 + 0.4·min(1, cosine/0.25)`. The `max`
+term rewards being strong in *either* retriever; the `mean` term rewards agreement.
+
+### Why there is a floor on the normalisation
+
+Normalising a score against the best candidate *in the same query* is the standard
+move, and on its own it guarantees a confident-looking answer to every question:
+if nothing in the corpus is relevant, the least-bad row still becomes "strength
+1.0" by definition. This shipped, and a query for `inexpensive explorer` returned
+an unrelated source file with **score 0.78** — correct arithmetic, dishonest
+output. The user sees a number with no way to know the distribution behind it.
+
+The floor is empirical. Over every chunk in the demo corpus:
+
+| Query | Kind | Top cosine | 2nd | p5 | Median |
+|---|---|---|---|---|---|
+| `sparse attention` | paraphrase | 0.509 | 0.311 | 0.225 | 0.055 |
+| `the paper about sparse attention` | paraphrase | 0.401 | 0.283 | 0.166 | 0.036 |
+| `why is undo dangerous…` | paraphrase | 0.238 | 0.138 | 0.124 | 0.008 |
+| `quantum chromodynamics lattice` | no answer exists | 0.115 | 0.113 | 0.079 | 0.018 |
+| `inexpensive explorer` | no answer exists | 0.091 | 0.076 | 0.061 | −0.011 |
+| `zzz qqq xxxx` | no answer exists | 0.083 | 0.079 | 0.059 | 0.000 |
+
+Paraphrases sit at 0.200–0.51; queries with no answer at all top out at 0.115.
+**0.25** splits that gap. Two consequences:
+
+1. A noise query now scores 0.40 instead of 0.78, and only ever as a "weak match".
+2. The UI labels those hits `semantic · weak match` in a dashed, unfilled badge,
+   so they are visibly different from a keyword or confident-semantic hit. The
+   number is no longer the only signal.
+
+`test/search.test.mjs` asserts both directions: a corpus with no answer to a
+query must not produce a hit scoring ≥ 0.7, and the same corpus must still answer
+a question it *can* answer. The threshold is a property of the **encoder** — swap
+`encode()` for MiniLM and it must be re-measured, not carried over. MiniLM puts
+unrelated text near 0.0–0.1 and real matches near 0.6–0.9, so the floor would move
+up, not down.
 
 ### Reranking
 

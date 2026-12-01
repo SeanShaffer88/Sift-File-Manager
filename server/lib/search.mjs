@@ -14,6 +14,17 @@ import { normKey } from './db.mjs';
 import path from 'node:path';
 
 const RRF_K = 60;
+// A cosine this high or higher is treated as a confident semantic match; below it,
+// similarity is discounted in proportion, so the corpus-wide "least bad" row of a
+// query with no real answer cannot masquerade as a strong hit.
+//
+// Measured over every chunk in the demo corpus with this encoder: real paraphrases
+// score 0.200-0.509 at the top, queries with no answer in the corpus score
+// 0.083-0.115, and the median chunk sits near 0.02. 0.25 splits that gap with room
+// on both sides. Re-measure this if the encoder changes — it is a property of the
+// encoder, not of the corpus. See docs/SEARCH.md.
+const COSINE_CONFIDENT = 0.25;
+
 const CANDIDATES = 80;
 const SCAN_BATCH = 1500;
 
@@ -219,12 +230,20 @@ export class SearchEngine {
     for (const rec of cand) {
       const row = byId.get(rec.id);
       const kw = rec.bm25_rank == null ? 0 : 1 - (rec.bm25_rank - 1) / kwCount;
-      const sem = rec.cos == null ? 0 : Math.max(0, rec.cos) / bestCos;
+      const rawSem = rec.cos == null ? 0 : Math.max(0, rec.cos);
+      // Rescale against the best cosine *in this query*, but never past a floor of
+      // the query's raw best. Without that floor, a query with no real semantic
+      // match (best cosine 0.09) would still present its top row as "strength 1.0,
+      // score 0.78" — a wrong answer wearing a confident number. The floor is what
+      // makes "I have nothing for you" score like nothing.
+      const sem = rawSem / Math.max(bestCos, COSINE_CONFIDENT);
       const rrf = rec.rrf / bestRrf;
       const head = headingBonus(terms, row.heading);
       // Consensus first (both retrievers agree), then single-retriever strength,
-      // then heading proximity as a tie-breaker.
-      const score = 0.4 * rrf + 0.3 * Math.max(kw, sem) + 0.15 * (kw + sem) / 2 + 0.15 * head;
+      // then heading proximity as a tie-breaker. An absolute cosine term keeps a
+      // weak-everything query from being normalised into looking strong.
+      const raw = 0.4 * rrf + 0.3 * Math.max(kw, sem) + 0.15 * (kw + sem) / 2 + 0.15 * head;
+      const score = raw * (0.6 + 0.4 * Math.min(1, rawSem / COSINE_CONFIDENT));
       const snip = snippetFor(row.text, terms);
       hits.push({
         chunk_id: row.id,
@@ -246,6 +265,10 @@ export class SearchEngine {
         cosine: rec.cos == null ? null : round(rec.cos, 3),
         bm25: rec.bm25 == null ? null : round(rec.bm25, 3),
         strength: { keyword: round(kw, 3), semantic: round(sem, 3), rrf: round(rrf, 3), heading: round(head, 3) },
+        // Honest labelling for the UI: a purely semantic hit whose raw cosine is
+        // below the confident floor is a weak match, and saying so is better than
+        // presenting it with the same weight as a real one.
+        semantic_confidence: rec.cos == null ? null : rawSem >= COSINE_CONFIDENT ? 'confident' : 'weak',
         // Explainability: the UI shows WHY a row surfaced.
         matched_by: [rec.bm25_rank != null ? 'keyword' : null, rec.vec_rank != null ? 'semantic' : null].filter(Boolean),
       });

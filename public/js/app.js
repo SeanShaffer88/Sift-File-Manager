@@ -529,7 +529,15 @@ class App {
     }
     const rows = res.hits
       .map((h) => {
-        const why = h.matched_by.length === 2 ? '<span class="why both">keyword + semantic</span>' : h.matched_by[0] === 'keyword' ? '<span class="why kw">keyword</span>' : '<span class="why sem">semantic</span>';
+        // A purely semantic hit below the confidence floor is labelled "weak"
+        // rather than presented with the same authority as a real match. Saying
+        // "this is the least bad row I have" is more useful than a number.
+        const weak = h.semantic_confidence === 'weak' && !h.matched_by.includes('keyword');
+        const why = h.matched_by.length === 2
+          ? '<span class="why both">keyword + semantic</span>'
+          : h.matched_by[0] === 'keyword'
+            ? '<span class="why kw">keyword</span>'
+            : `<span class="why sem${weak ? ' weak' : ''}">semantic${weak ? ' · weak match' : ''}</span>`;
         const rel = h.path.startsWith(this.bootstrap.root) ? h.path.slice(this.bootstrap.root.length) : h.path;
         const dir = rel.split('/').slice(0, -1).join('/') || '/';
         const snippet = (h.snippet || '')
@@ -1328,7 +1336,7 @@ class App {
     const body = `
       <div class="hint" style="margin-bottom:12px">These are measured in this browser, against this file system, by the code that ships — not marketing numbers. Budgets come from the product spec.</div>
       <div class="benchbody"></div>
-      <div class="rowline" style="margin-top:10px"><div class="rl-main"><div class="rl-title">Live frame sampler</div><div class="rl-sub">Every rAF interval is recorded; long tasks are captured with PerformanceObserver.</div></div><span class="badge" data-fps>—</span></div>`;
+      <div class="rowline" style="margin-top:10px"><div class="rl-main"><div class="rl-title">Live frame sampler</div><div class="rl-sub">Paint time per list update is sampled continuously; a p99 is only reported once there are enough paints to have a distribution, and long frames over 50 ms are counted separately with PerformanceObserver.</div></div><span class="badge" data-fps>—</span></div>`;
     this.sheet({
       title: 'Benchmarks',
       sub: 'Five operations, five budgets',
@@ -1350,7 +1358,11 @@ class App {
     if (!host) return;
     const snap = perf.snapshot();
     const fpsi = this.overlay?.querySelector('[data-fps]');
-    if (fpsi) fpsi.textContent = `${snap.fps} fps · p99 ${snap.frame_p99} ms`;
+    if (fpsi) {
+      fpsi.textContent = snap.frame_confident
+        ? `${snap.fps} fps · p99 ${snap.frame_p99} ms`
+        : `${snap.fps} fps · ${snap.frames}/${snap.frame_samples_wanted} samples`;
+    }
     if (this.benchResults) host.innerHTML = this.benchHtml(this.benchResults);
     else
       host.innerHTML = `<div class="hint">Press <b>Run all</b> to measure the five budgets: folder open, new tab, context menu, memory, and frame cost during background churn.</div>`;
@@ -1367,7 +1379,11 @@ class App {
           <td style="padding:7px 4px;font-weight:560">${r.name}</td>
           <td style="padding:7px 4px;font-family:var(--mono)">${r.value}</td>
           <td style="padding:7px 4px;font-family:var(--mono);color:var(--text-3)">${r.budget}</td>
-          <td style="padding:7px 4px"><span class="badge ${r.pass ? 'ok' : 'err'}">${r.pass ? 'pass' : 'over'}</span></td>
+          <td style="padding:7px 4px">${
+            r.pass === null
+              ? '<span class="badge" title="Not enough samples to compute a percentile">n/a</span>'
+              : `<span class="badge ${r.pass ? 'ok' : 'err'}">${r.pass ? 'pass' : 'over'}</span>`
+          }</td>
           <td style="padding:7px 4px;color:var(--text-3)">${escapeHtml(r.detail || '')}</td>
         </tr>`
         )
@@ -1497,15 +1513,22 @@ class App {
     });
     await new Promise((r) => setTimeout(r, 250));
     const snap = perf.snapshot();
+    // The verdict is only issued when the sample can support it. A p99 over four
+    // paints is a worst case, not a percentile, and calling it "pass" would be the
+    // same dishonesty this panel exists to avoid.
+    const enough = snap.frame_confident;
     results.push({
       name: 'Frame work during background churn',
-      value: `p99 ${snap.frame_p99} ms`,
+      value: enough ? `p99 ${snap.frame_p99} ms` : `max ${snap.frame_max} ms`,
       budget: '< 8 ms (p99)',
-      pass: snap.frame_p99 < 8,
+      pass: enough ? snap.frame_p99 < 8 : null,
+      verdict: enough ? undefined : 'insufficient samples',
       detail:
         `scrolling a ${lastListing.n.toLocaleString()}-row folder (${rowsVisible} live DOM rows) for 2.5 s while the indexer read files: ` +
-        `median ${snap.frame_p50} ms over ${snap.frames} painted frames, ${snap.long_frames} frame(s) over 50 ms, ` +
-        `vsync interval p95 ${snap.frame_interval_p95} ms. Source: ${snap.frame_source}`,
+        `median ${snap.frame_p50} ms over ${snap.frames} painted frame(s) (${snap.frame_samples_wanted} needed for a p99), ` +
+        `${snap.long_frames} frame(s) over 50 ms (worst ${snap.long_frame_max_ms} ms), ` +
+        `vsync interval p95 ${snap.frame_interval_p95} ms. Source: ${snap.frame_source}` +
+        (enough ? '' : ` — this run could not confirm the budget; scroll the folder and run again.`),
     });
 
     // Restore the tab we borrowed.
@@ -1733,7 +1756,15 @@ class App {
       <span class="sb">listed in ${this.stats.listMs ? this.stats.listMs.toFixed(0) : '—'} ms</span>
       <span class="sb clickable" data-act4="queue" title="Operation queue">${icons.queue} queue</span>
       <div class="spacer"></div>
-      <span class="sb clickable" data-act4="bench" title="Frame work p99 (budget 8 ms) and vsync rate"><span class="dot ${snap.frame_p99 < 8 ? 'ok' : 'busy'}"></span>frame p99 ${snap.frame_p99} ms${snap.fps ? ` · ${snap.fps} fps` : ''}</span>
+      ${(() => {
+        // Only claim a p99 when there are enough paints to have a distribution.
+        // An under-sampled percentile is reported as a range-free fact instead of a
+        // verdict, because "p99 61 ms" from three samples is neither true nor useful.
+        if (!snap.frame_confident) {
+          return `<span class="sb clickable" data-act4="bench" title="Frame work: ${snap.frames} paint sample(s), need ${snap.frame_samples_wanted} before a p99 means anything. Worst paint so far: ${snap.frame_max} ms."><span class="dot ok"></span>frame work ${snap.frame_max} ms max · ${snap.frames}/${snap.frame_samples_wanted} samples</span>`;
+        }
+        return `<span class="sb clickable" data-act4="bench" title="Frame work p99 (budget 8 ms) over ${snap.frames} painted frames"><span class="dot ${snap.frame_p99 < 8 ? 'ok' : 'busy'}"></span>frame p99 ${snap.frame_p99} ms${snap.fps ? ` · ${snap.fps} fps` : ''}</span>`;
+      })()}
       <span class="sb" title="Server V8 heap / whole-process RSS">${mem ? `${mem.heap_used_mb} MB heap` : '—'}</span>
       <span class="sb"><span class="dot ${idx?.running ? 'busy' : (idx?.db?.files || 0) ? 'ok' : ''}"></span><span data-idxbadge>${idx ? (idx.running ? `indexing ${idx.done}/${idx.total}` : `${(idx.db?.files || 0).toLocaleString()} indexed`) : '—'}</span></span>
       <span class="sb clickable" data-act4="settings">${icons.shield} local-only</span>`;

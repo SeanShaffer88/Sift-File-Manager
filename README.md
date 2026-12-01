@@ -6,7 +6,7 @@ semantic search, and transactional undo you can inspect before you trust it.
 
 ```
 npm start          # → http://localhost:5173  (seeds a demo workspace on first run)
-npm test           # 42 tests: undo guards, extraction, retrieval, worker pool
+npm test           # 43 tests: undo guards, extraction, retrieval, worker pool
 npm run bench      # the three non-DOM budgets, headless; the other two are in-app
 ```
 
@@ -37,11 +37,16 @@ Measured on this checkout (median of warm runs, 100,000-file folder):
 
 | Operation | Measured | Budget |
 |---|---|---|
-| Open a 100,000-entry folder | **~75–95 ms** | < 200 ms |
+| Open a 100,000-entry folder | **71–87 ms** | < 200 ms |
 | New tab in an existing window | **0.1–0.2 ms** | < 150 ms |
-| Build a context menu | **0.7–1.3 ms** | < 50 ms |
-| Memory after listing 100,000 entries | **~13–17 MB** V8 heap | < 80 MB |
-| Frame work during background churn | **~3 ms p99** | < 8 ms |
+| Build a context menu | **0.8–1.1 ms** | < 50 ms |
+| Memory after listing 100,000 entries | **7–19 MB** V8 heap | < 80 MB |
+| Frame work during background churn | **5.4–6.4 ms p99** | < 8 ms |
+
+Ranges are five consecutive in-app runs, because a single number is a sales
+figure and a range is a measurement. The memory band is wide on purpose — it is
+V8 heap after a listing, so where GC happens to land between runs moves it, which
+is exactly why the budget is 80 MB and not 20.
 
 The numbers in that table came from bugs this project found by measuring rather
 than assuming — see [What measuring actually caught](#what-measuring-actually-caught).
@@ -122,7 +127,7 @@ user.sift.tags="{\"v\":1,\"app\":\"sift\",\"tags\":[\"Project/Acme/Invoice\"]}"
 No network calls. Ever. Indexing and querying both happen in worker threads on
 your machine.
 
-**Pipeline.** Extract text (30+ formats) → chunk on heading boundaries → embed
+**Pipeline.** Extract text (53 extensions) → chunk on heading boundaries → embed
 into 384 dimensions → store vectors in SQLite next to an FTS5 keyword index →
 query by fusing BM25 and cosine ranks with **Reciprocal Rank Fusion** → rerank the
 top candidates → show the matching passage.
@@ -132,6 +137,15 @@ whether it surfaced from the keyword retriever, the dense retriever or both, wit
 the fused score and the cosine similarity. Stopwords are excluded from both
 scoring and highlighting, so "the paper about sparse attention" does not highlight
 "ei**the**r".
+
+**And it will tell you when it has nothing.** Cosine is normalised against the
+best candidate *in the same query*, which on its own makes every query look
+answered — the least-bad row becomes "strength 1.0" by definition. There is an
+absolute floor (0.25) under that normalisation, measured from the actual score
+distribution, and hits below it are labelled `semantic · weak match` in a dashed
+badge. Before the floor, a query for `inexpensive explorer` returned an unrelated
+source file at **0.78**; now that row scores 0.40 and says it is weak.
+[SEARCH.md](docs/SEARCH.md) has the distribution table and the regression test.
 
 ![Search with per-result retriever attribution](docs/shots/03-search.png)
 
@@ -264,8 +278,9 @@ in the code with a comment explaining it.
 1. **`localeCompare` with per-call options.** Sorting 100,000 names with
    `a.localeCompare(b, undefined, {numeric:true})` took **493 ms** — a frozen
    window on every folder open and every sort. A cached `Intl.Collator` does the
-   same job in **26 ms** (19×). The p99 frame cost during scrolling fell from
-   555 ms to **3 ms**.
+   same job in **26 ms** (19×). The p99 frame cost while that sort ran fell from
+   **555 ms to 3 ms**; the steady-state p99 during scrolling is 5.4–6.4 ms, which
+   is the number in the table above.
 2. **Eagerly allocating 100,000 row objects** in the browser, when a virtualised
    list only ever needs ~40. Replaced with a bounded lazy cache.
 3. **A recursive native file watcher that killed the whole server.** Pointing
@@ -323,6 +338,17 @@ A build that claims everything works is not worth trusting, so:
   that harness is not committed as a test dependency.
 - **Cancellation is cooperative.** A cancel lands between chunks (1 MB reads), not
   mid-syscall.
+- **The embedding finds paraphrases, not synonyms.** A feature-hashed encoder
+  matches lexical overlap with weights, so "cheap file manager" will not find a
+  document that only ever says "inexpensive explorer" — it has no notion of
+  synonymy, only of shared substrings. It reliably beats pure BM25 on word-order
+  and partial-vocabulary queries, which is the gap it was written to close. A
+  real model is a one-function swap ([SEARCH.md](docs/SEARCH.md)); until then, the
+  honest description of the retrieval is *"BM25 plus a fuzzy lexical second
+  opinion"*, and the per-result badges tell you which one fired on each hit.
+- **The 8 ms p99 budget is the one with the least headroom** — 5.4–6.4 ms, so
+  ~1.3×, against 40× on the context menu. If this were shipped, that is the number
+  to keep instrumented.
 
 ---
 
@@ -334,7 +360,7 @@ server/
   lib/
     db.mjs               schema, WAL, tag tree, colour resolution
     ops.mjs              operation queue, undo ledger, guards
-    extract.mjs          30+ format extraction (PDF and OOXML from scratch)
+    extract.mjs          53-extension extraction (PDF and OOXML from scratch)
     chunk.mjs            heading-aware chunking, 384-d embeddings
     search.mjs           hybrid retrieval: BM25 + vectors + RRF + rerank
     indexer.mjs          extraction/embedding orchestration, incremental sync
@@ -354,7 +380,7 @@ public/
   js/decode.js           columnar decoding, lazy rows, cached collation
   js/perf.js             frame-work instrumentation
   js/icons.js            inline SVG
-test/                    42 tests
+test/                    43 tests
 tools/mkfixture.mjs      deterministic demo workspace + seeding
 tools/bench-cli.mjs      the five benchmarks, headless
 docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md
