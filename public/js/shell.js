@@ -565,12 +565,53 @@ export class Shell {
       onOpen: (row) => this.openRow(row, side),
       onContext: (row, vi, e) => this.app.showRowMenu(e, row, side),
       labelFor: (row) => row.name,
-      sizeText: (row) => (row.dir ? '—' : fmtSize(row.size)),
+      sizeText: (row) => (row.dir ? '—' : row.size == null ? '—' : fmtSize(row.size)),
       tagsHtml: (row) => (row.tags || []).map((id) => tagChip(tagMap.get(id))).join(''),
       decorate: (el, row) => {
         if (row.dir) el.querySelector('.dirarrow').textContent = '›';
       },
+      // Folders too big to stat eagerly arrive with no size/mtime. Fetch them for
+      // the rows that actually entered the viewport, once, in one batched call —
+      // this is the whole point of skipping the per-entry stat in the first place,
+      // and without it the columns for a 100k folder stay blank forever.
+      onPaint: this.onPaint.bind(this, side),
     };
+  }
+
+  onPaint(side, _ms, _count) {
+    const list = this._lists?.[side];
+    if (!list) return;
+    const listing = list.listing;
+    // statsIncluded means the server stat-ed every entry already; otherwise keep
+    // filling as the user scrolls, one batch per viewport.
+    if (!listing || listing.statsIncluded) return;
+    if (this._statInFlight) return;
+    const [first, last] = list.visibleRange();
+    // Overscan so a normal scroll does not immediately need another round trip.
+    const from = Math.max(0, first - 24);
+    const to = Math.min(listing.n, last + 48);
+    const want = [];
+    for (let i = from; i < to; i++) {
+      const row = listing.get(list.order[i]);
+      if (row && row.mtime == null) want.push(row.path);
+    }
+    if (!want.length) return;
+    this._statInFlight = true;
+    this.app
+      .api('/api/stat/many', { method: 'POST', body: { paths: want.slice(0, 400) } })
+      .then((r) => {
+        if (!r?.stats) return;
+        // Navigation may have moved on while this was in flight; patch whatever
+        // listing is on screen now rather than a detached one.
+        const live = this._lists?.[side]?.listing;
+        if (!live) return;
+        live.fillStats(r.stats);
+        this._lists[side].paint(true);
+      })
+      .catch(() => {})
+      .finally(() => {
+        this._statInFlight = false;
+      });
   }
 
   renderList(host, tab, side) {

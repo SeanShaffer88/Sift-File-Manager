@@ -65,6 +65,8 @@ locations with in-pane breadcrumbs and a swap button. Column view is real Miller
 columns: click a folder and it appends a column, click an earlier one and the
 columns to its right are cut and rebuilt.
 
+![Column view: a column per level, with the preview as the trailing pane](docs/shots/04-columns.png)
+
 ![Dual pane with per-pane breadcrumbs](docs/shots/05-dual-pane.png)
 
 ### Tabs that behave like browser tabs
@@ -82,7 +84,11 @@ without mode-switching: type `/Clients/Acme` to go there, "invoice from last
 month" to search, "dual" to change layout. Results are grouped — path, command,
 search — and a control-click opens in a new tab.
 
-![Command palette with search results](docs/shots/04-columns.png)
+![Command palette: one box, search results with retriever attribution](docs/shots/14-palette.png)
+
+The palette is the same retrieval engine as full search — note the fused timing
+in the header and the per-row `keyword` / `semantic` attribution — because there
+is one input and it should not be a worse search than the dedicated one.
 
 ### Colour-coded folders with path inheritance
 
@@ -251,10 +257,12 @@ parses a small request and forwards it.
    type from the directory it just read. A `stat` per entry costs ~9 µs — 934 ms
    for a 100k folder, which is exactly the "folders take a second to open"
    complaint. For folders large enough that this would dominate, sizes and mtimes
-   are fetched lazily for rows that scroll into view (`/api/stat/many`); for
-   everything under 4,000 entries they are filled eagerly, in 48-way concurrent
-   batches. Directories get a stat too — their modified time is what people sort
-   and scan by — but only their size is skipped.
+   are fetched lazily for rows that scroll into view (`POST /api/stat/many`, one
+   batch per viewport, patched into the existing listing); for everything under
+   4,000 entries they are filled eagerly, in 48-way concurrent batches.
+   Directories get a stat too — their modified time is what people sort and scan
+   by — but only their size is skipped. A row whose stat has not come back yet
+   reads `—`, never `0 B`: an unknown number is not a claim.
 2. *Columnar transport.* Rows as objects cost ~17 MB of JSON for 100k entries.
    Parallel typed arrays plus one newline-joined name blob cost ~2.2 MB and decode
    in ~7 ms. On the client, row objects are materialised lazily, so a
@@ -272,7 +280,7 @@ hold the window hostage.
 
 ## What measuring actually caught
 
-Six findings that only appeared because the numbers were instrumented. Each is
+Seven findings that only appeared because the numbers were instrumented. Each is
 in the code with a comment explaining it.
 
 1. **`localeCompare` with per-call options.** Sorting 100,000 names with
@@ -298,7 +306,14 @@ in the code with a comment explaining it.
    directory and skipped its `stat` entirely, so every folder in the list showed a
    blank Modified column. Caught by reading a real listing, not by a unit test;
    directories are now stat-ed for their mtime with size still skipped.
-6. **The worker pool `unref`'d its workers**, so an `await` with nothing else on
+6. **The lazy-metadata path was never connected to the list.** The route existed,
+   the worker job existed, and the README described the behaviour — but no client
+   code ever called `POST /api/stat/many`, so a 100,000-file folder showed `—` for
+   every size and date, forever. This is the most useful kind of finding: the
+   documentation was a specification, and the code did not implement it. Fixed by
+   requesting a viewport-sized batch on paint and patching the rows in place; at
+   ~35 ms per batch it stays off the critical path.
+7. **The worker pool `unref`'d its workers**, so an `await` with nothing else on
    the event loop deadlocked. A suite that should finish in 0.9 s hung for as long
    as you were willing to wait — which is what a test suite is for.
 

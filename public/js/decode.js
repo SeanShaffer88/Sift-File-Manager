@@ -58,12 +58,50 @@ export class Listing {
   isDir(i) {
     return this._kind[i] === 1;
   }
+  // NaN is the "not known yet" sentinel: a lazily-filled listing has slots for
+  // every row but only some of them answered. Reporting 0 would be a claim, and a
+  // wrong one — the column must say "—" until the number is real.
   size(i) {
-    return this._size ? this._size[i] : null;
+    if (!this._size) return null;
+    const v = this._size[i];
+    return Number.isFinite(v) ? v : null;
   }
   mtime(i) {
-    return this._mtime ? this._mtime[i] : null;
+    if (!this._mtime) return null;
+    const v = this._mtime[i];
+    return Number.isFinite(v) ? v : null;
   }
+  /**
+   * Patch stats for rows that arrived from the lazy-metadata path.
+   *
+   * `stats` is the map returned by POST /api/stat/many, keyed by absolute path.
+   * Rows are patched in place and any materialised row object is invalidated so
+   * the next paint re-reads the numbers — no full listing reload, no re-sort.
+   */
+  fillStats(stats) {
+    if (!stats) return 0;
+    if (!this._size) this._size = new Float64Array(this.n).fill(NaN);
+    if (!this._mtime) this._mtime = new Float64Array(this.n).fill(NaN);
+    let patched = 0;
+    for (let i = 0; i < this.n; i++) {
+      const s = stats[this.prefix + this.names[i]] ?? stats[this.names[i]];
+      if (!s) continue;
+      this._size[i] = s.dir ? -1 : s.size;
+      this._mtime[i] = s.mtime;
+      this._cache.delete(i);
+      patched++;
+    }
+    // statsIncluded stays false: it means "every row was stat-ed eagerly", and it
+    // is the flag that tells the list to keep asking for the viewport. Flipping it
+    // here would stop the fills after the first screenful.
+    return patched;
+  }
+
+  /** Absolute paths of every row, in listing order (the lazy-stat request body). */
+  paths() {
+    return this.names.map((n) => this.prefix + n);
+  }
+
   /** Materialise (or fetch) a row object. */
   get(i) {
     let row = this._cache.get(i);
@@ -73,8 +111,8 @@ export class Listing {
       name: this.names[i] ?? '',
       kind: this._kind[i],
       dir: this._kind[i] === 1,
-      size: this._size ? this._size[i] : null,
-      mtime: this._mtime ? this._mtime[i] : null,
+      size: this.size(i),
+      mtime: this.mtime(i),
       link: this._link ? !!this._link[i] : false,
       color: (this._colors && this._colors[i]) || null,
       tags: (this._rowTags && this._rowTags[i]) || null,

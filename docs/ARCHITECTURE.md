@@ -50,10 +50,19 @@ read. A `stat` per entry is a separate syscall: ~9 µs each, so 100,000 of them 
 ~934 ms. That single line is the "folder takes a second to open" complaint.
 
 - Folders up to `EAGER_META_LIMIT` (4,000 entries) get eager sizes and mtimes,
-  fetched through a 64-way concurrent stat loop.
+  fetched through a 48-way concurrent stat loop. Directories are stat-ed too —
+  their mtime is what people sort by — but their size is recorded as -1.
 - Larger folders skip it. Metadata for rows that scroll into view is requested in
-  batches via `POST /api/stat/many` (max 400 paths), and patched into the row
-  cache in place.
+  batches via `POST /api/stat/many` (max 400 paths) after each paint, and patched
+  into the live listing in place: `Listing.fillStats()` writes into the typed
+  arrays and invalidates only the affected cached rows, so the fill costs no
+  re-sort, no re-decode and no layout change.
+- Unfilled rows read `NaN` internally and render as `—`. `0 B` would be a claim,
+  and a false one; the notification arrives a frame later, the lie does not.
+
+The batch is deliberately viewport-sized (plus 24 rows of overscan above and 48
+below) rather than folder-sized, because the point of skipping the stat is that
+the cost scales with what the user looks at, not with what exists.
 
 ### Columnar transport
 
