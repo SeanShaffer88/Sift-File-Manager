@@ -263,10 +263,13 @@ mod tests {
     #[test]
     fn keyboard_movement_clamps_and_does_not_wrap() {
         let mut s = Selection::new(4);
+        // From no lead, any movement lands on the first row.
         assert!(s.move_lead(1, false, 4));
         assert_eq!(s.lead(), Some(0), "no lead yet means start at the top");
-        assert!(s.move_lead(-1, false, 4));
-        assert_eq!(s.lead(), Some(0), "clamped at the top");
+        // Up from the top is a clamp, and a clamp is not a movement: the caller
+        // must not be told to scroll.
+        assert!(!s.move_lead(-1, false, 4), "clamped at the top, so no movement");
+        assert_eq!(s.lead(), Some(0));
         assert!(!s.move_lead(-1, false, 4), "no movement means no scroll request");
         s.select_only(3);
         assert!(!s.move_lead(1, false, 4), "clamped at the bottom");
