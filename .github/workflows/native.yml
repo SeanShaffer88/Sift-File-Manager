@@ -18,12 +18,22 @@ on:
     branches: [main, 'arena/**']
     paths:
       - 'native/**'
+      - 'assets/**'
       - 'tools/native-profile.mjs'
+      # The check scripts are part of this workflow. Without them here, a commit that
+      # changes only a check triggers nothing, so the change is never exercised —
+      # which is how a broken check stays green.
+      - '.github/scripts/**'
       - '.github/workflows/native.yml'
   pull_request:
     paths:
       - 'native/**'
+      - 'assets/**'
       - 'tools/native-profile.mjs'
+      # The check scripts are part of this workflow. Without them here, a commit that
+      # changes only a check triggers nothing, so the change is never exercised —
+      # which is how a broken check stays green.
+      - '.github/scripts/**'
       - '.github/workflows/native.yml'
   workflow_dispatch:
 
