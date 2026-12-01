@@ -6,7 +6,7 @@ semantic search, and transactional undo you can inspect before you trust it.
 
 ```
 npm start          # → http://localhost:5173  (seeds a demo workspace on first run)
-npm test           # 43 tests: undo guards, extraction, retrieval, worker pool
+npm test           # the engine: undo guards, extraction, retrieval, worker pool
 npm run bench      # the three non-DOM budgets, headless; the other two are in-app
 ```
 
@@ -340,40 +340,38 @@ computed from?" rather than by asserting it should be lower.
 ## A native shell, and how it can be verified
 
 The architecture doc's last item — *"a GPUI or Win32+Direct2D front end over the
-same API"* — now exists as `native/`: Rust, `windows-sys` for the shell verbs, and
-egui on wgpu (D3D12) for the UI. It reads a binary profile the engine writes, so a
-first frame needs no Node process and no HTTP round trip.
+same API"* — exists as `native/`: a Windows file manager window in Rust. It reads
+the real file system on worker threads, and lays the engine's tags and folder
+colours over what it lists.
 
-The development sandbox has no Rust toolchain, no crates.io and no display, so
-"it builds" had to mean something checkable rather than something asserted.
-`.github/workflows/native.yml` is therefore part of the deliverable: it runs
-clippy with `-D warnings`, a release build, 38 tests across the workspace, the
-fixture decoded through the real `sift.exe`, a frame-cost bench, and a walk of the
-built executable's resource directory — which is how the icon and the manifest are
-known to be in the binary rather than assumed to be. That runs on both
-`windows-latest` and `ubuntu-latest`; the `.exe` is uploaded as an artifact. The profile *writer* gets
-9 more tests in the main suite, so a change to the encoding fails `npm test`
-rather than shipping a shell that shows the wrong metadata.
+It is built as two halves. The application itself — state, commands, selection,
+layout, the file-system workers — is a workspace that depends on nothing but the
+Rust standard library and contains no `unsafe`. Around it sit three adapters:
+one that draws the application's scene with egui, one that makes the Win32
+calls, and one that opens the window. Because the inner half has no window and
+no disk of its own, every key press, click and frame can be driven from a test.
 
-Because GitHub's log API is unreachable from the sandbox, each job also pushes its
-output to a `ci-log-windows` / `ci-log-linux` ref, so the compiler's own words can
-be read back over git. That is how this was debugged — including the borrow errors,
-a colour-inheritance bug in the profile generator, and a test whose expectation I
-had backwards.
+The development sandbox has no official Rust toolchain, no crates.io and no
+display, so "it builds" has to mean something checkable. `.github/workflows/native.yml`
+is therefore part of the deliverable. On `windows-latest` and `ubuntu-latest` it
+builds the inner workspace with an empty cargo home and no network (so it cannot
+be using a third-party crate), lints and tests everything with warnings as
+errors, runs the real binary against a real folder, follows a tag from the
+engine's database to a row in the native listing, and checks that a frame costs
+the same in a folder of a thousand files as in one of a hundred thousand. On
+Windows it also reads the finished `.exe` to confirm the icon and manifest are in
+it, and uploads it. Because GitHub's log API is unreachable from the sandbox,
+each job pushes its output to a `ci-log-windows` / `ci-log-linux` ref, so the
+compiler's own words can be read back over git.
 
-Measured on `windows-latest`, from the log ref:
-
-| | 1k rows | 10k rows | 100k rows |
-|---|---|---|---|
-| Profile decode + row build | 1.0 ms | 9.3 ms | 90.3 ms |
-| Re-sort every key | 0.81 ms | 7.9 ms | 86.8 ms |
-| Layout+shape, 40-row viewport | 0.10 ms | 0.11 ms | 0.11 ms |
-
-The last row is flat because rows are pre-formatted and only the viewport is laid
-out — that is the invariant being tested, not a GPU measurement. Rasterisation and
-present are **not** included, and the 8 ms p99 frame budget is **not** claimed
-here; that needs the shell's own instrumentation on a device. [NATIVE.md](docs/NATIVE.md)
-says all of this, plus what is deliberately unfinished and in what order it comes next.
+What that does **not** establish: nobody has run this on a Windows desktop, and
+nothing here measures the GPU. The layout is tested as geometry, not as pixels,
+and the 8 ms frame budget is **not** claimed for the native shell. It also does
+not yet copy, move or delete anything, and file names outside Latin, Greek and
+Cyrillic are drawn as empty boxes. [NATIVE.md](docs/NATIVE.md) has the rules it
+is built on, how each one is checked, the measurements and their limits, and
+what was found along the way; [native/README.md](native/README.md) has how to
+run it and the full list of what is missing.
 
 ## Honest limits
 
@@ -448,23 +446,24 @@ public/
   js/decode.js           columnar decoding, lazy rows, cached collation
   js/perf.js             frame-work instrumentation
   js/icons.js            inline SVG
-test/                    58 tests
+test/                    the engine's tests, plus the native snapshot's (npm test)
 tools/mkfixture.mjs      deterministic demo workspace + seeding
 tools/bench-cli.mjs      the five benchmarks, headless
 assets/                  app icon: source, PNG ladder, sift.ico (see assets/README.md)
 tools/make-icons.sh      regenerates the whole icon set from the source artwork
-tools/native-profile.mjs engine → binary profile for the native shell
+tools/native-profile.mjs engine → tags-and-colours snapshot for the native shell
 
-native/                  Rust + Win32 + wgpu shell (see docs/NATIVE.md)
-  build.rs               writes the resource table: icon, manifest, version
-  resgen/                .res writer, no dependencies, tested on every platform
-  src/profile.rs         strict decoder for the binary profile
-  src/view.rs            rows with every display string precomputed
-  src/selection.rs       multi-select: anchor, extend, invert — 9 tests
-  src/shell.rs           ShellExecuteW: open, reveal
-  src/app.rs             egui on wgpu, virtualised rows
-  src/bin/headless.rs    frame-cost bench, no display needed
-.github/workflows/       native.yml — the compiler, since the sandbox has none
+native/                  the native Windows shell, in Rust (see native/README.md)
+  nodeps/                standard library only, no unsafe — its own workspace
+    core/                the application: state, commands, layout, the driver
+    fs/                  directory scanning on worker threads
+    resgen/              .res writer for the icon, manifest and version
+  platform/              Win32: shell verbs, clipboard, drives (the only unsafe)
+  render-egui/           draws the scene with egui; translates its input
+  bench/                 what a key press and a frame cost, headless
+  src/main.rs            the window
+  build.rs               writes the resource table the linker embeds
+.github/workflows/       native.yml — the compiler of record for native/
 
 docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md · NATIVE.md
 ```

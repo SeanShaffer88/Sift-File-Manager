@@ -1,10 +1,14 @@
-// Emit the native shell's input: a single binary profile the C engine can mmap
-// and read without a JSON parser, a Node process, or an HTTP round trip.
+// Emit the metadata snapshot the native shell reads: one binary profile holding a
+// directory's entries plus the folder colours, tag definitions and tag
+// assignments from the engine's database.
 //
-// Why a file and not the API: the whole point of the native shell is that it must
-// not need a server to draw its first frame. It opens the profile, and the frame
-// is on screen. A JSON dependency would drag in a parser and a schema; a
-// length-prefixed binary blob is ~80 lines to write and ~90 to read.
+// The native shell lists directories itself (native/nodeps/fs). What it cannot
+// read yet is this database, so the profile is how tags and colours reach it:
+//   sift.exe --profile native/build/profile.bin C:\some\folder
+//
+// Why a file and not the API: the native shell must not need a server to draw its
+// first frame. A length-prefixed binary blob is ~80 lines to write and a strict
+// decoder to read (native/nodeps/core/src/profile.rs), with no JSON parser.
 //
 // Format (little-endian, sectioned so unknown sections can be skipped):
 //
@@ -42,6 +46,20 @@ const EXT_KIND = [
 ];
 const KIND_OF = new Map();
 for (const [exts, kind] of EXT_KIND) for (const e of exts) KIND_OF.set(e, KINDS[kind]);
+
+/**
+ * Every extension the engine classifies, as `ext=kind` lines, sorted.
+ *
+ * The native shell classifies files itself now, in Rust, so there are two copies
+ * of this table. `native/tests/fixtures/kinds.expect` is this text; `npm test`
+ * fails if the table changes without the file, and the Rust tests fail if their
+ * classifier disagrees with the file. Neither side can drift quietly.
+ */
+export function kindTable() {
+  const name = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [v, k]));
+  const lines = [...KIND_OF.entries()].map(([ext, kind]) => `${ext}=${name[kind]}`).sort();
+  return lines.join('\n') + '\n';
+}
 
 export function kindOf(name, isDir) {
   if (isDir) return KINDS.dir;
@@ -363,6 +381,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const i = process.argv.indexOf(`--${name}`);
     return i > 0 ? process.argv[i + 1] : def;
   };
+  if (process.argv.includes('--kinds')) {
+    // `node tools/native-profile.mjs --kinds > native/tests/fixtures/kinds.expect`
+    process.stdout.write(kindTable());
+    process.exit(0);
+  }
   const dbFile = path.resolve(arg('db', path.join(ROOT_DIR, '.siftdata', 'sift.db')));
   const out = arg('out', path.join(ROOT_DIR, 'native', 'build', 'profile.bin'));
   const buf = buildProfile({ dbFile, dir: arg('dir'), root: arg('root') });

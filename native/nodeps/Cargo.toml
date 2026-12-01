@@ -1,0 +1,27 @@
+# The part of Sift that depends on nothing but the Rust standard library.
+#
+# This is a workspace of its own, nested inside `native/` and excluded from the
+# outer one, for a reason that is checkable rather than aspirational:
+#
+#     CARGO_HOME=$(mktemp -d) cargo test --offline
+#
+# succeeds here. With an empty registry and no network there is nothing for a
+# third-party crate to be resolved from, so a dependency added to any member
+# fails that command instead of passing review. CI runs exactly that line.
+#
+# `unsafe` is forbidden for every member at the workspace level. The one crate
+# that may use it — the Win32 adapter — lives outside, in `native/platform`.
+[workspace]
+members = ["core", "fs", "resgen"]
+resolver = "2"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.85"
+authors = ["Sean Shaffer <SeanShaffer88@proton.me>"]
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

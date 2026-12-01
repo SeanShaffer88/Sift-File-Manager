@@ -1,0 +1,21 @@
+[package]
+name = "sift-bench"
+description = "Sift's headless frame-cost harness."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sift-bench"
+path = "src/main.rs"
+
+[dependencies]
+sift-core = { path = "../nodeps/core" }
+sift-render-egui = { path = "../render-egui" }
+egui = { workspace = true }
+
+[lints]
+workspace = true

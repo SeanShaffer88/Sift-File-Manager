@@ -10,5 +10,7 @@ workspace/Archive/bulk-100k/
 *.log
 .DS_Store
 
-# Rust build products for the native shell (see native/README.md).
+# Rust build products for the native shell (see native/README.md). Two
+# workspaces, so two target directories: the outer one and the std-only one.
 native/target/
+native/nodeps/target/

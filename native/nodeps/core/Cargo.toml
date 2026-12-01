@@ -1,0 +1,25 @@
+# Sift's domain and UI logic.
+#
+# Pure by rule: no file system, no clock, no threads, no window. Everything here is
+# a function of its inputs, which is what lets the whole application — navigation,
+# selection, the command registry, layout, hit testing — be driven by tests with no
+# display. The ports the outside world plugs into (`Scanner`, `TextMeasure`) are
+# traits defined here and implemented elsewhere.
+[package]
+name = "sift-core"
+description = "Sift's domain and UI logic: pure, headless, dependency-free."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_core"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,17 +1,43 @@
 name: native
 
-# This workflow is the compiler for `native/`.
+# This workflow is the compiler of record for `native/`.
 #
-# The development sandbox has no Rust toolchain, no crates.io and no display, so a
-# real runner is the only place the Windows shell can be built. That makes CI part
-# of the deliverable rather than a formality — but it also creates a problem:
-# run logs are served from results-receiver.actions.githubusercontent.com, which
-# is unreachable from where this is being written. One red X per push, with no
-# error text, is not a feedback loop.
+# The development sandbox has no official Rust toolchain, no crates.io and no
+# display, so a real runner is the only place the Windows shell is built and the
+# only place its Win32 code runs. That makes CI part of the deliverable rather
+# than a formality — but it also creates a problem: run logs are served from
+# results-receiver.actions.githubusercontent.com, which is unreachable from where
+# this is being written. One red X per push, with no error text, is not a
+# feedback loop.
 #
-# So each job tees its output and pushes it to a `ci-logs-<os>` ref on failure.
-# git over https works, so the compiler's own words come back. Losing that step
-# would make this project unmaintainable from a sandboxed editor.
+# So each job tees its output and pushes it to a `ci-log-<os>` ref. git over https
+# works, so the compiler's own words come back. Losing that step would make this
+# project unmaintainable from a sandboxed editor. A pull request run writes
+# `ci-log-<os>-pr` instead: it runs beside the push run for the same commit, and
+# the two must not overwrite each other.
+#
+# What each part proves:
+#
+#   nodeps    the application core, the file-system workers and the resource
+#             writer build and pass their tests with an EMPTY cargo home and no
+#             network — so they cannot be using a third-party crate.
+#   outer     the Win32 adapter, the egui adapter and the window build, lint
+#             clean, and pass their tests; on Windows that includes the tests
+#             that call the real shell and the real clipboard.
+#   bench     the cost of a key press and of a frame does not grow with the
+#             length of the listing.
+#   checks    `unsafe` appears in exactly one file, the std-only lockfile names no
+#             registry, and the finished .exe really carries its icon and manifest.
+#
+# Every checking step runs to the end even when an earlier one has failed, and a
+# final step turns the collected results into the job's verdict. A run costs
+# minutes and its log has to be fetched over git, so a run that stops at the
+# first problem and hides the other four is an expensive way to learn one thing.
+# For the same reason clippy runs twice: once to say everything it has to say,
+# then again with warnings as errors. Enforced alone, it stops at the first crate
+# with a finding and never looks at the crates that depend on it. And the tests
+# run with --no-fail-fast: without it one failing test hides every test binary
+# that would have run after it, which on Windows was the whole platform crate.
 
 on:
   push:
@@ -20,6 +46,12 @@ on:
       - 'native/**'
       - 'assets/**'
       - 'tools/native-profile.mjs'
+      # The engine's schema is the other half of the snapshot: a change to it
+      # can break what the native shell reads without touching native/ at all.
+      - 'server/lib/db.mjs'
+      - 'test/native-profile.test.mjs'
+      - 'test/native-e2e.test.mjs'
+      - 'test/icons.test.mjs'
       # The check scripts are part of this workflow. Without them here, a commit that
       # changes only a check triggers nothing, so the change is never exercised —
       # which is how a broken check stays green.
@@ -30,9 +62,10 @@ on:
       - 'native/**'
       - 'assets/**'
       - 'tools/native-profile.mjs'
-      # The check scripts are part of this workflow. Without them here, a commit that
-      # changes only a check triggers nothing, so the change is never exercised —
-      # which is how a broken check stays green.
+      - 'server/lib/db.mjs'
+      - 'test/native-profile.test.mjs'
+      - 'test/native-e2e.test.mjs'
+      - 'test/icons.test.mjs'
       - '.github/scripts/**'
       - '.github/workflows/native.yml'
   workflow_dispatch:
@@ -44,10 +77,16 @@ concurrency:
   group: native-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: never
+
 jobs:
   windows:
     name: windows-latest
     runs-on: windows-latest
+    # A dialog box on a machine with nobody at it would otherwise hold the job
+    # for six hours. Nothing here should come close to this.
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -56,8 +95,8 @@ jobs:
 
       - name: Toolchain
         run: |
-          rustc --version
-          cargo --version
+          set -o pipefail
+          { rustc --version; cargo --version; cargo clippy --version; } 2>&1 | tee -a ci.log
 
       - name: Cache
         uses: actions/cache@v4
@@ -66,80 +105,358 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: native-win-${{ hashFiles('native/Cargo.toml') }}
+            native/nodeps/target
+          key: native-win-${{ hashFiles('native/Cargo.lock', 'native/**/Cargo.toml') }}
           restore-keys: native-win-
 
-      - name: Build and test
+      - name: The std-only workspace, with nothing to resolve from
+        id: nodeps
+        continue-on-error: true
+        # An empty cargo home and --offline: there is no registry index and no
+        # cached crate, so a third-party dependency added to any member fails
+        # here. --locked: the committed lockfile, which names no registry, must
+        # already describe the build exactly.
+        run: |
+          set -o pipefail
+          cd native/nodeps
+          empty="$RUNNER_TEMP/empty-cargo-home"
+          rm -rf "$empty" && mkdir -p "$empty"
+          bad=""
+          echo "=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked --no-fail-fast 2>&1 | tee -a ../../ci.log || bad="$bad test"
+          echo "=== nodeps: clippy, everything it has to say ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets 2>&1 | tee -a ../../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== nodeps: clippy, enforced ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets -- -D warnings 2>&1 | tee -a ../../ci.log || bad="$bad clippy"
+          if [ -n "$bad" ]; then echo "std-only workspace failed:$bad" | tee -a ../../ci.log; exit 1; fi
+
+      - name: The outer workspace
+        id: outer
+        continue-on-error: true
         run: |
           set -o pipefail
           cd native
-          cargo clippy --all-targets -- -D warnings 2>&1 | tee -a ../ci.log
-          cargo build --release 2>&1 | tee -a ../ci.log
-          # --workspace, not the default: resgen is a separate crate, and the default
-          # `cargo test` in a virtual-free workspace tests only the root package. Its
-          # tests are the ones that validate the resource format, so skipping them
-          # would leave the shipped path untested on the platform that ships it.
-          cargo test --workspace -- --nocapture 2>&1 | tee -a ../ci.log
-          cargo run --release -- --dump 2>&1 | tee -a ../ci.log
-          cargo run --release --bin headless 2>&1 | tee -a ../ci.log
-          # The resolved dependency graph travels back through the log ref so it
-          # can be committed: without a lockfile, a rebuild months later silently
-          # picks up whatever patch releases exist.
-          echo "=== Cargo.lock ==="
-          cat Cargo.lock
+          # A committed lockfile is used exactly as it is. Without one the graph
+          # is resolved fresh and published with the log, to be committed.
+          if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
+          echo "=== outer: lockfile ${locked:-NOT COMMITTED - resolving fresh} ===" | tee -a ../ci.log
+          # Each of the three is attempted whatever the others did; the step
+          # fails at the end if any of them did.
+          bad=""
+          echo "=== outer: clippy, everything it has to say ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked 2>&1 | tee -a ../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log || bad="$bad clippy"
+          echo "=== outer: test ===" | tee -a ../ci.log
+          cargo test --workspace --no-fail-fast $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
+          echo "=== outer: release build ===" | tee -a ../ci.log
+          cargo build --release $locked 2>&1 | tee -a ../ci.log || bad="$bad release-build"
+          if [ -n "$bad" ]; then echo "outer workspace failed:$bad" | tee -a ../ci.log; exit 1; fi
+
+      - name: Run the real executable
+        id: smoke
+        continue-on-error: true
+        # No window: --dump lists a real folder through the same driver and
+        # worker threads the window uses, with the release binary that ships.
+        #
+        # The release binary is a windowed program, which has no output streams
+        # unless they are handed to it. So this does not only check that it exits
+        # cleanly: it checks that the listing actually arrived, and that it names
+        # a file known to be in the folder. A silent success would prove nothing.
+        run: |
+          cd native
+          sift=./target/release/sift.exe
+          out="$RUNNER_TEMP/sift-out.txt"
+          # Run sift, keeping its output in $out and its exit code in $code. The
+          # step runs under `bash -e`, so a command that is expected to fail must
+          # not be allowed to end the script before its exit code is looked at.
+          run() { code=0; "$sift" "$@" > "$out" 2>&1 || code=$?; cat "$out" | tee -a ../ci.log; }
+          fail() { echo "FAIL: $*" | tee -a ../ci.log; exit 1; }
+
+          echo "=== sift --version ===" | tee -a ../ci.log
+          run --version
+          [ "$code" -eq 0 ] || fail "sift --version exited $code"
+          grep -Eq '^sift [0-9]+\.[0-9]+\.[0-9]+' "$out" || fail "sift --version printed no version"
+
+          echo "=== sift ../assets --profile tests/fixtures/acme.bin --dump ===" | tee -a ../ci.log
+          run ../assets --profile tests/fixtures/acme.bin --dump
+          [ "$code" -eq 0 ] || fail "sift --dump exited $code"
+          grep -q '^load: idle$' "$out" || fail "the dump does not report a finished load"
+          grep -q 'sift\.ico$' "$out" || fail "the dump does not list assets/sift.ico"
+          # Asked for as ../assets. The folder is to be known by its own name: a
+          # '..' left in it becomes a breadcrumb, and breaks Up and tag matching.
+          grep -q '^dir: .*assets$' "$out" || fail "the dump does not name the folder it listed"
+          if grep -q '^dir: .*\.\.' "$out"; then fail "the folder is named with a '..' still in it"; fi
+
+          echo "=== a folder that does not exist: exit 1, and the message names it ===" | tee -a ../ci.log
+          run ./no-such-folder --dump
+          [ "$code" -eq 1 ] || fail "expected exit 1 for a missing folder, got $code"
+          grep -q 'no-such-folder' "$out" || fail "the error does not name the folder"
+
+          echo "=== an unknown option: exit 2, and the usage ===" | tee -a ../ci.log
+          run --no-such-option
+          [ "$code" -eq 2 ] || fail "expected exit 2 for a usage error, got $code"
+          grep -q '^usage: sift' "$out" || fail "a usage error did not print the usage"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: From the engine's database to a row in the native shell
+        id: e2e
+        continue-on-error: true
+        # The seam between the two halves, on this machine's real paths: the
+        # JavaScript writer and the Rust shell must spell a path the same way,
+        # backslashes and letter case included, or tags silently fail to appear.
+        # SIFT_BIN is set, so a missing binary fails the test instead of skipping it.
+        run: |
+          set -o pipefail
+          echo "=== node --test test/native-e2e.test.mjs (release sift.exe) ===" | tee -a ci.log
+          SIFT_BIN=native/target/release/sift.exe node --no-warnings=ExperimentalWarning --test test/native-e2e.test.mjs 2>&1 | tee -a ci.log
+
+      - name: Frame cost
+        id: bench
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd native
+          if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
+          echo "=== sift-bench --check ===" | tee -a ../ci.log
+          cargo run --release $locked -p sift-bench -- --check 2>&1 | tee -a ../ci.log
 
       - name: Hold the dependency and unsafe boundary
+        id: boundary
+        continue-on-error: true
         shell: pwsh
         run: |
           pwsh -NoProfile -NonInteractive -File .github/scripts/check-no-deps.ps1 *>&1 | Tee-Object -FilePath ci.log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check the executable's resources
+        id: resources
+        continue-on-error: true
         # build.rs downgrades a resource failure to a warning so the app still
         # builds; this is what turns "the icon should be in there" into a fact.
         #
         # Teed into ci.log like every other step: the log ref is the only channel
         # that survives a failure here, and a check whose output cannot be read is
         # a check nobody can fix.
-        shell: bash
         run: |
           set -o pipefail
           pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 2>&1 | tee -a ci.log
 
-      - name: Publish the log
-        # Always, not only on failure: the bench output and the decoded listing are
-        # the evidence this milestone is judged on, and the log API is unreachable
-        # from where the docs get written.
+      - name: Collect the results
+        # The steps above each ran to the end. This is where their results become
+        # the job's result: written into the log first, enforced after it has
+        # been published.
+        id: results
         if: always()
+        run: |
+          failed=""
+          check() { if [ "$2" != "success" ]; then failed="$failed $1($2)"; fi; printf '  %-10s %s\n' "$1" "$2" | tee -a ci.log; }
+          echo "=== results ===" | tee -a ci.log
+          check nodeps    "${{ steps.nodeps.outcome }}"
+          check outer     "${{ steps.outer.outcome }}"
+          check smoke     "${{ steps.smoke.outcome }}"
+          check e2e       "${{ steps.e2e.outcome }}"
+          check bench     "${{ steps.bench.outcome }}"
+          check boundary  "${{ steps.boundary.outcome }}"
+          check resources "${{ steps.resources.outcome }}"
+          if [ -n "$failed" ]; then
+            echo "FAILED:$failed" | tee -a ci.log
+            echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          else
+            echo "every step passed" | tee -a ci.log
+          fi
+
+      - name: Publish the log
+        # Always, not only on failure: the bench output and the listing are the
+        # evidence this is judged on, and the log API is unreachable from where
+        # the docs get written. Except from a fork's pull request, whose token
+        # cannot write here: that would only fail a job over its own plumbing.
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/push-log.sh windows
 
       - name: Upload the binary
-        if: success()
+        # Only a binary that passed everything is worth handing to anyone.
+        if: always() && steps.results.outputs.failed == ''
         uses: actions/upload-artifact@v4
         with:
           name: sift-native-windows
           path: native/target/release/sift.exe
-          if-no-files-found: warn
+          if-no-files-found: error
+
+      - name: Verdict
+        if: always()
+        run: |
+          if [ -n "${{ steps.results.outputs.failed }}" ]; then
+            echo "failed:${{ steps.results.outputs.failed }}"
+            exit 1
+          fi
+          echo "every step passed"
 
   linux:
     name: ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          set -o pipefail
+          { rustc --version; cargo --version; cargo clippy --version; } 2>&1 | tee -a ci.log
+
+      - name: The std-only workspace, with nothing to resolve from
+        id: nodeps
+        continue-on-error: true
+        # Before the windowing packages are installed and before any cache is
+        # restored: this part needs neither, and running it first shows that.
+        run: |
+          set -o pipefail
+          cd native/nodeps
+          empty="$(mktemp -d)"
+          bad=""
+          echo "=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" RUSTFLAGS="-D warnings" cargo test --offline --locked --no-fail-fast 2>&1 | tee -a ../../ci.log || bad="$bad test"
+          echo "=== nodeps: clippy, everything it has to say ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets 2>&1 | tee -a ../../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== nodeps: clippy, enforced ===" | tee -a ../../ci.log
+          CARGO_HOME="$empty" cargo clippy --offline --locked --all-targets -- -D warnings 2>&1 | tee -a ../../ci.log || bad="$bad clippy"
+          if [ -n "$bad" ]; then echo "std-only workspace failed:$bad" | tee -a ../../ci.log; exit 1; fi
+
       - name: Windowing dependencies for eframe
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev \
             libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-      - name: Tests and bench
+
+      - name: The outer workspace
+        id: outer
+        continue-on-error: true
+        # Linting here as well as on Windows is not duplication: each platform
+        # compiles a different half of the platform crate.
         run: |
           set -o pipefail
           cd native
-          cargo test --workspace 2>&1 | tee -a ../ci.log
-          cargo run --bin headless 2>&1 | tee -a ../ci.log
-      - name: Publish the log
+          if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
+          echo "=== outer: lockfile ${locked:-NOT COMMITTED - resolving fresh} ===" | tee -a ../ci.log
+          bad=""
+          echo "=== outer: clippy, everything it has to say ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked 2>&1 | tee -a ../ci.log || bad="$bad clippy-could-not-run"
+          echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
+          cargo clippy --workspace --all-targets $locked -- -D warnings 2>&1 | tee -a ../ci.log || bad="$bad clippy"
+          echo "=== outer: test ===" | tee -a ../ci.log
+          cargo test --workspace --no-fail-fast $locked 2>&1 | tee -a ../ci.log || bad="$bad test"
+          if [ -n "$bad" ]; then echo "outer workspace failed:$bad" | tee -a ../ci.log; exit 1; fi
+
+      - name: Run the real executable
+        id: smoke
+        continue-on-error: true
+        # The debug build the tests just produced: the release build of the whole
+        # window stack is the Windows job's business.
+        run: |
+          cd native
+          if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
+          cargo build $locked 2>&1 | tail -n 3 | tee -a ../ci.log
+          sift=./target/debug/sift
+          out="$RUNNER_TEMP/sift-out.txt"
+          run() { code=0; "$sift" "$@" > "$out" 2>&1 || code=$?; cat "$out" | tee -a ../ci.log; }
+          fail() { echo "FAIL: $*" | tee -a ../ci.log; exit 1; }
+
+          echo "=== sift ../assets --profile tests/fixtures/acme.bin --dump ===" | tee -a ../ci.log
+          run ../assets --profile tests/fixtures/acme.bin --dump
+          [ "$code" -eq 0 ] || fail "sift --dump exited $code"
+          grep -q '^load: idle$' "$out" || fail "the dump does not report a finished load"
+          grep -q 'sift\.ico$' "$out" || fail "the dump does not list assets/sift.ico"
+          # Asked for as ../assets. The folder is to be known by its own name: a
+          # '..' left in it becomes a breadcrumb, and breaks Up and tag matching.
+          grep -q '^dir: .*assets$' "$out" || fail "the dump does not name the folder it listed"
+          if grep -q '^dir: .*\.\.' "$out"; then fail "the folder is named with a '..' still in it"; fi
+
+          echo "=== a folder that does not exist: exit 1, and the message names it ===" | tee -a ../ci.log
+          run ./no-such-folder --dump
+          [ "$code" -eq 1 ] || fail "expected exit 1 for a missing folder, got $code"
+          grep -q 'no-such-folder' "$out" || fail "the error does not name the folder"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: From the engine's database to a row in the native shell
+        id: e2e
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          echo "=== node --test test/native-e2e.test.mjs (debug sift) ===" | tee -a ci.log
+          SIFT_BIN=native/target/debug/sift node --no-warnings=ExperimentalWarning --test test/native-e2e.test.mjs 2>&1 | tee -a ci.log
+
+      - name: Frame cost
+        id: bench
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd native
+          if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
+          echo "=== sift-bench --check ===" | tee -a ../ci.log
+          cargo run --release $locked -p sift-bench -- --check 2>&1 | tee -a ../ci.log
+
+      - name: Collect the results
+        # The steps above each ran to the end. This is where their results become
+        # the job's result: written into the log first, enforced after it has
+        # been published.
+        id: results
         if: always()
+        run: |
+          failed=""
+          check() { if [ "$2" != "success" ]; then failed="$failed $1($2)"; fi; printf '  %-10s %s\n' "$1" "$2" | tee -a ci.log; }
+          echo "=== results ===" | tee -a ci.log
+          check nodeps    "${{ steps.nodeps.outcome }}"
+          check outer     "${{ steps.outer.outcome }}"
+          check smoke     "${{ steps.smoke.outcome }}"
+          check e2e       "${{ steps.e2e.outcome }}"
+          check bench     "${{ steps.bench.outcome }}"
+          if [ -n "$failed" ]; then
+            echo "FAILED:$failed" | tee -a ci.log
+            echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          else
+            echo "every step passed" | tee -a ci.log
+          fi
+
+      - name: Publish the log
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/push-log.sh linux
+
+      - name: Verdict
+        if: always()
+        run: |
+          if [ -n "${{ steps.results.outputs.failed }}" ]; then
+            echo "failed:${{ steps.results.outputs.failed }}"
+            exit 1
+          fi
+          echo "every step passed"
+
+  contract:
+    # The Node engine writes the metadata snapshot and the table of file kinds;
+    # the Rust core reads both. The fixtures the Rust tests decode are generated
+    # by the JavaScript side, and this is what fails if the two drift apart. The
+    # icon test reads the native sources, so a refactor that stops the build
+    # using the shared icon set fails here too.
+    name: snapshot contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The generator still produces the committed fixtures, and the icons are wired to one source
+        run: node --no-warnings=ExperimentalWarning --test test/native-profile.test.mjs test/icons.test.mjs

@@ -1,66 +1,86 @@
-# `native/` is its own workspace so a root-level `cargo` invocation cannot pull
-# the JS project into a Rust build graph, and so `cargo test` here is hermetic.
+# The native shell's outer workspace: the crates that need something beyond the
+# standard library.
+#
+#   .             sift-native       the window: eframe/wgpu glue and the entry point
+#   platform      sift-platform     Win32 (windows-sys); the only crate with `unsafe`
+#   render-egui   sift-render-egui  Scene -> egui shapes, egui input -> core input
+#   bench         sift-bench        the headless frame-cost harness
+#
+# Everything else — the application itself, the file-system workers and the
+# resource writer — lives in `nodeps/`, a separate workspace with no third-party
+# dependencies at all. It is excluded here so that its own lockfile, which lists
+# no registry packages, stays the proof of that.
+#
+# `native/` is its own workspace so that a root-level `cargo` invocation cannot
+# pull the JS project into a Rust build graph.
+#
+# The root package is a member without being listed. Do not add "." to `members`:
+# cargo treats everything under an explicitly listed member's directory as a
+# member, which silently overrides `exclude` and makes the crates in `nodeps/`
+# look for their inherited settings here instead of in their own workspace.
 [workspace]
-members = [".", "resgen"]
+members = ["platform", "render-egui", "bench"]
+exclude = ["nodeps"]
 resolver = "2"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.85"
+authors = ["Sean Shaffer <SeanShaffer88@proton.me>"]
+license = "MIT"
+publish = false
+
+# `unsafe` is forbidden in every target of every member — libraries, binaries,
+# tests and build scripts alike — except in `platform`, which sets its own level
+# so that one module can be exempted. See that crate's manifest.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+# One version of egui for every crate that names it. eframe re-exports egui, and
+# a mismatched pair is the classic "two versions of egui in one graph" failure.
+egui = { version = "0.31", default-features = false, features = ["default_fonts"] }
 
 [package]
 name = "sift-native"
-version = "0.1.0"
-edition = "2021"
-publish = false
-# Two binaries; `cargo run` should mean the shell, not the bench.
-default-run = "sift"
-
-# A virtual manifest would be cleaner, but a single crate with a lib+bin split
-# lets `cargo test` cover the pure logic on any OS and the Win32 shell only on
-# Windows, without the fixture-plumbing that three crates would need.
-[lib]
-name = "sift_native"
-path = "src/lib.rs"
+description = "Sift's native Windows shell."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "sift"
 path = "src/main.rs"
 
-[[bin]]
-name = "headless"
-path = "src/bin/headless.rs"
-
 [dependencies]
-# GPU UI. eframe/wgpu talks D3D12 on Windows; on other OSes it falls back to
-# whatever the platform has, which is how the CI matrix gets a smoke test.
-# Pinned to the same minor everywhere: eframe re-exports egui, and a mismatched
-# pair is the classic "two versions of egui in one graph" build failure.
-# `default-fonts` gives egui its text stack; `wgpu` is the GPU backend. The
-# platform features are explicit because default-features = false also switches
-# off winit's X11/Wayland support, and the Linux job then fails with "The
-# platform you're compiling for is not supported by winit".
+sift-core = { path = "nodeps/core" }
+sift-fs = { path = "nodeps/fs" }
+sift-platform = { path = "platform" }
+sift-render-egui = { path = "render-egui" }
+egui = { workspace = true }
+# The window and the GPU surface. wgpu draws through D3D12 on Windows.
+# `default-features = false` also switches off winit's X11/Wayland support, so
+# those are named explicitly; without them the Linux job fails with "The platform
+# you're compiling for is not supported by winit".
 eframe = { version = "0.31", default-features = false, features = [
     "wgpu",
     "default_fonts",
     "x11",
     "wayland",
 ] }
-egui = "0.31"
-
 
 [build-dependencies]
 # Writes the Windows resource table (.res) for the linker: icon, manifest, version.
 # An in-repo crate with no dependencies of its own, rather than `rc.exe` (which
 # needs the Windows SDK and cannot run on the Linux job) or a crate wrapping it.
-sift-resgen = { path = "resgen" }
+sift-resgen = { path = "nodeps/resgen" }
 
-[target.'cfg(windows)'.dependencies]
-# Win32 surface: shell verbs, reveal-in-Explorer, clipboard, jump lists.
-windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_System_DataExchange",
-    "Win32_System_Memory",
-    "Win32_System_Com",
-] }
+[lints]
+workspace = true
 
 [profile.release]
 opt-level = 3
