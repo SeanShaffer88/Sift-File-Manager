@@ -35,14 +35,30 @@
 //! device, and there is none here.
 //!
 //! About the statistics: a tail percentile is reported only from at least 200
-//! samples (`sift_core::perf::MIN_SAMPLES`), which is why each condition runs 400
-//! frames. Figures that come from a handful of runs are printed as a range with
-//! their count, never as a percentile.
+//! samples (`sift_core::perf::MIN_SAMPLES`), which is why a run is 400 frames.
+//! Figures that come from a handful of runs are printed as a range with their
+//! count, never as a percentile.
+//!
+//! Every condition is run three times, the runs of one condition separated by
+//! runs of the others, and what is reported is the fastest of the three. That
+//! is not picking the flattering number. Nothing can make a frame take *less*
+//! time than its work needs, while plenty can make it take more for a while: on
+//! a Windows runner, one whole run of four hundred identical idle frames has
+//! taken five times as long as the scrolling frames measured straight after it,
+//! at one listing size in one run and a different size in another. A single run
+//! cannot tell a bad moment from the cost of the work; the fastest of several
+//! is the best estimate there is of the cost itself. When the runs of a
+//! condition disagree, that is printed, with every run's figure — a slow moment
+//! is a fact about the machine or the allocator worth seeing, not noise to be
+//! thrown away. The worst tail figure quoted at the end is over every run, slow
+//! ones included.
 //!
 //! `--check` turns one property into an exit code: what a key press and a frame
-//! cost must not grow with the length of the listing. It compares medians
-//! measured in the same process on the same machine, so it holds on a slow runner
-//! as well as a fast one, which a fixed budget in milliseconds would not.
+//! cost must not grow with the length of the listing. It compares the fastest
+//! runs, measured in the same process on the same machine, so it holds on a slow
+//! runner as well as a fast one, which a fixed budget in milliseconds would not.
+//! Work that visits every entry is in every run, so the fastest run still shows
+//! it; a bad moment is in one, and does not.
 
 use egui::{pos2, vec2, Event as EguiEvent, Modifiers, MouseWheelUnit, RawInput};
 use sift_core::command::{Command, Motion};
@@ -63,8 +79,15 @@ use std::time::Instant;
 
 const T0: i64 = 1_796_116_545_509;
 const WINDOW: egui::Vec2 = vec2(1180.0, 720.0);
-/// Frames per condition. Twice the minimum for a tail figure.
+/// Frames in one run of a condition. Twice the minimum for a tail figure.
 const DEFAULT_FRAMES: usize = 400;
+/// How many times each condition is run. See the module documentation.
+const ROUNDS: usize = 3;
+/// Frames drawn and not timed at the start of each round. The very first build
+/// the font atlas and fill the width cache, which happens once in the life of a
+/// window and is not a frame cost; later rounds get the same, so that every run
+/// of a condition starts from the same state.
+const WARM_UP_FRAMES: usize = 20;
 const SIZES: [usize; 3] = [1_000, 10_000, 100_000];
 
 /// Wheel notches in one direction before the scrolling run turns round.
@@ -84,6 +107,12 @@ const MAX_GROWTH: f32 = 3.0;
 const FRAME_SLACK_MS: f32 = 0.05;
 /// The allowance for a key press, in milliseconds (so: twenty microseconds).
 const KEY_SLACK_MS: f32 = 0.02;
+
+/// Runs of one condition are said to disagree when the slowest median is more
+/// than this many times the fastest, plus an allowance for medians too small to
+/// compare by ratio.
+const DISAGREE_RATIO: f32 = 1.5;
+const DISAGREE_SLACK_MS: f32 = 0.02;
 
 // ---- a directory that exists only in memory -------------------------------------
 
@@ -197,18 +226,41 @@ struct Condition {
     shapes: usize,
 }
 
+/// Everything measured over one listing. Each of the timed conditions holds
+/// one entry per round, in the order they were run.
 struct Report {
     entries: usize,
     load_ms: f32,
     sort: Few,
     filter: Few,
     /// Handling one cursor key, with nothing drawn.
-    key_press: Summary,
-    idle: Condition,
-    scrolling: Condition,
-    paging: Condition,
+    key_press: Vec<Summary>,
+    idle: Vec<Condition>,
+    scrolling: Vec<Condition>,
+    paging: Vec<Condition>,
     /// Whole rows that fit in the list at this window size.
     rows_shown: usize,
+}
+
+/// The fastest run of a condition: the one whose median CPU time for a whole
+/// frame, layout and tessellation together, is lowest.
+fn fastest(runs: &[Condition]) -> &Condition {
+    runs.iter()
+        .min_by(|a, b| a.both.median_ms.total_cmp(&b.both.median_ms))
+        .expect("every condition is run at least once")
+}
+
+/// The fastest run of the key presses, by median.
+fn fastest_keys(runs: &[Summary]) -> &Summary {
+    runs.iter().min_by(|a, b| a.median_ms.total_cmp(&b.median_ms)).expect("key presses are timed at least once")
+}
+
+/// Whether a set of medians, one per run, differ by more than runs of the same
+/// work should.
+fn disagree(medians: &[f32]) -> bool {
+    let lo = medians.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = medians.iter().copied().fold(0.0f32, f32::max);
+    hi > lo * DISAGREE_RATIO + DISAGREE_SLACK_MS
 }
 
 struct Rig {
@@ -288,65 +340,72 @@ fn measure(entries: usize, frames: usize) -> Report {
     assert!(matches!(rig.driver.app().load(), Load::Idle), "the synthetic listing failed to load");
     assert_eq!(rig.driver.app().model().len(), entries, "every entry is listed");
 
-    // Go to the end of the list. Folders sort first, and a long listing has
-    // thousands of them: measured from the top, a hundred thousand entries would
-    // be four hundred frames of nothing but folder rows, which are cheaper to
-    // draw and repeat the same text — the large listing would look *better* than
-    // the small one for a reason that has nothing to do with its length. At the
-    // end, every size is showing files.
-    rig.driver.run(Command::Move(Motion::End));
-
-    // Warm up: the first frames build the font atlas and fill the width cache,
-    // which happens once in the life of a window and is not a frame cost.
-    for _ in 0..20 {
-        rig.frame(Vec::new());
-    }
-
-    let idle = rig.condition(frames, |_| Vec::new());
-
-    // Scrolling: one wheel notch (three rows) every frame — a hundred notches
-    // up, a hundred back down, and again. Each frame lays out rows the previous
-    // one did not show, and by the time a row comes round again egui has dropped
-    // its cached layout, so no frame gets its text for free. Every size covers
-    // the same three hundred rows' worth of distance, all of them files.
     assert!(entries >= 400, "the scrolling run needs room: {entries} entries is too few");
-    let scrolling = rig.condition(frames, |i| {
-        let up = (i / SCROLL_SPAN) % 2 == 0;
-        vec![EguiEvent::MouseWheel {
-            unit: MouseWheelUnit::Line,
-            delta: vec2(0.0, if up { 1.0 } else { -1.0 }),
-            modifiers: Modifiers::NONE,
-        }]
-    });
+    let (mut idle, mut scrolling, mut paging, mut key_press) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut rows_shown = 0;
+    for _ in 0..ROUNDS {
+        // Go to the end of the list. Folders sort first, and a long listing has
+        // thousands of them: measured from the top, a hundred thousand entries
+        // would be four hundred frames of nothing but folder rows, which are
+        // cheaper to draw and repeat the same text — the large listing would
+        // look *better* than the small one for a reason that has nothing to do
+        // with its length. At the end, every size is showing files.
+        //
+        // Every round starts here, so each run of a condition measures the same
+        // frames as the one before it.
+        rig.driver.run(Command::Move(Motion::End));
+        for _ in 0..WARM_UP_FRAMES {
+            rig.frame(Vec::new());
+        }
 
-    // Paging: a full page every frame — ten pages up, ten back down, and again.
-    // No row survives from one frame to the next.
-    let top_before = rig.driver.app().scroll();
-    let paging = rig.condition(frames, |i| {
-        let key = if (i / PAGE_SPAN) % 2 == 0 { egui::Key::PageUp } else { egui::Key::PageDown };
-        vec![EguiEvent::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]
-    });
-    let rows_shown = rig.driver.app().metrics().page_rows();
-    assert!(
-        frames < PAGE_SPAN || rig.driver.app().selection().lead().is_some(),
-        "paging moves the focus, so there is one"
-    );
-    // A run that ends mid-span has moved; one that ends on a whole number of
-    // round trips is back where it began. Either way the keys reached the list.
-    let moved = (rig.driver.app().scroll() - top_before).abs() > 1.0 || frames % (2 * PAGE_SPAN) == 0;
-    assert!(moved, "the paging keys did not scroll the list");
+        idle.push(rig.condition(frames, |_| Vec::new()));
 
-    // Key presses, with no frame in between: Page Up and Page Down in the same
-    // pattern as above, timing only what the application does with the key.
-    let mut presses = Ring::new(KEY_PRESSES);
-    for i in 0..KEY_PRESSES {
-        let key = if (i / PAGE_SPAN) % 2 == 0 { Key::PageUp } else { Key::PageDown };
-        let event = InputEvent::Key { key, mods: Mods::NONE, repeat: false };
-        let started = Instant::now();
-        rig.driver.input(&event);
-        presses.record(ms_since(started));
+        // Scrolling: one wheel notch (three rows) every frame — a hundred
+        // notches up, a hundred back down, and again. Each frame lays out rows
+        // the previous one did not show, and by the time a row comes round again
+        // egui has dropped its cached layout, so no frame gets its text for
+        // free. Every size covers the same three hundred rows' worth of
+        // distance, all of them files.
+        scrolling.push(rig.condition(frames, |i| {
+            let up = (i / SCROLL_SPAN) % 2 == 0;
+            vec![EguiEvent::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(0.0, if up { 1.0 } else { -1.0 }),
+                modifiers: Modifiers::NONE,
+            }]
+        }));
+
+        // Paging: a full page every frame — ten pages up, ten back down, and
+        // again. No row survives from one frame to the next.
+        let top_before = rig.driver.app().scroll();
+        paging.push(rig.condition(frames, |i| {
+            let key = if (i / PAGE_SPAN) % 2 == 0 { egui::Key::PageUp } else { egui::Key::PageDown };
+            vec![EguiEvent::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }]
+        }));
+        rows_shown = rig.driver.app().metrics().page_rows();
+        assert!(
+            frames < PAGE_SPAN || rig.driver.app().selection().lead().is_some(),
+            "paging moves the focus, so there is one"
+        );
+        // A run that ends mid-span has moved; one that ends on a whole number
+        // of round trips is back where it began. Either way the keys reached
+        // the list.
+        let moved = (rig.driver.app().scroll() - top_before).abs() > 1.0 || frames % (2 * PAGE_SPAN) == 0;
+        assert!(moved, "the paging keys did not scroll the list");
+
+        // Key presses, with no frame in between: Page Up and Page Down in the
+        // same pattern as above, timing only what the application does with the
+        // key.
+        let mut presses = Ring::new(KEY_PRESSES);
+        for i in 0..KEY_PRESSES {
+            let key = if (i / PAGE_SPAN) % 2 == 0 { Key::PageUp } else { Key::PageDown };
+            let event = InputEvent::Key { key, mods: Mods::NONE, repeat: false };
+            let started = Instant::now();
+            rig.driver.input(&event);
+            presses.record(ms_since(started));
+        }
+        key_press.push(presses.summary().expect("key presses were timed"));
     }
-    let key_press = presses.summary().expect("key presses were timed");
 
     // Sorting: by each column in turn. The time is from the command to the new
     // order being installed.
@@ -402,7 +461,7 @@ fn print_report(r: &Report) {
     println!("    load    {:.2} ms (one run: scan from memory, format every row, first sort)", r.load_ms);
     println!("    sort    {}", r.sort.text());
     println!("    filter  {}", r.filter.text());
-    let k = &r.key_press;
+    let k = fastest_keys(&r.key_press);
     let p99 = k.p99_ms.map_or_else(|| "-".to_string(), |v| format!("{:.2}", v * 1000.0));
     println!(
         "    key     median {:.2} µs, p99 {p99} µs, max {:.2} µs over {} presses (one cursor key, nothing drawn)",
@@ -413,13 +472,43 @@ fn print_report(r: &Report) {
     println!("    {:<10} {:^23}   {:^23}   {:^23}", "", "frame (ms)", "tessellate (ms)", "both (ms)");
     let heads = format!("{:>7} {:>7} {:>7}", "median", "p99", "max");
     println!("    {:<10} {heads}   {heads}   {heads}   shapes", "");
-    for (name, c) in [("idle", &r.idle), ("scrolling", &r.scrolling), ("paging", &r.paging)] {
+    let conditions = [("idle", &r.idle), ("scrolling", &r.scrolling), ("paging", &r.paging)];
+    for (name, runs) in conditions {
+        let c = fastest(runs);
         println!(
             "    {name:<10} {}   {}   {}   {:>6}",
             columns(&c.frame),
             columns(&c.tessellate),
             columns(&c.both),
             c.shapes
+        );
+    }
+
+    // The rows above are the fastest run of each. Where the runs of one
+    // condition did not agree, say so, and give every run's median in the order
+    // they were made: which run was slow, and which half of the frame, is the
+    // evidence anyone looking into it will want.
+    let in_order = |values: Vec<f32>, scale: f32| -> String {
+        values.iter().map(|v| format!("{:.3}", v * scale)).collect::<Vec<_>>().join(", ")
+    };
+    for (name, runs) in conditions {
+        let frame: Vec<f32> = runs.iter().map(|c| c.frame.median_ms).collect();
+        let tessellate: Vec<f32> = runs.iter().map(|c| c.tessellate.median_ms).collect();
+        if disagree(&frame) || disagree(&tessellate) {
+            println!(
+                "    {name}: the {} runs did not agree. Medians in the order run: frame {} ms; tessellate {} ms.",
+                runs.len(),
+                in_order(frame, 1.0),
+                in_order(tessellate, 1.0)
+            );
+        }
+    }
+    let keys: Vec<f32> = r.key_press.iter().map(|k| k.median_ms).collect();
+    if disagree(&keys) {
+        println!(
+            "    key: the {} runs did not agree. Medians in the order run: {} µs.",
+            keys.len(),
+            in_order(keys, 1000.0)
         );
     }
 }
@@ -462,7 +551,7 @@ fn main() -> ExitCode {
 
     println!("sift-bench: CPU cost of a frame, no window, no GPU");
     println!(
-        "window {}x{} logical px; {} frames per condition; build: {}",
+        "window {}x{} logical px; {} frames a run, {ROUNDS} runs of each condition, the fastest shown; build: {}",
         WINDOW.x,
         WINDOW.y,
         args.frames,
@@ -483,15 +572,15 @@ fn main() -> ExitCode {
     let (small, large) = (&reports[0], &reports[reports.len() - 1]);
     println!();
     println!(
-        "does it cost more when the listing is longer? (medians, {} against {} entries)",
+        "does it cost more when the listing is longer? (median of the fastest run, {} against {} entries)",
         small.entries, large.entries
     );
     let mut failed = false;
     let comparisons = [
-        ("key press", &small.key_press, &large.key_press, KEY_SLACK_MS),
-        ("idle frame", &small.idle.frame, &large.idle.frame, FRAME_SLACK_MS),
-        ("scrolling frame", &small.scrolling.frame, &large.scrolling.frame, FRAME_SLACK_MS),
-        ("paging frame", &small.paging.frame, &large.paging.frame, FRAME_SLACK_MS),
+        ("key press", fastest_keys(&small.key_press), fastest_keys(&large.key_press), KEY_SLACK_MS),
+        ("idle frame", &fastest(&small.idle).frame, &fastest(&large.idle).frame, FRAME_SLACK_MS),
+        ("scrolling frame", &fastest(&small.scrolling).frame, &fastest(&large.scrolling).frame, FRAME_SLACK_MS),
+        ("paging frame", &fastest(&small.paging).frame, &fastest(&large.paging).frame, FRAME_SLACK_MS),
     ];
     for (name, a, b, slack) in comparisons {
         let limit = a.median_ms * MAX_GROWTH + slack;
@@ -509,18 +598,21 @@ fn main() -> ExitCode {
     // The target the project set itself is 8 ms at the 99th percentile for a
     // whole frame. This harness sees only the CPU part of one, so it can show
     // how much of the budget that part uses, and cannot show the target is met.
+    //
+    // Every run counts here, not only the fastest: a slow moment is still a
+    // moment a person would have sat through.
     let worst = reports
         .iter()
-        .flat_map(|r| [&r.idle.both, &r.scrolling.both, &r.paging.both])
-        .filter_map(|s| s.p99_ms)
+        .flat_map(|r| r.idle.iter().chain(&r.scrolling).chain(&r.paging))
+        .filter_map(|c| c.both.p99_ms)
         .reduce(f32::max);
     println!();
     match worst {
         Some(p99) => println!(
-            "worst p99 of frame + tessellate across every size and condition: {p99:.3} ms, {:.1} % of an 8 ms frame.\nThe rest of that budget is the GPU's, and this harness does not measure it.",
+            "worst p99 of frame + tessellate across every size, condition and run: {p99:.3} ms, {:.1} % of an 8 ms frame.\nThe rest of that budget is the GPU's, and this harness does not measure it.",
             p99 / 8.0 * 100.0
         ),
-        None => println!("no p99 is reported: fewer than {MIN_SAMPLES} frames per condition were run."),
+        None => println!("no p99 is reported: fewer than {MIN_SAMPLES} frames a run were made."),
     }
 
     if args.check && failed {
