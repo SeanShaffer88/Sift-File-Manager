@@ -454,6 +454,8 @@ tools/make-icons.sh      regenerates the whole icon set from the source artwork
 tools/native-profile.mjs engine → binary profile for the native shell
 
 native/                  Rust + Win32 + wgpu shell (see docs/NATIVE.md)
+  build.rs               writes the resource table: icon, manifest, version
+  resgen/                .res writer, no dependencies, tested on every platform
   src/profile.rs         strict decoder for the binary profile
   src/view.rs            rows with every display string precomputed
   src/selection.rs       multi-select: anchor, extend, invert — 9 tests

@@ -84,8 +84,8 @@ convert "$OUT/icon-16.png" "$OUT/icon-20.png" "$OUT/icon-24.png" "$OUT/icon-32.p
   "$OUT/icon-40.png" "$OUT/icon-48.png" "$OUT/icon-64.png" "$OUT/icon-128.png" \
   "$OUT/icon-256.png" "$OUT/sift.ico"
 
-# The native shell must embed the same bytes, or the exe and the web page drift.
-cp "$OUT/sift.ico" "$(dirname "$0")/../native/res/icon.ico"
+# No copy for the native shell: build.rs reads assets/sift.ico directly, so there is
+# one .ico in the repository and nothing to keep in step.
 
 echo
 ls -1 "$OUT"

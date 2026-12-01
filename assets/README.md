@@ -19,14 +19,17 @@ node --test test/icons.test.mjs    # six checks, including the .ico directory
 
 One script, one source. It crops the artwork to its badge, masks it to the corner
 radius the bevel draws (0.267 of the edge), drops it to 1024 px and derives
-everything else. It also copies the `.ico` into `native/res/` so the executable
-cannot drift from the web page — `test/icons.test.mjs` fails if they differ.
+everything else.
+
+There is exactly one `.ico`. It used to be copied into `native/res/` for the
+executable, which meant two files that had to stay equal; the native build now reads
+`assets/sift.ico` directly, so drift is not possible rather than merely tested.
 
 ## What consumes these files
 
 | File | Used by |
 |---|---|
-| `sift.ico`, `icon-*.png` | `native/res/icon.ico` → embedded in `sift.exe` |
+| `sift.ico`, `icon-*.png` | `native/build.rs` → `resgen` → the `.res` linked into `sift.exe` |
 | `icon-*.png`, `sift-icon-1024.png` | `public/manifest.webmanifest` and `public/index.html` |
 | `icon-256.png` | `native/src/lib.rs` as `ICON_PNG`, for the window class |
 

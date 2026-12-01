@@ -121,4 +121,69 @@ if ($missing.Count -gt 0) {
     exit 1
 }
 
+# The group icon is the record Explorer actually reads, so its contents matter as
+# much as its presence: a group that points at an id with no RT_ICON record, or that
+# lists a different number of images than the .ico has, shows a blank or stretched
+# icon while every check above still passes.
+$icoImages = 0
+if (Test-Path "assets\sift.ico") {
+    $ico = [System.IO.File]::ReadAllBytes((Resolve-Path "assets\sift.ico"))
+    $icoImages = [BitConverter]::ToUInt16($ico, 4)
+    Write-Host ("assets/sift.ico declares {0} images" -f $icoImages)
+}
+
+# Walk the resource tree to find the group icon (type 14) and count its entries.
+function Find-TypeDir([int]$typeId) {
+    for ($i = 0; $i -lt ($named + $ids); $i++) {
+        $e = $resOff + 16 + $i * 8
+        if ((U32 $e) -eq $typeId) {
+            $off = U32 ($e + 4)
+            return $resOff + ($off -band 0x7FFFFFFF)
+        }
+    }
+    return -1
+}
+
+# Read the first data entry under a type directory, as bytes.
+function Read-FirstData([int]$typeId) {
+    $dir = Find-TypeDir $typeId
+    if ($dir -lt 0) { return $null }
+    $n = U16 ($dir + 12) + U16 ($dir + 14)
+    if ($n -lt 1) { return $null }
+    $nameEntry = $dir + 16
+    $sub = $resOff + ((U32 ($nameEntry + 4)) -band 0x7FFFFFFF)
+    $langEntry = $sub + 16
+    $dataEntry = $resOff + (U32 ($langEntry + 4))
+    $rva = U32 $dataEntry
+    $size = U32 ($dataEntry + 4)
+    $fileOff = RvaToOffset $rva
+    return $b[$fileOff..($fileOff + $size - 1)]
+}
+
+$group = Read-FirstData 14
+if ($null -ne $group -and $group.Length -ge 6) {
+    $entries = [BitConverter]::ToUInt16($group, 4)
+    Write-Host ("RT_GROUP_ICON lists {0} images, {1} bytes" -f $entries, $group.Length)
+    if ($entries -ne $icoImages) {
+        Write-Error ("the group icon lists {0} images but sift.ico has {1}: the build and the asset disagree" -f $entries, $icoImages)
+        exit 1
+    }
+    # Each entry names its RT_ICON by id; ids start at 1 and must be contiguous, or
+    # the loader finds a hole and draws nothing for that size.
+    for ($i = 0; $i -lt $entries; $i++) {
+        $e = 6 + $i * 14
+        $id = [BitConverter]::ToUInt16($group, $e + 12)
+        if ($id -ne ($i + 1)) {
+            Write-Error ("group entry {0} points at RT_ICON id {1}, expected {2}" -f $i, $id, ($i + 1))
+            exit 1
+        }
+        $bytes = [BitConverter]::ToUInt32($group, $e + 8)
+        if ($bytes -le 0) {
+            Write-Error ("group entry {0} is empty" -f $i)
+            exit 1
+        }
+    }
+    Write-Host "OK: every group entry names a real, non-empty icon image."
+}
+
 Write-Host "OK: the executable carries its icon, its icon group and its manifest."

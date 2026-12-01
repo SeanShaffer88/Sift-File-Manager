@@ -130,17 +130,20 @@ test('index.html links every declared icon size', () => {
   assert.match(html, /rel="icon" href="data:image\/png;base64,/, 'no inlined fallback icon');
 });
 
-test('the native shell embeds the same artwork', () => {
-  // One set of bytes, three consumers. If this file is swapped without
-  // regenerating the ico, the exe and the web page stop matching.
-  const embedded = path.join('native', 'res', 'icon.ico');
-  const shipped = path.join(ASSETS, 'sift.ico');
-  assert.ok(fs.existsSync(embedded), 'native/res/icon.ico missing');
-  assert.deepEqual(
-    fs.readFileSync(embedded),
-    fs.readFileSync(shipped),
-    'native/res/icon.ico has drifted from assets/sift.ico'
+test('the native shell reads the one icon set rather than a copy', () => {
+  // One set of bytes, three consumers. This used to assert that two .ico files
+  // matched; now the build points at assets/sift.ico directly, so the check is that
+  // nothing reintroduces a second copy that can drift.
+  const stray = path.join('native', 'res', 'icon.ico');
+  assert.equal(
+    fs.existsSync(stray),
+    false,
+    'native/res/icon.ico is back: the build should read assets/sift.ico instead'
   );
+
+  const build = fs.readFileSync(path.join('native', 'build.rs'), 'utf8');
+  assert.match(build, /assets\/sift\.ico/, 'build.rs no longer reads the shipped .ico');
+
   const lib = fs.readFileSync(path.join('native', 'src', 'lib.rs'), 'utf8');
   assert.match(lib, /include_bytes!\("\.\.\/\.\.\/assets\/icon-256\.png"\)/);
 });

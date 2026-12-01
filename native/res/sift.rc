@@ -1,15 +1,20 @@
-// Windows resources for sift.exe — for compiling by hand:
+// Windows resources for sift.exe — the reference copy of what build.rs generates.
 //
-//   rc.exe /fo sift.res res\sift.rc
-//   link ... sift.res
+// The cargo build does NOT compile this. It writes an equivalent .res with the
+// in-repo `resgen` crate, because rc.exe needs the Windows SDK and cannot run on
+// the Linux CI job. This file exists so the resources are readable in the form
+// Microsoft documents them: if the generated table ever disagrees with this, one
+// of the two is wrong.
 //
-// The cargo build does NOT use this file: build.rs embeds the icon and manifest
-// with winresource, because a build script cannot depend on rc.exe being on PATH.
-// Keep the two in step — the icon here and res/icon.ico are the same bytes, and
-// the manifest is res/sift.exe.manifest.
+//   rc.exe /fo sift.res res\sift.rc      (optional, by hand)
 
 1 ICON "icon.ico"
 
 // RT_MANIFEST is 24. The DPI awareness and common-controls dependency inside this
 // file are what stop Windows bitmap-stretching the window on a scaled display.
+// /MANIFEST:EMBED must not also be passed to the linker: this record already owns
+// resource 24, and the link fails on the duplicate.
 1 24 "sift.exe.manifest"
+
+// RT_VERSION is 16. Generated from CARGO_PKG_VERSION; see resgen::version.
+1 16 "version.rc2"

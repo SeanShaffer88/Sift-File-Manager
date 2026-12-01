@@ -74,6 +74,12 @@ jobs:
           echo "=== Cargo.lock ==="
           cat Cargo.lock
 
+      - name: Hold the dependency and unsafe boundary
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -NonInteractive -File .github/scripts/check-no-deps.ps1 *>&1 | Tee-Object -FilePath ci.log -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Check the executable's resources
         # build.rs downgrades a resource failure to a warning so the app still
         # builds; this is what turns "the icon should be in there" into a fact.
