@@ -1,14 +1,11 @@
 version|1
 root|/home/user/Sift-File-Manager/workspace
-dir|/home/user/Sift-File-Manager/workspace/Clients/Acme
+dir|/home/user/Sift-File-Manager/native/../workspace/Clients/Acme
 entry|/Clients/Acme/acme-sow.pdf|acme-sow.pdf|5|1134|1796114505509
 entry|/Clients/Acme/invoice-2026-11.md|invoice-2026-11.md|4|304|1792088009173
 entry|/Clients/Acme/kickoff-minutes.docx|kickoff-minutes.docx|5|2320|1796114505513
 entry|/Clients/Acme/statement-of-work.md|statement-of-work.md|4|801|1794043174854
-color|/home/user/Sift-File-Manager/workspace/Clients/Acme/acme-sow.pdf|70,211,154|20
-color|/home/user/Sift-File-Manager/workspace/Clients/Acme/invoice-2026-11.md|70,211,154|20
-color|/home/user/Sift-File-Manager/workspace/Clients/Acme/kickoff-minutes.docx|70,211,154|20
-color|/home/user/Sift-File-Manager/workspace/Clients/Acme/statement-of-work.md|70,211,154|20
+color|/home/user/Sift-File-Manager/workspace/Clients/Acme|70,211,154|20
 tag|1|Project|255,107,107
 tag|2|Project/Acme|255,107,107
 tag|3|Project/Acme/Urgent|255,107,107

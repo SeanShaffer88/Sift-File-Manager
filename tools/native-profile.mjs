@@ -154,10 +154,19 @@ export function buildProfile({ dbFile, dir, root, limit = 512 }) {
     });
 
     // --- colours (resolved exactly as the list resolves them) ---------------
+    // `folderColorFor` walks up from the entry and reports the ancestor that
+    // actually holds the colour in `matched_path`. Storing the *entry's* path
+    // instead collapses "inherited from Clients/Acme" into "owns this colour",
+    // which is precisely the distinction the UI needs in order to explain itself.
+    const colorSeen = new Set();
     const colors = [];
     for (const e of entries) {
       const c = folderColorFor(db, path.join(absDir, e.name));
-      if (c) colors.push({ key: path.join(absDir, e.name), rgb: hex(c.color), tint: c.tint ?? 12 });
+      if (!c) continue;
+      const key = c.matched_path || path.join(absDir, e.name);
+      if (colorSeen.has(key)) continue;
+      colorSeen.add(key);
+      colors.push({ key, rgb: hex(c.color), tint: c.tint ?? 12 });
     }
 
     // --- tags ---------------------------------------------------------------

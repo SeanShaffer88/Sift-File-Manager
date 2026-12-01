@@ -347,32 +347,27 @@ impl Model {
         out
     }
 
+    /// The row tint, and whether it came from an ancestor rather than the entry
+    /// itself. Longest matching prefix wins, so a colour on `Clients/Acme` beats
+    /// one on `Clients`.
     fn tint_for(&self, rel: &str) -> (Option<Rgb>, bool) {
-        let suffix = rel.trim_start_matches('/');
+        let root = self.profile.root.trim_end_matches('/');
+        let abs = format!("{root}{rel}");
         let mut best: Option<&ColorRule> = None;
         for c in &self.profile.colors {
             let key = c.key.trim_end_matches('/');
-            // Exact hit wins; otherwise the longest ancestor prefix.
-            let hit = key.ends_with(suffix)
-                || key.ends_with(&format!("/{suffix}"))
-                || suffix.starts_with(key.rsplit('/').next().unwrap_or(""));
-            if !hit {
+            let applies = key == abs || abs.starts_with(&format!("{key}/"));
+            if !applies {
                 continue;
             }
-            let inherited = !key.ends_with(suffix);
-            match best {
-                None => best = Some(c),
-                Some(b) => {
-                    if key.len() > b.key.len() && !inherited {
-                        best = Some(c);
-                    }
-                }
+            if best.map_or(true, |b| key.len() > b.key.trim_end_matches('/').len()) {
+                best = Some(c);
             }
         }
         match best {
             None => (None, false),
             Some(c) => {
-                let inherited = !c.key.ends_with(suffix);
+                let inherited = c.key.trim_end_matches('/') != abs;
                 (Some(c.rgb.tint(SURFACE, c.tint)), inherited)
             }
         }
