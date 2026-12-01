@@ -65,8 +65,11 @@ $section = ""
 foreach ($line in (Get-Content (Join-Path $root "Cargo.toml"))) {
     $trim = $line.Trim()
     if ($trim -match '^\[(.*)\]$') { $section = $Matches[1]; continue }
-    if ($section -match 'dependencies$' -and $trim -and -not $trim.StartsWith("#")) {
-        $deps += ($trim -split '=')[0].Trim()
+    # Only lines that *start* a key. A multi-line feature list continues with
+    # `"wgpu",` or `]`, which are not dependencies and used to be printed as if they
+    # were — in a check whose entire value is being readable.
+    if ($section -match 'dependencies$' -and $trim -match '^([A-Za-z0-9_-]+)\s*=') {
+        $deps += $Matches[1]
     }
 }
 if ($deps.Count -eq 0) {
