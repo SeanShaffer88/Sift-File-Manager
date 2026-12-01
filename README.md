@@ -7,7 +7,7 @@ semantic search, and transactional undo you can inspect before you trust it.
 ```
 npm start          # → http://localhost:5173  (seeds a demo workspace on first run)
 npm test           # 42 tests: undo guards, extraction, retrieval, worker pool
-npm run bench      # the same five benchmarks, headless, from the CLI
+npm run bench      # the three non-DOM budgets, headless; the other two are in-app
 ```
 
 No dependencies. Node 22 built-ins only (`node:sqlite`, `worker_threads`,
@@ -31,6 +31,7 @@ like that are cheap. So every one of them has something you can run:
 | Undo refuses to destroy data | `test/ops.test.mjs` — a folder gains content, undo is blocked with a reason |
 | Search is local-only | Zero outbound calls in the code; extraction and embedding are in-process |
 | Frame cost stays under 8 ms p99 | Frame-work sampler in the status bar and the benchmarks panel |
+| The five benchmarks are real, method included | [BENCHMARKS.md](docs/BENCHMARKS.md) states each method and what it cannot see |
 
 Measured on this checkout (median of warm runs, 100,000-file folder):
 
@@ -42,8 +43,10 @@ Measured on this checkout (median of warm runs, 100,000-file folder):
 | Memory after listing 100,000 entries | **~13–17 MB** V8 heap | < 80 MB |
 | Frame work during background churn | **~3 ms p99** | < 8 ms |
 
-The numbers in that table came from five bugs this project found by measuring
-rather than assuming — see [What measuring actually caught](#what-measuring-actually-caught).
+The numbers in that table came from bugs this project found by measuring rather
+than assuming — see [What measuring actually caught](#what-measuring-actually-caught).
+Method for every row, including what each measurement *cannot* see, is in
+[BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
