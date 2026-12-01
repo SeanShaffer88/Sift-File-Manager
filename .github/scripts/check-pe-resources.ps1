@@ -138,24 +138,37 @@ function Find-TypeDir([int]$typeId) {
         $e = $resOff + 16 + $i * 8
         if ((U32 $e) -eq $typeId) {
             $off = U32 ($e + 4)
-            return $resOff + ($off -band 0x7FFFFFFF)
+            # The high bit says "another directory"; masking it gives the offset.
+            return $resOff + ([int64]$off -band 0x7FFFFFFF)
         }
     }
     return -1
 }
 
+# The tree is three levels, each an IMAGE_RESOURCE_DIRECTORY, each entry's target an
+# offset relative to the resource base with the top bit set: type -> name -> language.
+# Following only two levels lands on the language *directory*, whose first bytes are
+# a header, not the resource data.
+function FirstEntryDir([int]$dir) {
+    $n = (U16 ($dir + 12)) + (U16 ($dir + 14))
+    if ($n -lt 1) { return -1 }
+    $off = U32 ($dir + 20)          # first entry's OffsetToData
+    return $resOff + ([int64]$off -band 0x7FFFFFFF)
+}
+
 # Read the first data entry under a type directory, as bytes.
 function Read-FirstData([int]$typeId) {
-    $dir = Find-TypeDir $typeId
-    if ($dir -lt 0) { return $null }
-    $n = U16 ($dir + 12) + U16 ($dir + 14)
-    if ($n -lt 1) { return $null }
-    $nameEntry = $dir + 16
-    $sub = $resOff + ((U32 ($nameEntry + 4)) -band 0x7FFFFFFF)
-    $langEntry = $sub + 16
-    $dataEntry = $resOff + (U32 ($langEntry + 4))
-    $rva = U32 $dataEntry
-    $size = U32 ($dataEntry + 4)
+    $typeDir = Find-TypeDir $typeId
+    if ($typeDir -lt 0) { return $null }
+    $nameDir = FirstEntryDir $typeDir       # the name level
+    if ($nameDir -lt 0) { return $null }
+    $langDir = FirstEntryDir $nameDir       # the language level
+    if ($langDir -lt 0) { return $null }
+
+    # Now $langDir points at an IMAGE_RESOURCE_DATA_ENTRY: RVA + size of the data.
+    $rva = U32 $langDir
+    $size = U32 ($langDir + 4)
+    if ($rva -eq 0 -or $size -eq 0) { return $null }
     $fileOff = RvaToOffset $rva
     return $b[$fileOff..($fileOff + $size - 1)]
 }
