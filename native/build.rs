@@ -20,11 +20,9 @@
 //! generic application icon everywhere, and Windows treats the window as DPI-unaware
 //! so it bitmap-stretches on a scaled display.
 
-use std::env;
-use std::fs;
-use std::path::PathBuf;
-
-use resgen::{Name, Resource, VersionInfo};
+// Deliberately no top-level imports: everything below is used only on Windows, and a
+// `use` that is dead on the Linux job is a clippy error there (`-D warnings`). Keeping
+// them inside the `#[cfg(windows)]` function is what makes one file serve both jobs.
 
 fn main() {
     for f in [
@@ -51,6 +49,12 @@ fn main() {
 
 #[cfg(windows)]
 fn embed() -> Result<(), String> {
+    use std::env;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use resgen::{Name, Resource, VersionInfo};
+
     let out_dir = PathBuf::from(env::var("OUT_DIR").map_err(|_| "OUT_DIR is not set")?);
 
     // ---- inputs -----------------------------------------------------------
@@ -124,7 +128,7 @@ fn embed() -> Result<(), String> {
 /// text fields carry it instead.
 #[cfg(windows)]
 fn version_tuple() -> (u16, u16, u16, u16) {
-    let raw = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
+    let raw = std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
     let mut parts = raw.split('.').map(|p| {
         p.split('-')
             .next()
