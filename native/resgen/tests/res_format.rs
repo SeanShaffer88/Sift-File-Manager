@@ -107,8 +107,9 @@ fn a_record_is_data_then_a_header_and_header_size_includes_the_prefix() {
     // Characteristics 4. HeaderSize counts the 8-byte size prefix too, so 8 + 4 + 4 +
     // 16 = 32.
     assert_eq!(rec.header_len, 32, "HeaderSize includes the DataSize/HeaderSize pair");
-    // 5 bytes of data padded to 8, so the next entry starts on a DWORD boundary.
-    assert_eq!(bytes.len(), 32 + 8 + 8, "the null entry, then one entry padded to 4");
+    // 32 bytes of null entry, then one entry: HeaderSize 32 (prefix included) plus 5
+    // bytes of data padded to 8.
+    assert_eq!(bytes.len(), 32 + 32 + 8, "the null entry, then one entry padded to 4");
     assert_eq!(bytes[bytes.len() - 1], 0, "the pad is a zero byte");
 }
 
@@ -116,8 +117,8 @@ fn a_record_is_data_then_a_header_and_header_size_includes_the_prefix() {
 fn even_length_data_is_not_padded() {
     let data = [0xCDu8; 6];
     let bytes = write(&[Resource::new(RT_MANIFEST, Name::Id(1), &data)]);
-    // 6 bytes of data pad to 8 as well: only the entry is padded, not each field.
-    assert_eq!(bytes.len(), 32 + 8 + 8);
+    // 6 bytes of data still pad to 8: the pad is to a DWORD, not to evenness.
+    assert_eq!(bytes.len(), 32 + 32 + 8);
     assert_eq!(records(&bytes).len(), 1);
 }
 
