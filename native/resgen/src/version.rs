@@ -136,23 +136,27 @@ pub fn version_info(info: &VersionInfo<'_>) -> Vec<u8> {
 /// `text` selects the meaning of `value_len`: unit count for string blocks, bytes
 /// for binary ones. `W` fields, per the structure.
 fn block(key: &str, value_len: u16, payload: &[u8], text: bool) -> Vec<u8> {
-    let mut body = Vec::new();
-    push_wide(&mut body, key);
-    align4(&mut body);
-    body.extend_from_slice(payload);
+    let mut head = Vec::new();
+    head.extend_from_slice(&0u16.to_le_bytes()); // wLength, patched below
+    head.extend_from_slice(&value_len.to_le_bytes());
+    head.extend_from_slice(&u16::from(text).to_le_bytes());
+    push_wide(&mut head, key);
+    // The payload is aligned relative to the block's own start, and the 6-byte
+    // prefix means that is *not* the same as aligning the key in isolation. Keys whose
+    // length lands the header off a 4-byte boundary need the padding (`040904B0` does:
+    // 6 + 18 = 24 after padding, 22 without), and getting it wrong shifts VS_FIXEDFILEINFO
+    // away from the offset the linker checks it at — which surfaces as LNK1136,
+    // "invalid or corrupt file", with no hint about which structure is misplaced.
+    align4(&mut head);
 
-    let mut out = Vec::with_capacity(body.len() + 9);
-    out.extend_from_slice(&0u16.to_le_bytes()); // wLength, patched below
-    out.extend_from_slice(&value_len.to_le_bytes());
-    out.extend_from_slice(&u16::from(text).to_le_bytes());
-    out.extend_from_slice(&body);
+    let mut out = head;
+    out.extend_from_slice(payload);
     // Blocks after this one must start aligned, and the caller concatenates them.
     align4(&mut out);
 
-    // `wLength` covers the block *including* its padding, so it is patched after the
-    // padding is known. Computing it from the unpadded body leaves the field two bytes
-    // short on the root block, and Windows walks blocks by `wLength`: every structure
-    // after it then reads as garbage, with no error anywhere.
+    // `wLength` covers the block *including* its padding, so it is patched once the
+    // padding is known. Computing it earlier leaves the field short and every block
+    // after this one reads as garbage with no error anywhere.
     let total = u16::try_from(out.len()).expect("version block larger than 65535 bytes");
     out[0..2].copy_from_slice(&total.to_le_bytes());
     out

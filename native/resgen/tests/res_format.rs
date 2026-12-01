@@ -216,13 +216,15 @@ fn the_version_block_is_walkable_and_reports_the_version_it_was_given() {
     );
     assert_eq!(w_type, 0, "the root block is binary, not text");
 
-    let key: Vec<u16> = (0..15)
+    let key: Vec<u16> = (0..14)
         .map(|i| u16::from_le_bytes([block[6 + i * 2], block[7 + i * 2]]))
         .collect();
     assert_eq!(String::from_utf16(&key).unwrap(), "VS_VERSIONINFO");
 
-    // VS_FIXEDFILEINFO starts after the key, its null terminator and the padding to 4.
-    let fixed_at = 6 + 32;
+    // VS_FIXEDFILEINFO starts at 36: the 6-byte header plus the key and its terminator
+    // (14 + 1 units = 30 bytes). Pinned because shifting it by two is exactly the bug
+    // that made link.exe report LNK1136 rather than anything useful.
+    let fixed_at = 36;
     let signature = u32::from_le_bytes(block[fixed_at..fixed_at + 4].try_into().unwrap());
     assert_eq!(signature, 0xFEEF_04BD, "VS_FFI_SIGNATURE");
     let struc = u32::from_le_bytes(block[fixed_at + 4..fixed_at + 8].try_into().unwrap());
