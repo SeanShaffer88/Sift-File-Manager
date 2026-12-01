@@ -9,3 +9,6 @@ workspace/Archive/bulk-100k/
 # Scratch
 *.log
 .DS_Store
+
+# Rust build products for the native shell (see native/README.md).
+native/target/

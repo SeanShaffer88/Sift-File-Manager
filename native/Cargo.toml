@@ -1,0 +1,49 @@
+# `native/` is its own workspace so a root-level `cargo` invocation cannot pull
+# the JS project into a Rust build graph, and so `cargo test` here is hermetic.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "sift-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# A virtual manifest would be cleaner, but a single crate with a lib+bin split
+# lets `cargo test` cover the pure logic on any OS and the Win32 shell only on
+# Windows, without the fixture-plumbing that three crates would need.
+[lib]
+name = "sift_native"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sift"
+path = "src/main.rs"
+
+[[bin]]
+name = "headless"
+path = "src/bin/headless.rs"
+
+[dependencies]
+# GPU UI. eframe/wgpu talks D3D12 on Windows; on other OSes it falls back to
+# whatever the platform has, which is how the CI matrix gets a smoke test.
+eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "0.31"
+
+[target.'cfg(windows)'.dependencies]
+# Win32 surface: shell verbs, reveal-in-Explorer, clipboard, jump lists.
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Com",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

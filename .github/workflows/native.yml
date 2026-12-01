@@ -1,0 +1,102 @@
+name: native
+
+# This workflow is the compiler for `native/`. The development sandbox has no
+# Rust toolchain, no crates.io and no display, so the only place the Windows
+# shell can be built and exercised is a real Windows runner. That makes CI part
+# of the deliverable, not an afterthought: a green run here IS the proof that the
+# Win32 + GPU path compiles and that the profile reader agrees with the engine.
+
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths:
+      - 'native/**'
+      - 'tools/native-profile.mjs'
+      - '.github/workflows/native.yml'
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'tools/native-profile.mjs'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: windows-latest
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the toolchain we are about to use
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          # Cargo.lock is generated on the first run (it is not committed until
+          # then), so the key has to tolerate its absence.
+          key: native-${{ runner.os }}-${{ hashFiles('native/Cargo.toml') }}
+          restore-keys: native-${{ runner.os }}-
+
+      - name: Clippy
+        working-directory: native
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build (release)
+        working-directory: native
+        run: cargo build --release
+
+      - name: Unit and integration tests
+        working-directory: native
+        run: cargo test -- --nocapture
+
+      - name: Decode the fixture end to end
+        working-directory: native
+        run: |
+          cargo run --release -- --dump | Out-File -Encoding utf8 dump.txt
+          Get-Content dump.txt
+
+      - name: Frame-cost bench (no display needed)
+        working-directory: native
+        run: cargo run --release --bin headless
+
+      - name: Upload the binary and the decoded listing
+        uses: actions/upload-artifact@v4
+        with:
+          name: sift-native-windows
+          path: |
+            native/target/release/sift.exe
+            native/dump.txt
+          if-no-files-found: warn
+
+  # A cheap second target keeps the portable half honest: the engine logic must
+  # build and test on Linux and macOS, because that is where it is edited.
+  linux:
+    name: ubuntu-latest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the windowing dependencies for eframe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Tests
+        working-directory: native
+        run: cargo test
+      - name: Bench
+        working-directory: native
+        run: cargo run --bin headless
