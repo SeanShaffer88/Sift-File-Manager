@@ -77,7 +77,14 @@ jobs:
       - name: Check the executable's resources
         # build.rs downgrades a resource failure to a warning so the app still
         # builds; this is what turns "the icon should be in there" into a fact.
-        run: pwsh -NoProfile -File .github/scripts/check-pe-resources.ps1
+        #
+        # Teed into ci.log like every other step: the log ref is the only channel
+        # that survives a failure here, and a check whose output cannot be read is
+        # a check nobody can fix.
+        shell: bash
+        run: |
+          set -o pipefail
+          pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 2>&1 | tee -a ci.log
 
       - name: Publish the log
         # Always, not only on failure: the bench output and the decoded listing are
