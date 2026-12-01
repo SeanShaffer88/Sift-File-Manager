@@ -30,7 +30,16 @@ path = "src/bin/headless.rs"
 # whatever the platform has, which is how the CI matrix gets a smoke test.
 # Pinned to the same minor everywhere: eframe re-exports egui, and a mismatched
 # pair is the classic "two versions of egui in one graph" build failure.
-eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts"] }
+# `default-fonts` gives egui its text stack; `wgpu` is the GPU backend. The
+# platform features are explicit because default-features = false also switches
+# off winit's X11/Wayland support, and the Linux job then fails with "The
+# platform you're compiling for is not supported by winit".
+eframe = { version = "0.31", default-features = false, features = [
+    "wgpu",
+    "default_fonts",
+    "x11",
+    "wayland",
+] }
 egui = "0.31"
 
 

@@ -58,7 +58,7 @@ impl SiftApp {
         let (dirs, files, bytes) = self.model.counts();
         let mut s = format!(
             "{dirs} folders \u{00B7} {files} files \u{00B7} {}",
-            format_size(bytes as u64)
+            format_size(bytes)
         );
         if !self.model.filter.is_empty() {
             s.push_str(&format!(

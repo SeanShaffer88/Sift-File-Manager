@@ -184,7 +184,15 @@ fn tag_overrides_on_a_row_are_capped_and_counted() {
     let m = model();
     for r in &m.rows {
         assert!(r.tags.len() <= 2, "at most two chips fit in 22% of the row");
-        assert_eq!(r.tags.len() + r.tag_overflow, r.tags.len() + r.tag_overflow);
+        // The overflow count must account for exactly the tags that were cut.
+        let total = m
+            .profile
+            .assigns
+            .iter()
+            .filter(|(key, _)| key.ends_with(r.name.as_str()))
+            .map(|(_, ids)| ids.len())
+            .sum::<usize>();
+        assert_eq!(r.tags.len() + r.tag_overflow, total.max(r.tags.len()));
     }
 }
 

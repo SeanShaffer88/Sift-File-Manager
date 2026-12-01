@@ -497,6 +497,8 @@ fn kind_rank(k: Kind) -> u8 {
 /// Convenience for tests and the bin: build a model straight from bytes.
 pub fn model_from_bytes(buf: &[u8], now_ms: i64) -> Result<Model, crate::profile::FormatError> {
     let p = crate::profile::parse(buf)?;
-    let _ = ProfileRef::new(&p); // keep the borrow-check shape honest
+    // The borrowed view must agree with the owned one; if these ever diverge the
+    // UI would paint a different listing than the tests describe.
+    debug_assert_eq!(ProfileRef::new(&p).entries().count(), p.entries.len());
     Ok(Model::build(p.into(), now_ms))
 }
