@@ -26,6 +26,8 @@ const REPO = path.resolve(HERE, '..');
 const DATA = process.env.SIFT_DATA ? path.resolve(process.env.SIFT_DATA) : path.join(REPO, '.siftdata');
 const ROOT = process.env.SIFT_ROOT ? path.resolve(process.env.SIFT_ROOT) : path.join(REPO, 'workspace');
 const PUBLIC = path.join(REPO, 'public');
+// Shared with the native shell and the installer; see serveStatic below.
+const ASSETS = path.join(REPO, 'assets');
 const PORT = Number(process.env.PORT || 5173);
 
 fs.mkdirSync(DATA, { recursive: true });
@@ -39,7 +41,11 @@ const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'))
 // See server/lib/watch.mjs for why this is a diff + single-folder watch rather
 // than a recursive native watch.
 const watchState = { mode: 'starting', detail: '', syncing: false };
+// Exported because a test that boots the server has to be able to stop the
+// watcher again: closing the listening socket leaves this timer holding the
+// process open, and the test run then hangs after everything passed.
 const watcher = new Watcher({ root: ROOT, pollMs: Number(process.env.SIFT_POLL_MS || 5000) });
+export { watcher };
 const indexSync = { last: null };
 
 async function runSync(reason) {
@@ -680,6 +686,25 @@ export async function startServer() {
   });
   server.keepAliveTimeout = 65_000;
   await new Promise((resolve) => server.listen(PORT, '0.0.0.0', resolve));
+
+  // A shutdown handle, so a caller that started the server (a test, a launcher)
+  // can stop the worker pool and the watcher as well as the socket. Terminating
+  // only the listener leaves the workers holding the event loop open, which shows
+  // up as a test run that passes and then never exits.
+  server.shutdown = async () => {
+    try {
+      watcher.stopAll();
+    } catch {
+      /* already stopped */
+    }
+    await Promise.allSettled([scanPool.close(), searchPool.close()]);
+    try {
+      indexWorker?.terminate();
+    } catch {
+      /* never started */
+    }
+    await new Promise((resolve) => server.close(resolve));
+  };
   return server;
 }
 
@@ -696,13 +721,36 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.json': 'application/json; charset=utf-8',
   '.ico': 'image/x-icon',
+  // Not application/octet-stream: browsers fetch the manifest with a same-origin
+  // request and some of them ignore it when the type is wrong.
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 async function serveStatic(req, res, url) {
   let p = decodeURIComponent(url.pathname);
   if (p === '/' || p === '') p = '/index.html';
-  const abs = path.join(PUBLIC, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
-  if (!isInside(PUBLIC, abs)) {
+
+  // The app icons live in `assets/` at the repository root, not under the served
+  // `public/` tree, because the Rust shell and the installer need the same files
+  // without being inside the web root. They are served from there rather than
+  // copied, so there is exactly one set to keep in step.
+  //
+  // Each mapped route resolves against its own base and is checked against that
+  // base. An earlier version climbed out of PUBLIC with `../` and the containment
+  // check quietly rejected it, so every icon request fell through to the SPA
+  // fallback and returned index.html with a 200 — a broken icon that looks fine
+  // in a log.
+  let base = PUBLIC;
+  let rel = path.normalize(p).replace(/^(\.\.[/\\])+/, '');
+  if (p === '/favicon.ico') {
+    base = ASSETS;
+    rel = 'sift.ico';
+  } else if (p.startsWith('/img/')) {
+    base = ASSETS;
+    rel = path.normalize(p.slice('/img/'.length));
+  }
+  const abs = path.join(base, rel);
+  if (!isInside(base, abs)) {
     res.writeHead(403).end('forbidden');
     return;
   }

@@ -50,13 +50,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 720.0])
-            .with_min_inner_size([720.0, 400.0])
-            .with_title("Sift"),
-        ..Default::default()
-    };
+    // The icon is the same artwork the web shell and the installer use. It is
+    // embedded in the binary twice on purpose: as an RT_GROUP_ICON so Explorer and
+    // the taskbar find it without running the app, and decoded here so the window
+    // class and Alt-Tab have it at runtime.
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1180.0, 720.0])
+        .with_min_inner_size([720.0, 400.0])
+        .with_title("Sift");
+    match eframe::icon_data::from_png_bytes(sift_native::ICON_PNG) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => eprintln!("sift: window icon unavailable ({e}); running without one"),
+    }
+
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
 
     eframe::run_native(
         "Sift",

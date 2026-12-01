@@ -1,7 +1,7 @@
 # `native/` is its own workspace so a root-level `cargo` invocation cannot pull
 # the JS project into a Rust build graph, and so `cargo test` here is hermetic.
 [workspace]
-members = ["."]
+members = [".", "resgen"]
 resolver = "2"
 
 [package]
@@ -44,6 +44,12 @@ eframe = { version = "0.31", default-features = false, features = [
 ] }
 egui = "0.31"
 
+
+[build-dependencies]
+# Writes the Windows resource table (.res) for the linker: icon, manifest, version.
+# An in-repo crate with no dependencies of its own, rather than `rc.exe` (which
+# needs the Windows SDK and cannot run on the Linux job) or a crate wrapping it.
+sift-resgen = { path = "resgen" }
 
 [target.'cfg(windows)'.dependencies]
 # Win32 surface: shell verbs, reveal-in-Explorer, clipboard, jump lists.
