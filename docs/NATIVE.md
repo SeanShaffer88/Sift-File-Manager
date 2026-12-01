@@ -138,7 +138,11 @@ several were checked by breaking the code they guard and confirming they notice:
 | Deliberate break | What caught it |
 |---|---|
 | Selection's range of interest not widened downwards | a randomised consistency test and an existing reorder test |
-| Selection visits every row on each key again | `sift-bench --check`, exit 1 |
+| Selection clears every row and counts them twice on each key again | `sift-bench --check`, exit 1: 0.0013 ms against 0.0876 ms |
+| Every frame visits every row | `sift-bench --check`, exit 1, on all three kinds of frame |
+| Every idle run at 100,000 entries made 0.16 ms slower | `sift-bench --check`, exit 1 |
+| Only one of those three runs made slower, or two | passes, and prints that the runs did not agree — which is the intent |
+| Selection clears every row on each key, without the counting | **nothing**: 2 µs is under the check's allowance (see Measured) |
 | The repaint compensation removed (below) | two adapter tests, one of them counting frames per caret blink |
 | The shell spells lookup paths differently from the engine | the database-to-row test: `Drafts` instead of `Drafts  #Urgent  (coloured)` |
 | The icon writer stores the width in both size bytes | the group-icon test, once it had a non-square image |
@@ -160,7 +164,16 @@ a real `egui::Context` with its real fonts — over listings of 1,000, 10,000 an
 Frames are timed idle (the same picture again), scrolling (one wheel notch a
 frame: three new rows) and paging (`PageUp` or `PageDown` every frame: every row
 new, so every piece of text laid out from scratch). Paging is the ceiling and the
-figure to quote. Each condition is 400 frames, so its p99 is a real percentile.
+figure to quote. A run of a condition is 400 frames, so its p99 is a real
+percentile.
+
+Every condition is run three times, with the other conditions in between, and
+the table shows the fastest of the three. Nothing makes a frame take less time
+than its work needs; several things can make it take more for a while. So the
+fastest run is the best estimate of what the work costs, and a run that was
+slower is a fact about the moment it was made in. When the runs of a condition
+disagree, the harness prints every run's median under the table, and the worst
+tail figure it quotes at the end is taken over every run, slow ones included.
 
 Read the figures with these limits in mind:
 
@@ -174,8 +187,18 @@ Read the figures with these limits in mind:
   ranges because a handful of runs does not make a percentile.
 - **`--check` compares; it does not budget.** It fails if a key press or a frame
   over 100,000 entries costs more than three times what it costs over 1,000,
-  plus a small allowance. A ratio measured in one process holds on a slow runner
-  as well as a fast one; a limit in milliseconds would not.
+  plus a small allowance, comparing the fastest run of each. A ratio measured in
+  one process holds on a slow runner as well as a fast one; a limit in
+  milliseconds would not.
+- **`--check` sees a cost that is in every run, above its allowance.** Work that
+  visits every entry is in every run, so it is caught. A slow moment is in one
+  run, so it is reported and does not fail the build. And a cost under the
+  allowance passes: one pass clearing a flag per entry on each key press is
+  about 2 µs at 100,000 entries, the allowance for a key press is 20 µs, and
+  that change goes through unnoticed — by this check and, as it stands, by the
+  unit tests too.
+- **On the Windows runner the runs do disagree, and why is not established.**
+  See item 14 below.
 
 The figures from the most recent run on each platform are in the `ci-log-windows`
 and `ci-log-linux` refs, under `=== sift-bench --check ===`.
@@ -265,6 +288,51 @@ Most of what follows was found by running something rather than by reading it.
     `Path::components()`, so they survive every comparison of paths and still
     change the text. With that one rule taken out, `/w//` lists the right
     folder and shows one tag where there are three.
+14. **A check that mistook a bad moment for a trend.** The pull request that
+    brought all of this in passed every check, twice, and was merged. The run on
+    `main` minutes later, of the same files, failed: `sift-bench --check`
+    reported that an idle frame cost 0.19 ms over 100,000 entries against
+    0.03 ms over 1,000, and concluded that the cost grows with the listing.
+
+    It does not, and the same log shows it. Scrolling and paging frames over the
+    same 100,000 entries, which do everything an idle frame does and more, took
+    0.035 and 0.072 ms. Set beside the three other Windows logs kept from that
+    day (median of an idle frame, in ms):
+
+    | Windows run of | 1,000 entries | 10,000 | 100,000 |
+    |---|---|---|---|
+    | `5556c7e` | 0.061 | **0.274** | 0.044 |
+    | `b9a06c4`, on the push | 0.048 | 0.046 | 0.045 |
+    | `b9a06c4`, on the pull request | 0.035 | 0.035 | 0.034 |
+    | `0ecfd59`, on `main` | 0.030 | 0.028 | **0.193** |
+
+    One whole run of 400 identical frames was five times slower in two of the
+    four, at a different size each time. Only the application's half of the
+    frame was slower; tessellation, timed inside the very same frames, was not,
+    so it was not the machine being busy. In the four Linux logs it never
+    happened. And in all four Windows logs, tessellation in the first
+    measurement of the process was about twice as slow as in later ones.
+
+    What is established is that the check was unsound: it took one run of each
+    condition, so it could not tell a slow moment from the cost of the work. It
+    now takes three, separated by the other conditions, and compares the
+    fastest (see Measured). That was then tested from both sides: with one run
+    made slower by the amount CI saw, it passes and says the runs disagreed;
+    with every run made slower, or with a frame that really does visit every
+    entry, it fails.
+
+    What is **not** established is the cause. The best explanation found is the
+    Windows heap: a buffer of more than about 16 KB that is allocated and freed
+    every frame is not served from its fast lists, and when such a block sits at
+    the top of the heap, each frame can commit its pages and give them back
+    again. That would slow allocation-heavy code and nothing else, come and go
+    with the layout of the heap, and be at its worst when the process is young
+    and the heap is small. It fits every row above. It has not been measured,
+    and it could be wrong. If it is right, a real window pays the same 0.1 to
+    0.2 ms now and then, and the remedy is to keep the frame's buffers between
+    frames instead of building them afresh. The harness now prints which run
+    was slow and which half of the frame, on every run, so the logs will say
+    whether it is always the first.
 
 ## What is deliberately not done
 
@@ -303,7 +371,8 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 1. System fonts as fallbacks, so names in any script are legible.
 2. Someone running it on Windows, and whatever that turns up.
 3. Frame instrumentation on a real device, so the 8 ms target can be claimed or
-   withdrawn with evidence.
+   withdrawn with evidence — and a profiler on the slow runs described in
+   item 14, so that their cause is known rather than supposed.
 4. The shell's context menu.
 5. File operations through the engine's undo ledger.
 6. An accessibility tree.
