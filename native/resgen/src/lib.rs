@@ -65,6 +65,10 @@ pub const MAIN_ICON_GROUP_ID: u16 = 1;
 /// `VS_VERSIONINFO` is conventionally resource id 1.
 pub const VERSION_ID: u16 = 1;
 
+/// Marks a numeric type or name. Where a string would store its length, `0xFFFF` says
+/// "the next two bytes are an id".
+pub const ORDINAL_SENTINEL: u16 = 0xFFFF;
+
 /// en-US. Not 0: a zero language makes `FindResource` fail under some loaders.
 pub const LANGUAGE_EN_US: u16 = 0x0409;
 
@@ -163,15 +167,16 @@ fn write_record(out: &mut Vec<u8>, res: &Resource<'_>) {
 
 /// Serialise a type or name field.
 ///
-/// The encoding is subtle enough to be worth stating: an id is written as a length
-/// of **1** followed by the id in the single unit slot, while a string is written as
-/// its unit count followed by the units. A length of 0 is not accepted by the linker,
-/// and a length of 1 followed by a UTF-16 character is an id that happens to look
-/// like text.
+/// An ordinal is marked by the sentinel `0xFFFF` where a string would put its unit
+/// count, followed by the 16-bit id: four bytes, same as a string name. Writing the
+/// id as a one-character string instead (a length of 1 and the id in the unit slot) is
+/// the mistake that produced three LNK1136s here — LINK read the type as the character
+/// U+0003 and every structure after it as noise. `rc.exe`, `windres` and `llvm-rc` all
+/// agree on `0xFFFF`, and this has to agree with them.
 fn write_name(out: &mut Vec<u8>, name: Name) {
     match name {
         Name::Id(id) => {
-            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&ORDINAL_SENTINEL.to_le_bytes());
             out.extend_from_slice(&id.to_le_bytes());
         }
         Name::Str(s) => {

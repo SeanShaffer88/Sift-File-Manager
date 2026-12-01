@@ -7,7 +7,7 @@
 
 use resgen::{
     group_icon, version_info, write, Name, Resource, VersionInfo, LANGUAGE_EN_US,
-    MAIN_ICON_GROUP_ID, MANIFEST_ID, RT_ICON, RT_MANIFEST, RT_VERSION, VERSION_ID,
+    MAIN_ICON_GROUP_ID, MANIFEST_ID, ORDINAL_SENTINEL, RT_ICON, RT_MANIFEST, RT_VERSION, VERSION_ID,
 };
 
 /// Split a `.res` image into (data_length, header_length, header, data, padded) so the
@@ -71,12 +71,12 @@ enum TName {
     Str(String),
 }
 
-/// The format marks a numeric id with a length of *one*: the id occupies the single
-/// unit slot where a string would begin. Not zero — a zero-length name is rejected.
+/// A numeric id is marked by the `0xFFFF` sentinel where a string puts its unit count;
+/// the next two bytes are the id.
 fn read_name(header: &[u8], at: &mut usize) -> TName {
     let len = u16::from_le_bytes(header[*at..*at + 2].try_into().unwrap());
     *at += 2;
-    if len == 1 {
+    if len == ORDINAL_SENTINEL {
         let id = u16::from_le_bytes(header[*at..*at + 2].try_into().unwrap());
         *at += 2;
         return TName::Id(id);
@@ -331,4 +331,21 @@ fn output_matches_the_checked_in_expectation() {
             got[at], want[at]
         );
     }
+}
+
+/// The encoding LINK requires, asserted on the raw bytes.
+///
+/// Three CI runs were lost to this field: an ordinal written as a one-character string
+/// is accepted by the file format's own framing (it is a valid string) and rejected by
+/// the linker, which reads `0xFFFF` and nothing else. The bytes are pinned here so a
+/// future "tidy-up" of the name writer fails immediately.
+#[test]
+fn ordinals_use_the_0xffff_sentinel_not_a_string() {
+    let bytes = write(&[Resource::new(RT_MANIFEST, Name::Id(1), &[0u8; 4])]);
+    // type field: sentinel, then 24
+    assert_eq!(&bytes[8..10], &ORDINAL_SENTINEL.to_le_bytes());
+    assert_eq!(&bytes[10..12], &RT_MANIFEST.to_le_bytes());
+    // name field: sentinel, then 1
+    assert_eq!(&bytes[12..14], &ORDINAL_SENTINEL.to_le_bytes());
+    assert_eq!(&bytes[14..16], &1u16.to_le_bytes());
 }
