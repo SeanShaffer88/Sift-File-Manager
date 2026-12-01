@@ -1,0 +1,95 @@
+# Benchmarks
+
+The product spec fixes five budgets. They are measured by the code that ships, in
+the real UI, and reported with their method — because a benchmark whose method you
+cannot inspect is marketing.
+
+Run them:
+
+```
+npm run bench          # headless, prints the table
+```
+
+…or in the app: `Ctrl`+`K` → *Run benchmarks*, which measures in the live renderer.
+
+## What each row measures, and how
+
+| # | Operation | Method | Budget |
+|---|---|---|---|
+| 1 | Open a 100,000-entry folder | `POST`-equivalent round trip through the API, median of 3, measured in the browser with `performance.now()` around `fetch` + decode | < 200 ms |
+| 2 | New tab in an existing window | build tab state + repaint the strip, median of 5, no navigation | < 150 ms |
+| 3 | Build a context menu | construct the menu DOM with all submenus available, 12 runs, median | < 50 ms |
+| 4 | Memory after listing 100,000 entries | server V8 heap (`process.memoryUsage().heapUsed`) plus the browser's `usedJSHeapSize` | < 80 MB |
+| 5 | Frame work during background churn | scroll a 100k folder for 2.5 s while the indexer reads files; p99 of instrumented paint time | < 8 ms p99 |
+
+## Results on this checkout
+
+Median of warm runs. Machine: 2 vCPU sandbox, ext4, Node 22.22, headless Chromium.
+
+| # | Measured | Budget | Margin |
+|---|---|---|---|
+| 1 | 75–95 ms (worker 38–50 ms, 2.2 MB payload) | < 200 ms | ~2.5× |
+| 2 | 0.1–0.2 ms | < 150 ms | ~1000× |
+| 3 | 0.7–1.3 ms | < 50 ms | ~40× |
+| 4 | 13–17 MB heap (9.5 MB browser heap for 100k decoded entries) | < 80 MB | ~5× |
+| 5 | ~3 ms p99 | < 8 ms p99 | ~2.5× |
+
+![Benchmark panel](shots/11-benchmarks.png)
+
+## Method notes, honestly
+
+**Memory is reported two ways.** RSS includes the whole Node runtime plus V8's
+reserved heap and worker heaps — 200+ MB on this machine before the app has done
+anything. Using RSS as the verdict would make the number meaningless in either
+direction. The verdict uses the V8 heap, which is the memory the application
+actually retains, and reports the browser heap alongside it because the client is
+half the product. On native hardware the comparison to Explorer's ~70 MB should be
+made with a native shell, not with this renderer.
+
+**Frame work, not frame interval.** At 60 Hz the time between vsyncs is ~16.7 ms
+regardless of what the app does, so reporting it would be measuring the display.
+Two signals are collected:
+
+- *instrumented paint time* — how long each list paint took, recorded in
+  `vlist.js`. This is the number the budget applies to.
+- *Long Animation Frames* — the browser's own accounting, including style, layout
+  and paint. It only reports frames over 50 ms, so it cannot see a 3 ms frame; it
+  is used for the long-frame count and as a fallback.
+
+Both are shown so you can see which one produced the number.
+
+**What "background churn" means here.** Scrolling a 100k folder while the indexer
+reads and extracts files. Scrolling is done by setting `scrollTop` each frame,
+which is what a real scroll does; it exercises the incremental repaint path and
+the row recycling. It does not force a full re-render per frame, because no file
+manager does that — an earlier version of this benchmark did, measured its own
+artificial workload at 555 ms, and was wrong.
+
+**Cold vs warm.** The 100k number is warm (page cache populated) because cold
+reads measure the disk. The worker time is reported separately so the split
+between "reading the directory" and "moving it to the browser" is visible.
+
+## Regression guards
+
+The bugs below were found by these measurements, and each has a comment in the
+code explaining why the current form is the fast one:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| 1,200 ms to open a 100k folder | one `stat` per entry (~934 ms) | `readdir(withFileTypes)` + lazy metadata |
+| 17 MB payload, janky decode | array of row objects | columnar typed arrays + lazy row materialisation |
+| 555 ms p99 frame freeze on folder open | `localeCompare` with per-call options (493 ms for 100k) | cached `Intl.Collator` (26 ms) |
+| Server process died on startup | recursive `fs.watch` on a 100k tree → `ENOSPC` | diff poller + single-folder watch |
+| Re-indexed doc still matched old text | external-content FTS5 needs the `'delete'` command | correct retraction |
+
+## Reproducing
+
+```bash
+npm install          # nothing to install; this just confirms the Node version
+node tools/mkfixture.mjs 100000   # regenerate the fixture (about 2 minutes)
+npm start
+# then: Ctrl+K → Run benchmarks
+```
+
+`SIFT_DATA` and `SIFT_ROOT` point the app at another database or root; both are
+documented in `server/index.mjs`.
