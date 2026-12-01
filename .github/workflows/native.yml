@@ -69,8 +69,11 @@ jobs:
           cargo run --release -- --dump 2>&1 | tee -a ../ci.log
           cargo run --release --bin headless 2>&1 | tee -a ../ci.log
 
-      - name: Publish the log if anything failed
-        if: failure()
+      - name: Publish the log
+        # Always, not only on failure: the bench output and the decoded listing are
+        # the evidence this milestone is judged on, and the log API is unreachable
+        # from where the docs get written.
+        if: always()
         run: bash .github/scripts/push-log.sh windows
 
       - name: Upload the binary
@@ -100,6 +103,6 @@ jobs:
           cd native
           cargo test 2>&1 | tee -a ../ci.log
           cargo run --bin headless 2>&1 | tee -a ../ci.log
-      - name: Publish the log if anything failed
-        if: failure()
+      - name: Publish the log
+        if: always()
         run: bash .github/scripts/push-log.sh linux
