@@ -7,7 +7,9 @@ cannot inspect is marketing.
 Run them:
 
 ```
-npm run bench          # headless, prints the table
+npm run seed           # once: makes the 100,000-file folder the benchmarks open
+npm run bench          # headless: the three rows that need no browser
+npm run bench:check    # the tables below against each other, the code, and that run
 ```
 
 …or in the app: `Ctrl`+`K` → *Run benchmarks*, which measures in the live renderer.
@@ -47,6 +49,57 @@ number would hide the two rows where the spread is the interesting part:
   is the one a native shell would improve most.
 
 ![Benchmark panel](shots/11-benchmarks.png)
+
+## What `npm run bench` prints
+
+Three of the five rows can be measured without a browser, and `npm run bench`
+measures those. They are near relations of the rows above and not the same
+quantities, so they have a table of their own:
+
+| Headless row | On this checkout | Budget |
+|---|---|---|
+| Open a 100,000-entry folder | 48–65 ms | < 200 ms |
+| Server heap after listing 100,000 | 41–42 MB | < 80 MB |
+| Paint path p99 (34 rows/frame) | 0.17–0.31 ms | < 8 ms |
+
+Five consecutive runs at 1.6.1, on the machine the table above came from.
+
+- **Open** is the round trip to the scan worker and back. It leaves out HTTP
+  and the decode, which the row in the app includes.
+- **Server heap** is the heap of the benchmark's own process, which by then has
+  listed the folder five times, decoded it five times and sorted it five times,
+  and has not been told to collect anything. It does the server's work and the
+  page's in one process, so it reads higher than the row in the app, where the
+  two are apart.
+- **Paint path** is the making of 34 rows from the decoded listing, with no
+  DOM. The row in the app is that plus the browser's own work, and is some
+  twenty times larger. A headless run cannot see the budget this one is closest
+  to.
+
+## Keeping these tables true
+
+A table that was true when it was written goes on saying the same thing after
+the code has changed. `tools/check-readme-bench.mjs` reads the tables back:
+
+1. The README and this file give the same ranges and the same budgets, row for
+   row.
+2. Those budgets are the ones the benchmark enforces
+   (`tools/bench-budgets.mjs`), and every range quoted is inside its budget.
+3. Where there is a run to compare, each row it measured is within a tolerance
+   of the range in the headless table above. `npm run bench` writes what it
+   measured to `.siftdata/bench-latest.json`, and `npm run bench:check` compares
+   it, at 50% either side unless `--tolerance` says otherwise.
+
+`npm test` runs the first two every time (`test/bench-docs.test.mjs`), and so
+does CI. CI also runs the benchmark and the third check, at 300%: its machine
+is not the one these numbers came from, so there it can only catch a number
+that is several times out, which is what the findings in
+[FINDINGS.md](FINDINGS.md) were. On the machine a table was measured on, 50%
+is the check that means something.
+
+What none of this reaches: the two rows that need a browser (a new tab, a
+context menu), and the frame budget as the app measures it. Those are measured
+by a person running the panel, and the table says what they found.
 
 ## Method notes, honestly
 
@@ -112,11 +165,15 @@ code explaining why the current form is the fast one:
 ## Reproducing
 
 ```bash
-npm install          # nothing to install; this just confirms the Node version
-node tools/mkfixture.mjs 100000   # regenerate the fixture (about 2 minutes)
-npm start
-# then: Ctrl+K → Run benchmarks
+npm run seed         # the 100,000-file folder, in workspace/Archive/bulk-100k
+npm run bench        # headless
+npm run bench:check  # and hold the tables to it
+npm start            # then: Ctrl+K → Run benchmarks, for all five
 ```
+
+There is nothing to install. `npm run seed` writes into the repository's own
+`workspace/` folder, which git ignores for that one subfolder; it takes from
+ten seconds to two minutes, by the disk.
 
 `SIFT_DATA` and `SIFT_ROOT` point the app at another database or root; both are
 documented in `server/index.mjs`.

@@ -2,7 +2,7 @@
   "name": "sift-file-manager",
   "version": "1.6.0",
   "private": true,
-  "description": "Sift \u2014 a fast, non-blocking file manager with hierarchical tags, folder-path colors, local-first semantic search and transactional undo.",
+  "description": "Sift \u2014 a fast, non-blocking file manager with hierarchical tags, folder-path colors, local-first search inside files and transactional undo.",
   "author": "Sean Shaffer <SeanShaffer88@proton.me>",
   "type": "module",
   "engines": {
@@ -13,7 +13,9 @@
     "dev": "node --no-warnings=ExperimentalWarning --watch-path=./server --watch-path=./public server/index.mjs",
     "seed": "node --no-warnings=ExperimentalWarning tools/mkfixture.mjs",
     "bench": "node --no-warnings=ExperimentalWarning tools/bench-cli.mjs",
+    "bench:check": "node --no-warnings=ExperimentalWarning tools/check-readme-bench.mjs",
     "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\"",
+    "test:coverage": "node --no-warnings=ExperimentalWarning --experimental-test-coverage --test \"test/*.test.mjs\"",
     "icons": "bash tools/make-icons.sh"
   },
   "license": "MIT"
