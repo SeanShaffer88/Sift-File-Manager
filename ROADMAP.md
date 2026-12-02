@@ -8,12 +8,14 @@ plan and not a promise: nothing on it has a date.
 
 | | |
 |---|---|
-| Latest release | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. A setup program installs it. Every file operation is behind a key or the command palette, and no person has used one yet. |
-| On `main`, not released | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Nobody has seen either on a screen. |
-| The release before | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
+| Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Nobody had seen the menu on a screen when it was released, and no person has used a file operation yet. |
+| The release before | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
+| Before that | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
 
-## What 1.3.0 has not had
+## What 1.4.0 has not had
+
+What 1.3.0 had not had: a person using it to change a file.
 
 1.3.0 is the first version that changes files, and it was released before any
 person had used it. Tests stand behind it, on a real Windows machine, against
@@ -24,14 +26,14 @@ Tests find what somebody thought to ask.
 **What has happened since.** Its author installed 1.3.0, opened it, and sent
 two pictures: a home folder, and the root of a drive. The address bar draws
 the drive in both, which is ticked below. The status bar was counting things
-it did not list, which is fixed on `main` ([NATIVE.md](docs/NATIVE.md), item
+it did not list, which is fixed in 1.4.0 ([NATIVE.md](docs/NATIVE.md), item
 25). And no file operation was tried. What was expected is what File
 Explorer offers, a right-click menu and drag and drop, and 1.3.0 has neither:
-everything on the list below was behind a key. `main` now has the menu
-(NATIVE.md, item 26), and [what comes next](#next-in-order) begins with drag
-and drop.
+everything on the list below was behind a key. 1.4.0 has the menu
+(NATIVE.md, item 26), and was released before anybody had seen it on a
+screen. [What comes next](#next-in-order) begins with drag and drop.
 
-So the list stands, for whoever uses it next, with the menu added to it:
+So the list stands, for whoever uses 1.4.0, with the menu added to it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
    - [ ] a right-click on a file opens a menu at the pointer, and *Rename*,
@@ -60,7 +62,7 @@ For the native shell. Each is its own piece of work, and the order is by what
 a person using it would miss first. The first person to use it expected a
 right-click menu and drag and drop before anything else: a file manager
 is used with the mouse, and 1.3.0 could be asked to change a file only by
-key. The menu is on `main`. Drag and drop leads what is left.
+key. The menu came in 1.4.0. Drag and drop leads what is left.
 
 1. **Drag and drop.** Inside the window first: onto a folder in the list, a
    place in the sidebar, a step of the address bar. Then between Sift and

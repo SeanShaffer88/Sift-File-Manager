@@ -24,12 +24,12 @@ snapshot to browse.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.3.0, the first
-with file operations ([Changing files](#changing-files), below) and with the
-fix to the address bar. The Sift that 1.1.0 or 1.2.0 installs browses and
-opens files and changes nothing. `main` has two things since 1.3.0 that are
-not in a release: a right-click menu, and a status bar that counts what is
-listed.
+and 1.1.0 was given one afterwards. The latest release is 1.4.0, the first
+with a right-click menu, and with a status bar that counts what is listed.
+1.3.0 was the first with file operations ([Changing files](#changing-files),
+below) and with the fix to the address bar; in it they are behind keys only.
+The Sift that 1.1.0 or 1.2.0 installs browses and opens files and changes
+nothing.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -95,7 +95,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.4.0, the number `main` carries: 472 on Linux and 515 on
+Counts are as of 1.4.0: 472 on Linux and 515 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -159,7 +159,7 @@ table, so there is no second way for anything to behave.
 Since 1.3.0. Nobody had used these at a desktop when it was released, so
 they are built to rules under which a mistake costs little.
 
-**With the mouse** (on `main`, not yet released). Right-click a file or a
+**With the mouse**, since 1.4.0. Right-click a file or a
 folder for *Open*, *Show in Explorer*, *Cut*, *Copy*, *Copy path*, *Rename*
 and *Delete to the Recycle Bin*. Right-click the empty part of the list for
 *New folder*, *Paste*, *Refresh*, *Select all*, *Show or hide hidden files*,
@@ -168,7 +168,7 @@ row that is not selected selects it, and one inside a selection is about all
 of it, as in Explorer. Each entry is the command its key runs, with the key
 beside it, and one that cannot be chosen now is greyed. While the menu is open
 no key reaches the list under it, and if the rows under it change it closes.
-In 1.3.0 there is no menu: the keys and the command palette (`Ctrl`+`K`) are
+1.3.0 has no menu: in it the keys and the command palette (`Ctrl`+`K`) are
 the only way in.
 
 - **Nothing is replaced.** A taken name gets the next free one,
@@ -231,7 +231,7 @@ In rough order of how soon someone would notice:
   Recycle Bin of its drive. See [Changing files](#changing-files).
 - **A delete shows no progress and cannot be stopped.** Windows carries it out.
 - **No drag and drop.** The first person to open Sift expected it, and a
-  right-click menu. The menu is on `main`; drag and drop is first on the
+  right-click menu. The menu came in 1.4.0; drag and drop is first on the
   [roadmap](../ROADMAP.md).
 - **The right-click menu has Sift's own commands only.** Explorer's entries
   are not in it: Open with, Send to, Properties, what other programs add.
@@ -318,7 +318,7 @@ from the address bar. That was a rounding error every test had passed over. It
 is in 1.1.0 and 1.2.0, and fixed in 1.3.0 ([NATIVE.md](../docs/NATIVE.md),
 item 19). The day 1.3.0 was released its author sent two more pictures, of a
 home folder and the root of a drive. The drive is drawn in both. The status
-bar was counting what it did not list, which is fixed on `main` (item 25).
+bar was counting what it did not list, which is fixed in 1.4.0 (item 25).
 Three pictures of two folders on one machine is all that is. Nothing in use
 has been reported on: no key, no opened file, no other display scale, and no
 file operation, because what was expected was a right-click menu. The layout is

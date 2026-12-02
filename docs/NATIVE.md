@@ -1,7 +1,6 @@
 # The native shell
 
-**Version:** 1.4.0 on `main`, which is not a release; the latest release is
-1.3.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.4.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -49,11 +48,12 @@ first time turned up (items 20 to 24). The registry has 40 commands. The count
 is 443 on Linux and 486 on Windows. It was released before any person had used
 a file operation, and [ROADMAP.md](../ROADMAP.md) begins with that.
 
-1.4.0 is the number `main` carries now, and it is not released. It is what
-came of the author of Sift opening 1.3.0 and sending two pictures of it: the
-status bar counts what is listed (item 25), and there is a right-click menu
-(item 26). The registry still has 40 commands, because the menu adds none.
-The count is 472 on Linux and 515 on Windows.
+1.4.0 is the release after that, and the latest. It is what came of the
+author of Sift opening 1.3.0 and sending two pictures of it: the status bar
+counts what is listed (item 25), and there is a right-click menu (item 26).
+The registry still has 40 commands, because the menu adds none. The count is
+472 on Linux and 515 on Windows. It was released before any person had seen
+the menu on a screen.
 
 ## The rules it is built on
 
@@ -777,5 +777,5 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 [ROADMAP.md](../ROADMAP.md) is the one list of what comes next, in order. It
 begins with what 1.3.0 was released without: a person using the file
 operations on Windows. The first person to open 1.3.0 expected a
-right-click menu and drag and drop and found neither. The menu is now on
-`main`; drag and drop is next on the list.
+right-click menu and drag and drop and found neither. The menu came in
+1.4.0; drag and drop is next on the list.
