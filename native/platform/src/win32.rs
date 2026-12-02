@@ -58,8 +58,12 @@ use windows_sys::Win32::UI::Controls::{
     TD_ERROR_ICON, TD_INFORMATION_ICON, TD_WARNING_ICON,
 };
 use windows_sys::Win32::UI::Shell::{
-    DragQueryFileW, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
-    FOLDERID_Profile, FOLDERID_Programs, FOLDERID_UserProgramFiles, FileOperation, ILCreateFromPathW, ILFree,
+    DragQueryFileW, FOLDERID_Contacts, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads,
+    FOLDERID_Favorites, FOLDERID_Links, FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures,
+    FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Programs,
+    FOLDERID_Public, FOLDERID_RoamingAppData, FOLDERID_SavedGames, FOLDERID_SavedSearches, FOLDERID_SkyDrive,
+    FOLDERID_UserProfiles, FOLDERID_UserProgramFiles, FOLDERID_Videos, FOLDERID_Windows, FileOperation,
+    ILCreateFromPathW, ILFree,
     SHCreateItemFromParsingName, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
     ShellExecuteExW, ShellLink, FOFX_RECYCLEONDELETE, FOF_NO_UI, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI,
     SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHQUERYRBINFO, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
@@ -636,6 +640,44 @@ pub fn places() -> Vec<Place> {
         out.push(Place { label, path: root });
     }
     out
+}
+
+/// The folders Windows keeps track of by where they are.
+///
+/// Each has an entry in the registry that says where it is. Explorer moves
+/// one by changing that entry as well. A program that only moves the folder
+/// leaves Windows looking for it where it was: the Desktop is empty, or
+/// Pictures is made again, empty, the next time something asks for it. Sift
+/// does not change those entries, so it is told which folders they are and
+/// does not move them by dragging.
+///
+/// A folder that is configured and absent is still listed: nothing here is
+/// opened, and a path that is not there matches no row.
+pub fn fixed_folders() -> Vec<PathBuf> {
+    let ids: [&GUID; 21] = [
+        &FOLDERID_Profile,
+        &FOLDERID_Desktop,
+        &FOLDERID_Documents,
+        &FOLDERID_Downloads,
+        &FOLDERID_Music,
+        &FOLDERID_Pictures,
+        &FOLDERID_Videos,
+        &FOLDERID_Contacts,
+        &FOLDERID_Favorites,
+        &FOLDERID_Links,
+        &FOLDERID_SavedGames,
+        &FOLDERID_SavedSearches,
+        &FOLDERID_SkyDrive,
+        &FOLDERID_RoamingAppData,
+        &FOLDERID_LocalAppData,
+        &FOLDERID_Public,
+        &FOLDERID_UserProfiles,
+        &FOLDERID_ProgramData,
+        &FOLDERID_ProgramFiles,
+        &FOLDERID_ProgramFilesX86,
+        &FOLDERID_Windows,
+    ];
+    ids.into_iter().filter_map(known_folder).collect()
 }
 
 // ---- errors, for the setup program's side ------------------------------------------

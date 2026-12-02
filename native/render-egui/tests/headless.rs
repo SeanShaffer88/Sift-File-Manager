@@ -11,6 +11,7 @@ use sift_core::effects::perform;
 use sift_core::entry::{Entry, Listing};
 use sift_core::layout::ROW_H;
 use sift_core::meta::Metadata;
+use sift_core::ops::{Request, TransferKind};
 use sift_core::ports::{Cancel, ScanError, Scanner};
 use sift_core::scene::Hit;
 use sift_core::state::{Config, Effect, Event as CoreEvent, Load, Mode, Place};
@@ -80,6 +81,7 @@ impl Backend for Recorder {
             | Effect::ReadClipboardFiles
             | Effect::CopyText(_)
             | Effect::CopyFiles { .. }
+            | Effect::FileOp { .. }
             | Effect::Trash { .. } => {
                 self.0.lock().expect("recorder lock").push(effect);
                 None
@@ -131,6 +133,11 @@ struct Rig {
     time: f64,
     size: egui::Vec2,
     held: Modifiers,
+    /// Files from another program held over the window, as the window layer
+    /// reports them: every frame, for as long as they are there.
+    hovered: Vec<egui::HoveredFile>,
+    /// Files let go of over the window, reported in one frame and no more.
+    dropped: Vec<egui::DroppedFile>,
 }
 
 impl Rig {
@@ -164,8 +171,17 @@ impl Rig {
             },
             backends,
         );
-        let mut rig =
-            Rig { ctx, front: Frontend::default(), driver, now: T0, time: 0.0, size: SIZE, held: Modifiers::NONE };
+        let mut rig = Rig {
+            ctx,
+            front: Frontend::default(),
+            driver,
+            now: T0,
+            time: 0.0,
+            size: SIZE,
+            held: Modifiers::NONE,
+            hovered: Vec::new(),
+            dropped: Vec::new(),
+        };
         // The first frame delivers the listing; the second draws it settled.
         rig.frame(Vec::new());
         rig.frame(Vec::new());
@@ -182,6 +198,8 @@ impl Rig {
             modifiers: self.held,
             events,
             focused: true,
+            hovered_files: self.hovered.clone(),
+            dropped_files: std::mem::take(&mut self.dropped),
             ..Default::default()
         };
         let (front, driver, now) = (&mut self.front, &mut self.driver, self.now);
@@ -212,6 +230,32 @@ impl Rig {
             Event::PointerButton { pos, button, pressed: true, modifiers: Modifiers::NONE },
             Event::PointerButton { pos, button, pressed: false, modifiers: Modifiers::NONE },
         ]);
+    }
+
+    fn centre(&self, hit: Hit) -> egui::Pos2 {
+        let r = self.driver.hits().rect_of(hit).unwrap_or_else(|| panic!("{hit:?} is not on screen"));
+        pos2(r.center_x(), r.center_y())
+    }
+
+    /// The primary button goes down on `from` and the pointer is carried to
+    /// `to`, a frame for each, the button still down.
+    fn drag(&mut self, from: Hit, to: egui::Pos2) -> FullOutput {
+        let pos = self.centre(from);
+        let button = egui::PointerButton::Primary;
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton { pos, button, pressed: true, modifiers: Modifiers::NONE },
+        ]);
+        // A drag takes a moment. One that ends sooner than this is taken for
+        // a hand that slipped during a click, and puts nothing down.
+        self.now += 400;
+        self.frame(vec![Event::PointerMoved(to)])
+    }
+
+    /// The primary button comes up at `pos`, with `self.held` held.
+    fn release(&mut self, pos: egui::Pos2) -> FullOutput {
+        let button = egui::PointerButton::Primary;
+        self.frame(vec![Event::PointerButton { pos, button, pressed: false, modifiers: self.held }])
     }
 
     /// A right-click, as the window layer reports one.
@@ -546,6 +590,151 @@ fn a_right_click_reaches_the_core_and_the_menu_it_opens_is_drawn_and_answers() {
     assert_eq!(rig.driver.app().mode(), &Mode::Browse);
     let selected = PathBuf::from("/w").join(&rig.names()[3]);
     assert_eq!(*asked.lock().expect("lock"), vec![Effect::CopyFiles { paths: vec![selected], cut: false }]);
+}
+
+// ---- dragging ------------------------------------------------------------------------
+
+/// The one transfer the recorder was handed.
+fn the_transfer(asked: &Arc<Mutex<Vec<Effect>>>) -> (TransferKind, Vec<PathBuf>, PathBuf) {
+    match asked.lock().expect("lock").as_slice() {
+        [Effect::FileOp { request: Request::Transfer { kind, sources, dest }, .. }] => {
+            (*kind, sources.clone(), dest.clone())
+        }
+        other => panic!("expected one transfer, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_drag_reaches_the_core_and_letting_go_over_a_folder_asks_for_the_move() {
+    // /w shows Docs, src, a2.rs, a10.rs, b.txt and more.
+    let (mut rig, asked) = Rig::recording(sample());
+    let docs = rig.centre(Hit::Row(0));
+    let out = rig.drag(Hit::Row(4), docs);
+    assert!(matches!(rig.driver.app().mode(), Mode::Drag(_)), "{:?}", rig.driver.app().mode());
+    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::Default, "over a folder it can be let go of");
+    let out = rig.frame(Vec::new());
+    assert!(texts(&out).iter().any(|t| t == "Move b.txt to Docs"), "{:?}", texts(&out));
+
+    // Over a file it cannot, and the pointer says so.
+    let file = rig.centre(Hit::Row(3));
+    let out = rig.frame(vec![Event::PointerMoved(file)]);
+    assert_eq!(out.platform_output.cursor_icon, egui::CursorIcon::NoDrop);
+    assert!(asked.lock().expect("lock").is_empty(), "nothing is asked for until it is let go of");
+
+    rig.frame(vec![Event::PointerMoved(docs)]);
+    rig.release(docs);
+    assert_eq!(rig.driver.app().mode(), &Mode::Browse);
+    assert_eq!(the_transfer(&asked), (TransferKind::Move, vec![PathBuf::from("/w/b.txt")], PathBuf::from("/w/Docs")));
+}
+
+#[test]
+fn ctrl_pressed_during_a_drag_makes_it_a_copy_without_the_pointer_moving() {
+    let (mut rig, asked) = Rig::recording(sample());
+    let docs = rig.centre(Hit::Row(0));
+    rig.drag(Hit::Row(4), docs);
+    // A modifier key alone is no event of its own: all that changes is what
+    // the frame says is held.
+    rig.held = CTRL;
+    let out = rig.frame(Vec::new());
+    assert!(texts(&out).iter().any(|t| t == "Copy b.txt to Docs"), "{:?}", texts(&out));
+    rig.release(docs);
+    assert_eq!(the_transfer(&asked), (TransferKind::Copy, vec![PathBuf::from("/w/b.txt")], PathBuf::from("/w/Docs")));
+}
+
+#[test]
+fn what_is_held_when_the_button_comes_up_is_what_counts() {
+    // Ctrl let go of in the same frame as the button, after it: the frame
+    // says nothing is held, and the release says Ctrl was.
+    let (mut rig, asked) = Rig::recording(sample());
+    let docs = rig.centre(Hit::Row(0));
+    rig.drag(Hit::Row(4), docs);
+    let button = egui::PointerButton::Primary;
+    rig.frame(vec![Event::PointerButton { pos: docs, button, pressed: false, modifiers: CTRL }]);
+    assert_eq!(the_transfer(&asked).0, TransferKind::Copy);
+    // And the application is told again that nothing is held, so the next
+    // drag does not begin as a copy.
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().mods(), sift_core::input::Mods::NONE);
+}
+
+#[test]
+fn losing_the_window_during_a_drag_moves_nothing() {
+    let (mut rig, asked) = Rig::recording(sample());
+    let docs = rig.centre(Hit::Row(0));
+    rig.drag(Hit::Row(4), docs);
+    // The pointer is still moving over the folder in the frame the window is
+    // lost in. A release made up there would be a drop into it.
+    rig.frame(vec![Event::PointerMoved(pos2(docs.x + 3.0, docs.y)), Event::WindowFocused(false)]);
+    assert_eq!(rig.driver.app().mode(), &Mode::Browse, "the drag was let go of");
+    assert!(asked.lock().expect("lock").is_empty(), "and not over the folder the pointer was on");
+    // The release, if it arrives after all, finds nothing to put down.
+    rig.frame(vec![Event::WindowFocused(true)]);
+    rig.release(docs);
+    assert!(asked.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn a_drag_held_at_the_bottom_of_the_list_keeps_the_frames_coming_and_the_list_moving() {
+    let mut rig = Rig::new(many(200));
+    let rows = rig.driver.app().metrics().rows;
+    let edge = pos2(rows.center_x(), rows.bottom() - 4.0);
+    let out = rig.drag(Hit::Row(2), edge);
+    assert!(matches!(rig.driver.app().mode(), Mode::Drag(_)));
+    assert!(repaint_delay(&out) <= Duration::from_millis(60), "{:?}", repaint_delay(&out));
+    let before = rig.driver.app().scroll();
+    let out = rig.frame(Vec::new());
+    let after = rig.driver.app().scroll();
+    assert!(after > before, "the list moved with no input at all: {before} then {after}");
+    assert!(repaint_delay(&out) <= Duration::from_millis(60));
+
+    // Away from the edge the list stops and the window goes back to sleep.
+    rig.frame(vec![Event::PointerMoved(pos2(rows.center_x(), rows.center_y()))]);
+    let stopped = rig.driver.app().scroll();
+    rig.frame(Vec::new());
+    let out = rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().scroll(), stopped);
+    assert_eq!(repaint_delay(&out), Duration::MAX);
+}
+
+#[test]
+fn files_let_go_of_from_another_program_are_copied_into_the_folder_on_screen() {
+    let (mut rig, asked) = Rig::recording(sample());
+    let from = |name: &str| PathBuf::from("/elsewhere").join(name);
+    rig.hovered = vec![
+        egui::HoveredFile { path: Some(from("one.txt")), ..Default::default() },
+        egui::HoveredFile { path: Some(from("two.txt")), ..Default::default() },
+    ];
+    rig.frame(Vec::new());
+    let out = rig.frame(Vec::new());
+    assert!(texts(&out).iter().any(|t| t == "Drop to copy 2 items into w"), "{:?}", texts(&out));
+    assert!(asked.lock().expect("lock").is_empty());
+
+    rig.hovered.clear();
+    rig.dropped = vec![
+        egui::DroppedFile { path: Some(from("one.txt")), ..Default::default() },
+        egui::DroppedFile { path: Some(from("two.txt")), ..Default::default() },
+    ];
+    rig.frame(Vec::new());
+    let out = rig.frame(Vec::new());
+    assert!(!texts(&out).iter().any(|t| t.starts_with("Drop to copy")));
+    assert_eq!(the_transfer(&asked), (TransferKind::Copy, vec![from("one.txt"), from("two.txt")], PathBuf::from("/w")));
+    // Reported once, copied once.
+    rig.frame(Vec::new());
+    assert_eq!(asked.lock().expect("lock").len(), 1);
+}
+
+#[test]
+fn files_carried_over_the_window_and_away_again_leave_nothing_behind() {
+    let (mut rig, asked) = Rig::recording(sample());
+    rig.hovered = vec![egui::HoveredFile { path: Some(PathBuf::from("/elsewhere/one.txt")), ..Default::default() }];
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().incoming(), 1);
+    rig.hovered.clear();
+    rig.frame(Vec::new());
+    let out = rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().incoming(), 0);
+    assert!(!texts(&out).iter().any(|t| t.starts_with("Drop to copy")));
+    assert!(asked.lock().expect("lock").is_empty());
 }
 
 #[test]

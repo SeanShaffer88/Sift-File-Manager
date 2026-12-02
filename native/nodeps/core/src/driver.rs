@@ -26,7 +26,7 @@ use crate::layout::{self, Frame};
 use crate::ops::{OpError, Outcome};
 use crate::ports::{ClipboardError, ScanError, ShellError, TrashError};
 use crate::scene::{Cursor, Hit, HitMap, Scene, TextMeasure};
-use crate::state::{App, Config, Effect, Event};
+use crate::state::{App, Config, Effect, Event, Mode};
 use crate::theme::Theme;
 use std::collections::VecDeque;
 use std::io;
@@ -99,8 +99,15 @@ impl Driver {
     }
 
     /// The pointer shape for where the pointer is now.
+    ///
+    /// During a drag it says whether what is being dragged can be let go of
+    /// here, and nothing else: over the address bar it is not an I-beam.
     pub fn cursor(&self) -> Cursor {
-        self.app.pointer().and_then(|p| self.hits.at(p)).map_or(Cursor::Arrow, Hit::cursor)
+        let hit = self.app.pointer().and_then(|p| self.hits.at(p));
+        if matches!(self.app.mode(), Mode::Drag(_)) {
+            return if self.app.drop_target(hit).is_some() { Cursor::Arrow } else { Cursor::NoDrop };
+        }
+        hit.map_or(Cursor::Arrow, Hit::cursor)
     }
 
     /// The user did something. It is interpreted against the frame they saw.

@@ -30,6 +30,7 @@ use sift_core::layout::Frame;
 use sift_core::perf::Ring;
 use sift_core::scene::Cursor;
 use sift_core::theme::Theme;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// Frame times kept for the diagnostics panel.
@@ -143,12 +144,31 @@ impl Frontend {
         // Only copying inside the closure: egui holds a lock while it runs, and
         // calling back into the context from here would deadlock.
         let (buffer, watch) = (&mut self.inputs, &mut self.paste_watch);
+        let (held, incoming) = (driver.app().mods(), driver.app().incoming());
         ctx.input(|state| {
+            // The modifier keys, whenever they are not what the application
+            // last heard. A drag is a copy or a move by what is held, and a
+            // key pressed while the pointer is still is no other event.
+            let now_held = input::mods(state.modifiers);
+            if now_held != held {
+                buffer.push(InputEvent::Mods(now_held));
+            }
             input::translate(state, buffer);
             // Ctrl+V with files on the clipboard reaches here as nothing but
             // the key coming back up; see `PasteWatch`.
             if watch.observe(&state.events, state.modifiers, now_ms) {
                 buffer.push(input::PasteWatch::chord());
+            }
+            // Files dragged from another program. The window layer says how
+            // many are over the window and which were let go of there, and
+            // not where: it reports no position for either.
+            let over = state.raw.hovered_files.len();
+            if over != incoming {
+                buffer.push(InputEvent::FilesHover { count: over });
+            }
+            let dropped: Vec<PathBuf> = state.raw.dropped_files.iter().filter_map(|file| file.path.clone()).collect();
+            if !dropped.is_empty() {
+                buffer.push(InputEvent::FilesDropped { paths: dropped });
             }
         });
         for event in &self.inputs {
@@ -169,6 +189,7 @@ impl Frontend {
         ctx.set_cursor_icon(match driver.cursor() {
             Cursor::Arrow => egui::CursorIcon::Default,
             Cursor::Text => egui::CursorIcon::Text,
+            Cursor::NoDrop => egui::CursorIcon::NoDrop,
         });
         let quit = driver.quit_requested();
         if quit {

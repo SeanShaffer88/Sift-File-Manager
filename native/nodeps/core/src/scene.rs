@@ -126,6 +126,8 @@ pub enum Cursor {
     Arrow,
     /// The I-beam: clicking here starts typing.
     Text,
+    /// What is being dragged cannot be let go of here.
+    NoDrop,
 }
 
 impl Hit {

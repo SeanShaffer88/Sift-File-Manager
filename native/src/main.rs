@@ -155,6 +155,10 @@ fn open_window(args: &Args, meta: Metadata, profile_problem: Option<String>) -> 
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(WINDOW)
         .with_min_inner_size(MIN_WINDOW)
+        // Files dragged from another program are taken by the window and
+        // copied into the folder on screen. The toolkit accepts them unless
+        // told otherwise; said here, it does not depend on that staying so.
+        .with_drag_and_drop(true)
         .with_title("Sift");
     match eframe::icon_data::from_png_bytes(ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
@@ -164,6 +168,9 @@ fn open_window(args: &Args, meta: Metadata, profile_problem: Option<String>) -> 
 
     // Looked up before the window exists: it touches the disk.
     let cfg = cli::config(args, sift_platform::places(), meta, (WINDOW[0], WINDOW[1]));
+    // The folders the system knows by where they are, which a drag must not
+    // move. Asked for here for the same reason.
+    let fixed = sift_platform::fixed_folders();
 
     eframe::run_native(
         "Sift",
@@ -176,6 +183,7 @@ fn open_window(args: &Args, meta: Metadata, profile_problem: Option<String>) -> 
             let ctx = cc.egui_ctx.clone();
             let wake: Wake = Arc::new(move || ctx.request_repaint());
             let mut driver = Driver::new(cfg, backends::all(wake));
+            driver.notify(Event::KnownFolders { paths: fixed });
 
             // What the frames are drawn with, for the diagnostics panel.
             if let Some(state) = &cc.wgpu_render_state {

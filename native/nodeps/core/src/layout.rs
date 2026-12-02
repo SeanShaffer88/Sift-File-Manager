@@ -195,6 +195,7 @@ pub fn build<'a>(
 ) -> (Scene<'a>, HitMap) {
     let palette_open = matches!(app.mode, Mode::Palette(_));
     let menu_open = matches!(app.mode, Mode::Menu(_));
+    let dragging = matches!(app.mode, Mode::Drag(_));
     let mut p = Painter {
         app,
         t: theme,
@@ -203,8 +204,9 @@ pub fn build<'a>(
         scene: Scene::default(),
         hits: HitMap::default(),
         // While the palette or a menu is up, nothing beneath it reacts to the
-        // pointer.
-        pointer: if palette_open || menu_open { None } else { app.pointer },
+        // pointer. During a drag nothing does either: the one thing lit then
+        // is the folder that would take what is being dragged.
+        pointer: if palette_open || menu_open || dragging { None } else { app.pointer },
         caret_on: app.now_ms.div_euclid(CARET_BLINK_MS) & 1 == 0,
     };
     p.scene.rect(p.m.window, theme.surface);
@@ -223,6 +225,10 @@ pub fn build<'a>(
     }
     if menu_open {
         p.menu();
+    }
+    p.incoming();
+    if dragging {
+        p.drag();
     }
     (p.scene, p.hits)
 }
@@ -951,6 +957,74 @@ impl<'a> Painter<'a, '_> {
             }
             self.hits.push(r, Hit::MenuItem(k));
         }
+    }
+
+    /// A drag: the folder that would take what is being dragged, lit, and a
+    /// label at the pointer saying what letting go would do.
+    ///
+    /// It is drawn last, from the finished hit map, so that what is lit is
+    /// exactly what a release at this point would be given. Nothing here goes
+    /// into the hit map: the label is not something to drop on.
+    fn drag(&mut self) {
+        const SIZE: f32 = 12.0;
+        const H: f32 = 24.0;
+        let (app, t, m) = (self.app, self.t, self.m);
+        let Some(p) = app.pointer else {
+            return;
+        };
+        let hit = self.hits.at(p);
+        let target = app.drop_target(hit);
+        if let (Some(_), Some(r)) = (&target, hit.and_then(|h| self.hits.rect_of(h))) {
+            self.scene.rounded(r, t.accent.alpha(48), 4.0);
+            self.scene.outline(r, t.accent);
+        }
+        let Some(text) = app.drag_label(target.as_ref()) else {
+            return;
+        };
+        let w = (text_width(self.tm, &text, SIZE) + 20.0).min((m.window.w - 8.0).max(0.0));
+        // Below and to the right of the pointer, clear of the arrow. Where
+        // there is no room it goes to the other side, and in a window too
+        // small for that it is moved back inside.
+        let x = if p.x + 14.0 + w <= m.window.right() - 4.0 { p.x + 14.0 } else { p.x - 10.0 - w };
+        let y = if p.y + 18.0 + H <= m.window.bottom() - 4.0 { p.y + 18.0 } else { p.y - 10.0 - H };
+        let x = x.min(m.window.right() - 4.0 - w).max(4.0);
+        let y = y.min(m.window.bottom() - 4.0 - H).max(4.0);
+        let chip = Rect::new(x, y, w, H);
+        if chip.is_empty() {
+            return;
+        }
+        self.scene.rounded(chip, t.overlay, 5.0);
+        self.scene.outline(chip, if target.is_some() { t.accent } else { t.border });
+        let color = if target.is_some() { t.text } else { t.text_dim };
+        let inner = Rect::new(chip.x + 10.0, chip.y, (chip.w - 20.0).max(0.0), chip.h);
+        let text = fit(self.tm, &text, SIZE, inner.w).into_owned();
+        self.scene.text(Point::new(inner.x, chip.center_y()), text, SIZE, color, Align::Left, chip);
+    }
+
+    /// Files from another program are held over the window: the list is
+    /// outlined, and a line across the bottom of it says what letting go of
+    /// them would do.
+    fn incoming(&mut self) {
+        const SIZE: f32 = 12.5;
+        let (app, t, m) = (self.app, self.t, self.m);
+        let Some(text) = app.incoming_hint() else {
+            return;
+        };
+        let rows = m.rows;
+        if rows.is_empty() {
+            return;
+        }
+        self.scene.outline(rows, t.accent);
+        self.scene.outline(Rect::new(rows.x + 1.0, rows.y + 1.0, rows.w - 2.0, rows.h - 2.0), t.accent);
+        let w = (text_width(self.tm, &text, SIZE) + 28.0).min((rows.w - 16.0).max(0.0));
+        let chip = Rect::new(rows.center_x() - w * 0.5, rows.bottom() - 44.0, w, 30.0).intersect(rows);
+        if chip.is_empty() {
+            return;
+        }
+        self.scene.rounded(chip, t.overlay, 6.0);
+        self.scene.outline(chip, t.accent);
+        let text = fit(self.tm, &text, SIZE, (chip.w - 20.0).max(0.0)).into_owned();
+        self.scene.text(Point::new(chip.center_x(), chip.center_y()), text, SIZE, t.text, Align::Center, chip);
     }
 
     fn palette(&mut self) {
