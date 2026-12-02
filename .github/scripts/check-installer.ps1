@@ -649,7 +649,7 @@ if (-not $script:automation) {
 } else {
     # Asked, and declined.
     $process = Start-Windowed $setup @()
-    $asked = Answer-Dialog $process ("Install Sift {0}?" -f $version) @($installDir, "Administrator rights are not needed", "does not copy, move or delete anything yet") @("Install", "Cancel") "Cancel" "setup-1-install-question.png"
+    $asked = Answer-Dialog $process ("Install Sift {0}?" -f $version) @($installDir, "Administrator rights are not needed", "much of what a file manager does is still missing") @("Install", "Cancel") "Cancel" "setup-1-install-question.png"
     if ($asked) {
         Finish $process 3 "declined"
         Test-Absent "after declining"

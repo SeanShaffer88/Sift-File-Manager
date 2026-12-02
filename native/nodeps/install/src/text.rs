@@ -18,10 +18,13 @@ pub const TITLE: &str = "Sift Setup";
 
 /// What the program is, said before anyone installs it.
 ///
-/// The second sentence is a claim about the program, not about the setup. When
-/// Sift can copy, move or delete, it stops being true and must go.
-pub const ABOUT: &str = "Sift is a file manager for Windows. This is a preview: it browses folders and \
-opens files, and does not copy, move or delete anything yet.";
+/// The second sentence is a claim about the program, not about the setup, and
+/// it is made of whichever program this setup carries: the one built beside
+/// it, or an earlier release's (`installer_for`). So it says only what is true
+/// of all of them. Until 1.3.0 it said that Sift "does not copy, move or
+/// delete anything yet", which the program of 1.3.0 would have made false.
+pub const ABOUT: &str = "Sift is a file manager for Windows. This is a preview: much of what a file manager \
+does is still missing.";
 
 pub const USAGE: &str = "\
 usage: Sift-Setup [--quiet] [--uninstall] [--dry-run]
@@ -263,6 +266,16 @@ mod tests {
         assert!(q.body.contains("for you only"), "{}", q.body);
         assert!(q.body.contains("Administrator rights are not needed"), "{}", q.body);
         assert!(q.body.starts_with(ABOUT));
+    }
+
+    #[test]
+    fn what_is_said_of_the_program_is_true_of_any_the_setup_may_carry() {
+        // This setup may carry the program built beside it or an earlier
+        // release's, so it names no ability that one has and another lacks.
+        assert!(ABOUT.contains("This is a preview"), "{ABOUT}");
+        for claim in ["does not copy", "does not move", "does not delete", "does not rename"] {
+            assert!(!ABOUT.contains(claim), "{ABOUT:?} says {claim:?}, which stopped being true in 1.3.0");
+        }
     }
 
     #[test]
