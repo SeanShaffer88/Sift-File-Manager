@@ -1,4 +1,4 @@
-# Prove the built executable actually carries its icon and manifest.
+# Prove the built executable actually carries its icon, manifest and version.
 #
 # build.rs embeds them, but it deliberately downgrades a failure to a cargo warning
 # so a developer can still build the app. That means a green build does not prove
@@ -8,12 +8,21 @@
 # This walks the PE's resource directory and asserts on the entry types:
 #   3  RT_ICON        the icon images
 #   14 RT_GROUP_ICON  the group that Explorer and the taskbar read
+#   16 RT_VERSION     the version, description and publisher in the file's properties
 #   24 RT_MANIFEST    the DPI-awareness and common-controls manifest
 #
-# Dependency-free: no dumpbin, no Windows SDK, just the bytes of the file.
+# Being there is not the same as being readable. In release 1.1.0 the version
+# block was in sift.exe with one key misspelt, and Windows showed none of it; a
+# check that only found type 16 in the table would have said OK. So the last
+# step asks Windows itself to read the version back, the way Explorer would.
+#
+# Dependency-free: no dumpbin, no Windows SDK, just the bytes of the file and the
+# version API that every Windows has.
 
 param(
-    [string]$Exe = "native\target\release\sift.exe"
+    [string]$Exe = "native\target\release\sift.exe",
+    # The version the file should report, as 1.2.3. Not checked if empty.
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -110,7 +119,7 @@ foreach ($t in $types) {
     Write-Host ("  found {0} = {1}" -f $t, $label)
 }
 
-$required = @{ 3 = "RT_ICON"; 14 = "RT_GROUP_ICON"; 24 = "RT_MANIFEST" }
+$required = @{ 3 = "RT_ICON"; 14 = "RT_GROUP_ICON"; 16 = "RT_VERSION"; 24 = "RT_MANIFEST" }
 $missing = @()
 foreach ($k in $required.Keys) {
     if ($types -notcontains $k) { $missing += ("{0} ({1})" -f $k, $required[$k]) }
@@ -212,4 +221,29 @@ for ($i = 0; $i -lt $entries; $i++) {
 }
 Write-Host "OK: every group entry names a real, non-empty icon image."
 
-Write-Host "OK: the executable carries its icon, its icon group and its manifest."
+# The version, as Windows reads it. Everything above looked at bytes; this is
+# the same call Explorer's Properties dialog makes.
+$info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $Exe).Path)
+$fileVersion = "{0}.{1}.{2}" -f $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart
+$productVersion = "{0}.{1}.{2}" -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart
+Write-Host ("Windows reads: '{0}', product '{1}', by '{2}', file version {3}, product version {4}, original name '{5}', '{6}'" -f `
+    $info.FileDescription, $info.ProductName, $info.CompanyName, $fileVersion, $productVersion, $info.OriginalFilename, $info.LegalCopyright)
+$unread = @()
+if ([string]::IsNullOrEmpty($info.FileDescription)) { $unread += "the description" }
+if ([string]::IsNullOrEmpty($info.ProductName)) { $unread += "the product name" }
+if ([string]::IsNullOrEmpty($info.LegalCopyright)) { $unread += "the copyright line" }
+if ($unread.Count -gt 0) {
+    Write-Error ("the version resource is in the file and Windows cannot read {0} from it. The block is malformed in some way the linker does not mind." -f ($unread -join ", "))
+    exit 1
+}
+if ($info.CompanyName -cne "Sean Shaffer") {
+    Write-Error ("the publisher reads '{0}', not 'Sean Shaffer'" -f $info.CompanyName)
+    exit 1
+}
+if ($Version -ne "" -and ($fileVersion -ne $Version -or $productVersion -ne $Version)) {
+    Write-Error ("the file reports version {0} (product {1}); it was built as {2}" -f $fileVersion, $productVersion, $Version)
+    exit 1
+}
+Write-Host "OK: Windows can read the version, and it names the publisher."
+
+Write-Host "OK: the executable carries its icon, its icon group, its manifest and its version."

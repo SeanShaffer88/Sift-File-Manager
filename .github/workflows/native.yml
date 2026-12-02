@@ -304,7 +304,8 @@ jobs:
         # a check nobody can fix.
         run: |
           set -o pipefail
-          pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 2>&1 | tee -a ci.log
+          version="$(node -p "require('./package.json').version")"
+          pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 -Version "$version" 2>&1 | tee -a ci.log
 
       - name: Build the setup program
         id: installer
@@ -332,7 +333,8 @@ jobs:
             exit 1
           fi
           echo "=== setup program: resources ===" | tee -a ci.log
-          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" || bad="$bad resources"
+          version="$(node -p "require('./package.json').version")"
+          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" -Version "$version" || bad="$bad resources"
           echo "=== what the programs need from the machine ===" | tee -a ci.log
           check .github/scripts/check-pe-imports.ps1 -Exe native/target/release/sift.exe || bad="$bad sift-imports"
           check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -DependentLoadFlags 2048 || bad="$bad setup-imports"
@@ -389,7 +391,7 @@ jobs:
             echo "FAIL: $setup was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
             exit 1
           fi
-          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" || bad="$bad resources"
+          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" -Version "${INSTALLER_FOR#v}" || bad="$bad resources"
           check .github/scripts/check-pe-imports.ps1 -Exe "$out/payload/sift.exe" || bad="$bad sift-imports"
           check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -DependentLoadFlags 2048 || bad="$bad setup-imports"
           mkdir -p ci-extra/earlier

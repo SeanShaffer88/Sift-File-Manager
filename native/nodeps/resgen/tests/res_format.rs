@@ -232,7 +232,7 @@ fn the_version_block_is_walkable_and_reports_the_version_it_was_given() {
     };
     let block = version_info(&info);
 
-    // wLength, wValueLength, wType, then the key "VS_VERSIONINFO" in UTF-16.
+    // wLength, wValueLength, wType, then the key "VS_VERSION_INFO" in UTF-16.
     let w_length = u16::from_le_bytes([block[0], block[1]]) as usize;
     let w_value_length = u16::from_le_bytes([block[2], block[3]]);
     let w_type = u16::from_le_bytes([block[4], block[5]]);
@@ -243,15 +243,19 @@ fn the_version_block_is_walkable_and_reports_the_version_it_was_given() {
     );
     assert_eq!(w_type, 0, "the root block is binary, not text");
 
-    let key: Vec<u16> = (0..14)
+    // The key is the name Windows looks the block up by, and it is not the
+    // structure's name: VS_VERSION_INFO, where the structure is VS_VERSIONINFO.
+    // In release 1.1.0 this test held the wrong one in place, and the program
+    // carried a version block that Windows could not read.
+    let key: Vec<u16> = (0..15)
         .map(|i| u16::from_le_bytes([block[6 + i * 2], block[7 + i * 2]]))
         .collect();
-    assert_eq!(String::from_utf16(&key).unwrap(), "VS_VERSIONINFO");
+    assert_eq!(String::from_utf16(&key).unwrap(), "VS_VERSION_INFO");
+    assert_eq!(&block[36..38], &[0, 0], "the key ends with a null");
 
-    // VS_FIXEDFILEINFO starts at 36: the 6-byte header plus the key and its terminator
-    // (14 + 1 units = 30 bytes). Pinned because shifting it by two is exactly the bug
-    // that made link.exe report LNK1136 rather than anything useful.
-    let fixed_at = 36;
+    // VS_FIXEDFILEINFO starts at 40: the 6-byte header, the key and its terminator
+    // (15 + 1 units = 32 bytes), and two bytes to reach a 32-bit boundary.
+    let fixed_at = 40;
     let signature = u32::from_le_bytes(block[fixed_at..fixed_at + 4].try_into().unwrap());
     assert_eq!(signature, 0xFEEF_04BD, "VS_FFI_SIGNATURE");
     let struc = u32::from_le_bytes(block[fixed_at + 4..fixed_at + 8].try_into().unwrap());
@@ -320,6 +324,12 @@ fn an_empty_list_still_produces_the_null_entry() {
 /// comparison meaningful: the two have to agree on the framing, the id encoding and
 /// every `wLength` in the version tree. A change here is fine; a *silent* change is
 /// the bug, because the resource still loads and the icon quietly goes blank.
+///
+/// What it cannot catch is a mistake the two implementations share. Both once
+/// wrote the root key as the structure's name, and agreed with each other
+/// perfectly. The file was regenerated when that was put right, and only that
+/// changed in it. Whether Windows can read the result is not a question for a
+/// test that compares this code with more code; CI asks Windows.
 #[test]
 fn output_matches_the_checked_in_expectation() {
     let data = b"sift-golden\r\n";
