@@ -609,7 +609,9 @@ fn deleting_and_copying_reach_the_system_through_the_driver() {
     // back as what the user is told.
     d.run(Command::Delete);
     assert_eq!(wait_for_status(&mut d, "Moved notes.md to the Recycle Bin"), Level::Info);
-    assert_eq!(controls.system.calls(), vec!["copy 1 files", "trash /w/notes.md"]);
+    // The path is the folder joined with the name, with this system's separator.
+    let trashed = format!("trash {}", Path::new("/w").join("notes.md").display());
+    assert_eq!(controls.system.calls(), vec!["copy 1 files".to_string(), trashed]);
     assert!(d.app().activity().is_none(), "and the operation is over");
 
     // One the system could not move is an error with the reason, not a success.

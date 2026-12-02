@@ -2096,11 +2096,11 @@ mod tests {
             Trashed { recycled: 2, stopped_by: None }
         );
         // What Windows says about the things inside a folder adds nothing.
-        assert_eq!(account(&[gone.clone()], heard(5), S_OK), Trashed { recycled: 1, stopped_by: None });
+        assert_eq!(account(std::slice::from_ref(&gone), heard(5), S_OK), Trashed { recycled: 1, stopped_by: None });
 
         // Gone, and Windows did not say where to: never counted as recycled.
         assert_eq!(
-            account(&[gone.clone()], heard(0), S_OK),
+            account(std::slice::from_ref(&gone), heard(0), S_OK),
             Trashed { recycled: 0, stopped_by: Some(TrashError::Unconfirmed { path: gone.clone() }) }
         );
         let named = Heard { confirmed: 1, unconfirmed: Some(also_gone.clone()), ..Heard::default() };
@@ -2111,7 +2111,7 @@ mod tests {
 
         // Still there, and nothing said about it.
         assert_eq!(
-            account(&[here.clone()], heard(0), S_OK),
+            account(std::slice::from_ref(&here), heard(0), S_OK),
             Trashed { recycled: 0, stopped_by: Some(TrashError::Item { path: here.clone(), code: 0 }) }
         );
         assert_eq!(
@@ -2123,7 +2123,7 @@ mod tests {
         // give the name, the one that is still there is named.
         let stopped = Heard { no_bin: Some(PathBuf::new()), ..Heard::default() };
         assert_eq!(
-            account(&[here.clone()], stopped, hresult(0x8027_0000)),
+            account(std::slice::from_ref(&here), stopped, hresult(0x8027_0000)),
             Trashed { recycled: 0, stopped_by: Some(TrashError::NoBin { path: here.clone() }) }
         );
         let stopped = Heard { confirmed: 1, no_bin: Some(PathBuf::from(r"\\server\share\big.iso")), ..Heard::default() };
@@ -2295,7 +2295,9 @@ mod tests {
     #[test]
     fn a_rename_does_not_reach_across_drives() {
         let Some(there) = another_drive() else {
-            // Nothing to test with one drive. That is not a pass, only an absence.
+            // Nothing to test with one drive. That is not a pass, only an
+            // absence, and on a build machine it is said by failing.
+            assert!(!must_run(), "no second drive was found through RUNNER_TEMP, so the test did not run");
             eprintln!("SKIPPED: there is no second drive to rename to");
             return;
         };
@@ -2330,7 +2332,7 @@ mod tests {
         let file = s.file("to-the-bin.txt", b"recycle me");
         let before = recycle_bin_items(&file);
 
-        assert_eq!(trash(&[file.clone()]), Ok(Trashed { recycled: 1, stopped_by: None }));
+        assert_eq!(trash(std::slice::from_ref(&file)), Ok(Trashed { recycled: 1, stopped_by: None }));
         assert!(is_gone(&file), "it is no longer where it was");
         assert!(s.names().is_empty());
 
@@ -2348,7 +2350,7 @@ mod tests {
         s.file("folder/a.txt", b"a");
         s.file("folder/inner/b.txt", b"bb");
         let folder = s.at("folder");
-        assert_eq!(trash(&[folder.clone()]), Ok(Trashed { recycled: 1, stopped_by: None }));
+        assert_eq!(trash(std::slice::from_ref(&folder)), Ok(Trashed { recycled: 1, stopped_by: None }));
         assert!(is_gone(&folder));
 
         let one = s.file("one.txt", b"1");
@@ -2385,7 +2387,7 @@ mod tests {
         // file does. It cannot be moved while this handle is open.
         let handle = fs::OpenOptions::new().read(true).share_mode(0).open(&held).expect("open exclusively");
 
-        match trash(&[held.clone()]) {
+        match trash(std::slice::from_ref(&held)) {
             Ok(Trashed { recycled: 0, stopped_by: Some(TrashError::Item { path, code }) }) => {
                 assert_eq!(path.file_name(), held.file_name(), "{}", path.display());
                 assert!(code < 0, "a failure code: {code:#010X}");
@@ -2397,7 +2399,7 @@ mod tests {
         assert_eq!(fs::read(&held).expect("read"), b"in use", "and whole");
 
         // Once it is let go of, it goes.
-        assert_eq!(trash(&[held.clone()]), Ok(Trashed { recycled: 1, stopped_by: None }));
+        assert_eq!(trash(std::slice::from_ref(&held)), Ok(Trashed { recycled: 1, stopped_by: None }));
         assert!(is_gone(&held));
     }
 
@@ -2427,7 +2429,7 @@ mod tests {
             return;
         };
 
-        let out = trash(&[shared.clone()]);
+        let out = trash(std::slice::from_ref(&shared));
         assert!(local.is_file(), "the file is gone: {out:?}");
         assert_eq!(fs::read(&local).expect("read"), b"must survive");
         match out {
@@ -2464,7 +2466,7 @@ mod tests {
 
         // Asked to delete the dotted one, Windows would delete the other.
         let dotted = s.at("report.");
-        assert_eq!(trash(&[dotted.clone()]), Err(TrashError::UnsafePath { path: dotted }));
+        assert_eq!(trash(std::slice::from_ref(&dotted)), Err(TrashError::UnsafePath { path: dotted }));
         assert_eq!(s.names(), ["report", "report."]);
         assert_eq!(fs::read(neighbour).expect("read"), b"the neighbour");
         assert_eq!(fs::read(exact.join("report.")).expect("read the long way"), b"dotted");

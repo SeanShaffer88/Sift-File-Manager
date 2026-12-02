@@ -352,7 +352,8 @@ fn a_folder_cannot_be_copied_or_moved_into_itself() {
     let inside = t.dir("a/b/c");
     let before = t.listing();
     for dest in [d.clone(), inside] {
-        for out in [copy(&[d.clone()], &dest), move_to(&[d.clone()], &dest), move_across(&[d.clone()], &dest)] {
+        let it = std::slice::from_ref(&d);
+        for out in [copy(it, &dest), move_to(it, &dest), move_across(it, &dest)] {
             assert_eq!(out.failures, vec![OpError::IntoItself { path: d.clone() }]);
             assert!(out.created.is_empty());
         }
@@ -365,7 +366,7 @@ fn a_copy_to_somewhere_that_is_not_a_folder_fails_before_it_starts() {
     let t = Tree::new("copy-nowhere");
     let a = t.file("a.txt", b"alpha");
     let not_a_folder = t.file("b.txt", b"beta");
-    let out = copy(&[a.clone()], &not_a_folder);
+    let out = copy(std::slice::from_ref(&a), &not_a_folder);
     assert_eq!(out.failed, 1, "{:?}", out.failures);
     let out = copy(&[a], &t.at("missing"));
     assert!(matches!(out.failures.as_slice(), [OpError::NotFound { .. }]), "{:?}", out.failures);
@@ -483,7 +484,7 @@ fn what_was_not_copied_is_not_removed() {
     t.file("from/docs/x", b"x");
     t.file("from/docs/sub/y", b"y");
     let dest = t.dir("to");
-    clean(&move_across(&[d.clone()], &dest));
+    clean(&move_across(std::slice::from_ref(&d), &dest));
     assert_eq!(t.listing(), ["from/", "to/", "to/docs/", "to/docs/sub/", "to/docs/sub/y", "to/docs/x"]);
 
     // Again, the other way, with the copy tampered with before the originals
@@ -693,7 +694,7 @@ mod on_unix {
         fs::set_permissions(t.at("from/locked/sub"), fs::Permissions::from_mode(0o555)).expect("chmod");
         fs::set_permissions(&d, fs::Permissions::from_mode(0o555)).expect("chmod");
         let dest = t.dir("to");
-        let out = copy(&[d.clone()], &dest);
+        let out = copy(std::slice::from_ref(&d), &dest);
         // Put it back before asserting, or the scratch folder cannot be removed.
         for p in [t.at("from/locked"), t.at("from/locked/sub"), t.at("to/locked"), t.at("to/locked/sub")] {
             let was = mode(&p);
@@ -721,7 +722,7 @@ mod on_unix {
             return;
         }
         let dest = t.dir("to");
-        let out = copy(&[d.clone()], &dest);
+        let out = copy(std::slice::from_ref(&d), &dest);
         assert_eq!(out.failures, vec![OpError::AccessDenied { path: locked.clone() }]);
         assert_eq!(out.created, vec![t.at("to/docs")]);
         assert_eq!(t.inside("to"), ["to/docs/", "to/docs/a", "to/docs/z"]);
@@ -776,7 +777,7 @@ mod on_unix {
 
         for source in [&dotted, &spaced, &device] {
             for kind in [TransferKind::Copy, TransferKind::Move] {
-                let out = as_windows(&transfer(kind, &[source.clone()], &dest), rename_checked);
+                let out = as_windows(&transfer(kind, std::slice::from_ref(source), &dest), rename_checked);
                 assert_eq!(out.failures, vec![OpError::Unaddressable { path: source.clone() }], "{kind:?}");
                 assert_eq!((out.failed, out.created.len(), out.untouched), (1, 0, 0));
             }
@@ -863,7 +864,7 @@ mod on_windows {
             return;
         }
         let dest = t.dir("to");
-        clean(&copy(&[a.clone()], &dest));
+        clean(&copy(std::slice::from_ref(&a), &dest));
         assert_eq!(fs::read_to_string(stream(&t.at("to/setup.exe"))).expect("the copy's mark"), mark);
         // And the date is still the original's, although the mark was written after the contents.
         let (from, to) = (fs::metadata(&a).expect("metadata"), fs::metadata(t.at("to/setup.exe")).expect("metadata"));
@@ -914,7 +915,7 @@ mod on_windows {
 
         // Moving the folder they are in to another drive leaves all of it.
         let away = t.dir("away");
-        let out = move_across(&[from.clone()], &away);
+        let out = move_across(std::slice::from_ref(&from), &away);
         assert_eq!(out.failed, 1, "{:?}", out.failures);
         assert_eq!(listed(), ["report", "report."]);
         assert_eq!(fs::read(exact.join("report.")).expect("read the long way"), b"dotted");

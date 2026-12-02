@@ -396,9 +396,12 @@ fn copy_and_cut_put_the_selection_on_the_clipboard() {
     h.deliver(Event::FilesCopied { count: 1, cut: true, result: Err(ClipboardError::Busy) });
     assert_eq!(status(&h).0, Level::Error);
 
-    // Copy path keeps its own chord and its own effect.
+    // Copy path keeps its own chord and its own effect. The path is the
+    // folder's joined with the name, with whichever separator this system
+    // joins with.
     h.key(Mods::CTRL_SHIFT, Key::Char('C'));
-    assert_eq!(asked(&mut h), vec![Effect::CopyText("/w/src".to_string())]);
+    let path = p("/w").join("src").to_string_lossy().into_owned();
+    assert_eq!(asked(&mut h), vec![Effect::CopyText(path)]);
 }
 
 #[test]
