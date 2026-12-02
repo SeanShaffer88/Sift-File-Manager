@@ -241,6 +241,12 @@ mod on_windows {
 
         // The shapes the setup program uses: a question with one button of its
         // own and Cancel; a message with an offer and Close; a message alone.
+        //
+        // Two of them ask for the program's own icon, and this test program
+        // has none: it carries a manifest and nothing else. Windows will not
+        // show a task dialog whose icon is missing, so these are also the case
+        // of a program built without its resources, which must still be able to
+        // ask its question.
         let question = Dialog {
             title: "Sift Setup (test)",
             heading: "Install Sift 0.0.0?",

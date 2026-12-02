@@ -97,6 +97,18 @@ pub fn attach_parent_console() -> bool {
     sys::attach_parent_console()
 }
 
+/// Whether what this process prints has anywhere to go: a terminal, a file, a
+/// pipe.
+///
+/// Started from the Start menu or by a double click, a windowed program has
+/// none of them, and a message it prints is read by nobody. That is when a
+/// failure has to be said in a window instead. Call it after
+/// [`attach_parent_console`]. On other systems a program always has its
+/// streams, and this reports `true`.
+pub fn output_is_connected() -> bool {
+    sys::output_is_connected()
+}
+
 /// Whether paths compare without regard to case here.
 pub fn case_insensitive_paths() -> bool {
     cfg!(windows)

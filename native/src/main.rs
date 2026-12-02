@@ -8,7 +8,10 @@
 //! In a release build this is a windowed program, not a console one, so that
 //! starting it from Explorer does not open a console window beside it. The cost
 //! is that a windowed program has no output streams of its own, which is what
-//! `attach_parent_console` is for.
+//! `attach_parent_console` is for. Started from the Start menu there is no
+//! terminal to attach to either, and then the one failure that matters — the
+//! window not opening — is said in a dialog, because nothing printed would be
+//! read.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
@@ -20,6 +23,7 @@ use sift_core::driver::{Backend, Driver, Wake};
 use sift_core::meta::Metadata;
 use sift_core::state::{Event, Level};
 use sift_fs::{StdScanner, Workers};
+use sift_platform::desktop::{self, Dialog, Dismiss, Icon};
 use sift_platform::Platform;
 use sift_render_egui::Frontend;
 use std::process::ExitCode;
@@ -34,8 +38,28 @@ const WINDOW: [f32; 2] = [1180.0, 720.0];
 /// Small enough that the narrow layout — no sidebar — can actually be reached.
 const MIN_WINDOW: [f32; 2] = [420.0, 300.0];
 
+/// The heading of the dialog shown when the window cannot be opened.
+const NO_WINDOW: &str = "Sift could not open its window.";
+
+/// What Sift needs in order to draw, said when it did not get it.
+///
+/// This is a claim about how the program is built, and it stops being true if
+/// the build changes: eframe's `wgpu` feature brings wgpu with its Vulkan and
+/// OpenGL back ends on Windows and without its Direct3D 12 one, which a program
+/// has to ask for by naming wgpu itself. Sift does not, so there is no Direct3D
+/// and none of the software rendering that comes with it.
+const NEEDS: &str = "Sift draws its window with Vulkan or OpenGL, and this computer offered it neither. \
+That is usual on Windows' basic display driver, in most virtual machines and in some remote sessions. \
+Installing the driver from the maker of the graphics card is what normally puts it right.";
+
+/// What the dialog says: the reason as the window toolkit gave it, then what
+/// Sift needs.
+fn no_window_body(reason: &str) -> String {
+    format!("{reason}\n\n{NEEDS}")
+}
+
 fn main() -> ExitCode {
-    sift_platform::attach_parent_console();
+    let on_terminal = sift_platform::attach_parent_console();
 
     let args = match cli::parse(std::env::args_os().skip(1)) {
         Ok(Invocation::Run(args)) => args,
@@ -86,7 +110,27 @@ fn main() -> ExitCode {
     match open_window(&args, meta, profile_problem) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("sift: the window could not be opened: {e}");
+            let reason = e.to_string();
+            eprintln!("sift: the window could not be opened: {reason}");
+            // Started from the Start menu, that line went nowhere, and a
+            // program that is clicked and then does nothing at all gives no
+            // one anything to act on. Say it in a window. From a terminal or a
+            // script the line above is the answer, and a dialog would only be
+            // something for a script to hang on.
+            if !on_terminal && !sift_platform::output_is_connected() {
+                let body = no_window_body(&reason);
+                let dialog = Dialog {
+                    title: "Sift",
+                    heading: NO_WINDOW,
+                    body: &body,
+                    icon: Icon::Error,
+                    buttons: &[],
+                    dismiss: Dismiss::Close,
+                    answer_itself: None,
+                };
+                // If even this cannot be shown there is nothing left to try.
+                let _ = desktop::dialog(&dialog);
+            }
             ExitCode::FAILURE
         }
     }
@@ -152,4 +196,21 @@ fn open_window(args: &Args, meta: Metadata, profile_problem: Option<String>) -> 
             Ok(Box::new(Shell { driver, front: Frontend::default() }))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reason_the_window_did_not_open_is_passed_on_whole() {
+        let reason = "WGPU error: Failed to create wgpu adapter, no suitable adapter found";
+        let body = no_window_body(reason);
+        // The toolkit's own words first: they are what someone would search for.
+        assert!(body.starts_with(reason), "{body}");
+        // Then what Sift needs, in a paragraph of its own.
+        assert_eq!(body.split("\n\n").count(), 2, "{body}");
+        assert!(body.contains("Vulkan or OpenGL"), "{body}");
+        assert!(NO_WINDOW.ends_with('.') && !NO_WINDOW.contains('\n'));
+    }
 }

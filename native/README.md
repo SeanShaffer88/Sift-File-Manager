@@ -78,7 +78,7 @@ fourth appears without being added to its list:
 
 | Crate | Used for | Used by |
 |---|---|---|
-| `eframe` | the window, the event loop and the GPU surface (wgpu; Direct3D 12 on Windows) | `sift-native` |
+| `eframe` | the window, the event loop and the GPU surface (wgpu; Vulkan or OpenGL on Windows, not Direct3D) | `sift-native` |
 | `egui` | turning shapes into triangles, delivering input events, fonts | `render-egui`, `bench`, `sift-native` |
 | `windows-sys` | declarations of the Win32 functions; no wrapper layer | `platform`, on Windows |
 

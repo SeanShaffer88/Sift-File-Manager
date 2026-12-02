@@ -25,8 +25,8 @@ use std::time::Duration;
 use windows_sys::core::{GUID, HRESULT, PCWSTR};
 use windows_sys::Win32::Foundation::{
     GetLastError, GlobalFree, BOOL, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_CANCELLED,
-    ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HWND,
-    LPARAM, S_OK, WPARAM,
+    ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HMODULE,
+    HWND, LPARAM, S_OK, WPARAM,
 };
 use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
 use windows_sys::Win32::System::Com::{
@@ -39,7 +39,8 @@ use windows_sys::Win32::System::DataExchange::{
     SetClipboardData,
 };
 use windows_sys::Win32::System::LibraryLoader::{
-    GetModuleHandleW, GetProcAddress, LoadLibraryExW, SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    FindResourceW, GetModuleHandleW, GetProcAddress, LoadLibraryExW, SetDefaultDllDirectories,
+    LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Registry::{
@@ -58,7 +59,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, SendMessageW, IDCANCEL, IDCLOSE, IDOK, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING,
-    MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MB_YESNO, SW_SHOWNORMAL,
+    MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MB_YESNO, RT_GROUP_ICON, SW_SHOWNORMAL,
 };
 
 /// `CF_UNICODETEXT`: NUL-terminated UTF-16.
@@ -102,6 +103,10 @@ pub fn attach_parent_console() -> bool {
     // SAFETY: no pointers are involved. The call fails harmlessly when the parent
     // has no console (started from Explorer) or one is already attached.
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 }
+}
+
+pub fn output_is_connected() -> bool {
+    connected(io::stdout().as_raw_handle()) || connected(io::stderr().as_raw_handle())
 }
 
 // ---- COM -----------------------------------------------------------------------
@@ -780,6 +785,15 @@ fn reply_for(id: i32, buttons: usize) -> Reply {
     }
 }
 
+/// Whether `module` has an icon group of this name among its resources.
+fn has_icon_group(module: HMODULE, name: PCWSTR) -> bool {
+    // SAFETY: `module` is a loaded module, or null for the process's own. The
+    // name and the type are either real strings or, as here, numbers passed as
+    // addresses, which is how a resource is named by number; nothing is read
+    // through them. The result is a handle that is only compared with null.
+    !unsafe { FindResourceW(module, name, RT_GROUP_ICON) }.is_null()
+}
+
 /// The task dialog's callback when it is to answer itself: on the first tick of
 /// its timer, a fifth of a second after it appears, it presses the button whose
 /// identifier it was given.
@@ -820,7 +834,8 @@ fn task_dialog(show: TaskDialogIndirect, dialog: &Dialog<'_>) -> io::Result<Repl
     config.cbSize = size_of::<TASKDIALOGCONFIG>() as u32;
     // SAFETY: a null name asks for the module the process was started from.
     // Nothing is retained.
-    config.hInstance = unsafe { GetModuleHandleW(ptr::null()) };
+    let module = unsafe { GetModuleHandleW(ptr::null()) };
+    config.hInstance = module;
     // Escape and the window's close button count as the standard button.
     // Sized to its content: a path is one long word and would be cut off.
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
@@ -829,11 +844,16 @@ fn task_dialog(show: TaskDialogIndirect, dialog: &Dialog<'_>) -> io::Result<Repl
         Dismiss::Close => TDCBF_CLOSE_BUTTON,
     };
     config.pszWindowTitle = title.as_ptr();
+    // Icon group 1 of this program's own resources. Where Windows expects a
+    // resource's name it also accepts its number, passed as an address that is
+    // not really one.
+    let app_icon: PCWSTR = ptr::without_provenance(APP_ICON_GROUP);
     config.Anonymous1.pszMainIcon = match dialog.icon {
-        // Icon group 1 of this program's own resources. Where Windows expects
-        // a resource's name it also accepts its number, passed as an address
-        // that is not really one.
-        Icon::App => ptr::without_provenance(APP_ICON_GROUP),
+        Icon::App if has_icon_group(module, app_icon) => app_icon,
+        // A program built without its resources has no such icon, and a task
+        // dialog told to show an icon that is not there is not shown at all: the
+        // call fails. A question with no picture beside it is still a question.
+        Icon::App => ptr::null(),
         Icon::Information => TD_INFORMATION_ICON,
         Icon::Warning => TD_WARNING_ICON,
         Icon::Error => TD_ERROR_ICON,
@@ -979,7 +999,9 @@ mod tests {
         }
         assert_eq!(reply_for(FIRST_BUTTON, 0), Reply::Dismissed, "a dialog with no buttons of its own");
         // Windows' standard buttons are all numbered below the first of ours.
-        assert!(IDOK < FIRST_BUTTON && IDCANCEL < FIRST_BUTTON && IDCLOSE < FIRST_BUTTON && IDYES < FIRST_BUTTON);
+        // Every one of these is a constant, so this is checked when the test is
+        // compiled, not when it runs.
+        const { assert!(IDOK < FIRST_BUTTON && IDCANCEL < FIRST_BUTTON && IDCLOSE < FIRST_BUTTON && IDYES < FIRST_BUTTON) };
         // An absurd position does not wrap round into a real button.
         assert_eq!(button_id(Reply::Button(usize::MAX), Dismiss::Cancel), i32::MAX);
     }

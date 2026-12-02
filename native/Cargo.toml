@@ -63,7 +63,14 @@ sift-fs = { path = "nodeps/fs" }
 sift-platform = { path = "platform" }
 sift-render-egui = { path = "render-egui" }
 egui = { workspace = true }
-# The window and the GPU surface. wgpu draws through D3D12 on Windows.
+# The window and the GPU surface. On Windows wgpu draws through Vulkan, or
+# through OpenGL where there is no Vulkan — and not through Direct3D 12, though
+# this comment said so until 1.2.0. eframe's `wgpu` feature brings wgpu
+# without that back end; switching it on means naming wgpu here, as a fourth
+# third-party crate, and has not been done. The price is that a machine whose
+# graphics driver offers neither Vulkan nor OpenGL cannot open the window, where
+# Direct3D would have fallen back to Windows' own software renderer. CI's
+# Windows runner is such a machine, which is how this was found.
 # `default-features = false` also switches off winit's X11/Wayland support, so
 # those are named explicitly; without them the Linux job fails with "The platform
 # you're compiling for is not supported by winit".

@@ -63,6 +63,10 @@ pub fn attach_parent_console() -> bool {
     false
 }
 
+pub fn output_is_connected() -> bool {
+    true
+}
+
 pub fn places() -> Vec<Place> {
     let mut out = Vec::new();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_dir()) {

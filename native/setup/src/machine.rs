@@ -84,7 +84,7 @@ fn icon(tone: Tone) -> Icon {
 /// A dialog that cannot be shown counts as dismissed: nothing is installed or
 /// removed on the strength of a question nobody saw.
 fn show(heading: &str, body: &str, tone: Tone, button: Option<&str>, dismiss: Dismiss) -> bool {
-    let buttons: &[&str] = button.as_ref().map_or(&[], std::slice::from_ref);
+    let buttons: &[&str] = button.as_slice();
     let dialog =
         Dialog { title: text::TITLE, heading, body, icon: icon(tone), buttons, dismiss, answer_itself: None };
     match desktop::dialog(&dialog) {

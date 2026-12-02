@@ -678,6 +678,7 @@ if (-not $script:automation) {
     # decides nothing.
     if (Test-Path -LiteralPath $installed) {
         Write-Host "  (for the record only) starting the installed program with its window"
+        $noWindow = $false
         try {
             $psi = [System.Diagnostics.ProcessStartInfo]::new()
             $psi.FileName = $installed
@@ -703,6 +704,7 @@ if (-not $script:automation) {
                 Save-Picture "sift-window.png" $rect
             } elseif ($app.HasExited) {
                 Note ("the program ended without opening a window (exit {0})" -f $app.ExitCode)
+                $noWindow = $true
             } else {
                 Note "the program was still running after 30 s and had opened no window"
             }
@@ -713,6 +715,57 @@ if (-not $script:automation) {
             foreach ($line in @((($appOut.Result + "`n" + $appErr.Result) -split "\r?\n") | Where-Object { $_ -ne "" } | Select-Object -First 15)) { Write-Host ("      said: {0}" -f $line) }
         } catch {
             Note ("the program could not be started with its window: {0}" -f $_.Exception.Message)
+        }
+
+        # When the window cannot open, whoever clicked the shortcut is owed the
+        # reason, and what the program prints goes nowhere they can see. So it
+        # is started once more the way the Start menu starts it: by the shell,
+        # from the shortcut, with no terminal and nothing to print to. It
+        # should then say why in a dialog. This too is for the record only.
+        if ($noWindow -and (Test-Path -LiteralPath $shortcut)) {
+            Write-Host "  (for the record only) starting it from its Start menu shortcut, as the shell does"
+            try {
+                $before = @(Get-Process -Name "sift" -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+                Start-Process -FilePath (Join-Path $env:WINDIR "explorer.exe") -ArgumentList ('"{0}"' -f $shortcut)
+                $started = $null
+                $deadline = (Get-Date).AddSeconds(30)
+                while ((Get-Date) -lt $deadline -and $null -eq $started) {
+                    Start-Sleep -Milliseconds 500
+                    $started = @(Get-Process -Name "sift" -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id }) | Select-Object -First 1
+                }
+                if ($null -eq $started) {
+                    Note "the shell did not start the program from the shortcut within 30 s"
+                } else {
+                    $dialog = Wait-Dialog $started "Sift could not open its window." 30
+                    if ($null -eq $dialog) {
+                        Note "started that way, it showed no dialog about its window"
+                        Show-Screen "sift-no-dialog.png"
+                    } else {
+                        Note ("started that way, it says so in a dialog titled '{0}'" -f $dialog.Window.Current.Name)
+                        foreach ($part in $dialog.Parts) {
+                            if ($part.Name -ne "") { Write-Host ("      {0,-10} {1,-18} {2}" -f $part.Kind, $part.Id, ($part.Name -replace "\r?\n", " / ")) }
+                        }
+                        Save-Picture "sift-no-window.png" $dialog.Window.Current.BoundingRectangle
+                        $button = Find-Button $dialog.Parts "Close"
+                        if ($null -ne $button) {
+                            Press $button
+                            Note "pressed 'Close'"
+                        }
+                    }
+                    if ($started.WaitForExit(15000)) {
+                        Note "and then it ended"
+                    } else {
+                        Note "it was still running 15 s later, and was stopped"
+                        try { $started.Kill($true) } catch { }
+                    }
+                }
+            } catch {
+                Note ("it could not be started from the shortcut: {0}" -f $_.Exception.Message)
+            }
+            # Whatever happened above, nothing of it may outlive this step.
+            foreach ($stray in @(Get-Process -Name "sift" -ErrorAction SilentlyContinue)) {
+                try { $stray.Kill($true) } catch { }
+            }
         }
         # Nothing may still be holding the program when it is removed below.
         Start-Sleep -Seconds 1
