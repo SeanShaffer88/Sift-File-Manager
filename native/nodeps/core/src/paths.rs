@@ -108,6 +108,34 @@ fn same_but_for_separators(a: &OsStr, b: &OsStr) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x == y || (separates(*x) && separates(*y)))
 }
 
+/// The longest name a message shows whole, in characters.
+pub const NAME_IN_A_MESSAGE: usize = 40;
+
+/// A name short enough to sit in a sentence. A longer one keeps its
+/// beginning and its end, which is where the extension is, with an ellipsis
+/// between: a message has one line, and the part that says what went wrong
+/// must not be pushed off the end of it by the name of the thing it went
+/// wrong with.
+pub fn short_name(name: &str) -> String {
+    const TAIL: usize = 12;
+    let count = name.chars().count();
+    if count <= NAME_IN_A_MESSAGE {
+        return name.to_string();
+    }
+    let head: String = name.chars().take(NAME_IN_A_MESSAGE - TAIL - 1).collect();
+    let tail: String = name.chars().skip(count - TAIL).collect();
+    format!("{head}\u{2026}{tail}")
+}
+
+/// The name a path ends in, as [`short_name`] gives it. A path that ends in no
+/// name — a root — is given whole.
+pub fn name_for_message(path: &Path) -> String {
+    match path.file_name() {
+        Some(name) => short_name(&name.to_string_lossy()),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +274,26 @@ mod tests {
         let written = Path::new(OsStr::from_bytes(b"/data/caf\xE9/sub/.."));
         let out = tidy(written);
         assert_eq!(out.as_os_str().as_bytes(), b"/data/caf\xE9", "the bytes of the name are kept exactly");
+    }
+
+    #[test]
+    fn a_long_name_keeps_both_ends_in_a_message() {
+        assert_eq!(short_name("report.pdf"), "report.pdf");
+        let forty = "a".repeat(36) + ".txt";
+        assert_eq!(short_name(&forty), forty, "forty characters are shown whole");
+        let long = "Minutes of the quarterly meeting of the committee, final version (3).docx";
+        let short = short_name(long);
+        assert_eq!(short, "Minutes of the quarterly me\u{2026}ion (3).docx");
+        assert_eq!(short.chars().count(), NAME_IN_A_MESSAGE);
+        // Counted in characters, and cut between them.
+        let wide = "日".repeat(60) + ".txt";
+        let short = short_name(&wide);
+        assert_eq!(short.chars().count(), NAME_IN_A_MESSAGE);
+        assert!(short.starts_with("日日日") && short.ends_with("日.txt"), "{short}");
+
+        assert_eq!(name_for_message(Path::new("/w/dir/report.pdf")), "report.pdf");
+        assert_eq!(name_for_message(Path::new("/")), "/", "a root has no name, and is given as it is");
+        assert_eq!(name_for_message(&Path::new("/w").join(long)), short_name(long));
     }
 
     // What follows can only be run on Windows: only there does a path have a

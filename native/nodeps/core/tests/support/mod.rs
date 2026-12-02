@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use sift_core::command::Command;
 use sift_core::effects::perform;
 use sift_core::entry::{Entry, Listing};
 use sift_core::geom::Point;
@@ -196,6 +197,13 @@ impl Harness {
 
     pub fn key(&mut self, mods: Mods, key: Key) {
         self.accept_input(InputEvent::Key { key, mods, repeat: false });
+        self.pump();
+    }
+
+    /// Run a command by name, as the palette or a button would.
+    pub fn run_command(&mut self, cmd: Command) {
+        let fx = self.app.run(cmd);
+        self.accept(fx);
         self.pump();
     }
 

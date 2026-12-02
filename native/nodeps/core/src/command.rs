@@ -35,6 +35,21 @@ pub enum Command {
     Open,
     Reveal,
     CopyPath,
+    /// Make a folder here and start naming it.
+    NewFolder,
+    /// Name the focused item, in place.
+    Rename,
+    /// Move the selected items to the Recycle Bin.
+    Delete,
+    /// Put the selected items on the clipboard, to be copied where they are
+    /// pasted.
+    Copy,
+    /// The same, to be moved there.
+    Cut,
+    /// Copy or move what the clipboard holds into this folder.
+    Paste,
+    /// Stop the file operation that is running.
+    StopOperation,
     Filter,
     Palette,
     Sort(SortKey),
@@ -149,6 +164,25 @@ pub static REGISTRY: &[CommandSpec] = &[
         &[always(Mods::CTRL_SHIFT, Key::Char('C'))],
     ),
     spec(
+        Command::NewFolder,
+        "file.new-folder",
+        "New folder",
+        "File",
+        &[list(Mods::CTRL_SHIFT, Key::Char('N'))],
+    ),
+    spec(Command::Rename, "file.rename", "Rename", "File", &[list(Mods::NONE, Key::F(2))]),
+    spec(
+        Command::Delete,
+        "file.delete",
+        "Delete to the Recycle Bin",
+        "File",
+        &[list(Mods::NONE, Key::Delete)],
+    ),
+    spec(Command::Copy, "file.copy", "Copy", "File", &[list(Mods::CTRL, Key::Char('C'))]),
+    spec(Command::Cut, "file.cut", "Cut", "File", &[list(Mods::CTRL, Key::Char('X'))]),
+    spec(Command::Paste, "file.paste", "Paste", "File", &[list(Mods::CTRL, Key::Char('V'))]),
+    spec(Command::StopOperation, "file.stop", "Stop the operation in progress", "File", &[]),
+    spec(
         Command::Filter,
         "view.filter",
         "Filter this folder",
@@ -244,7 +278,7 @@ const fn sort_index(k: SortKey) -> usize {
 impl Command {
     /// How many distinct commands exist. The exhaustive `match` in [`Command::index`]
     /// is what keeps this honest: a new variant does not compile until it has a slot.
-    pub const COUNT: usize = 33;
+    pub const COUNT: usize = 40;
 
     /// A dense index, `0..COUNT`, unique per command.
     pub const fn index(self) -> usize {
@@ -257,17 +291,24 @@ impl Command {
             Command::Open => 5,
             Command::Reveal => 6,
             Command::CopyPath => 7,
-            Command::Filter => 8,
-            Command::Palette => 9,
-            Command::Sort(k) => 10 + sort_index(k),
-            Command::ToggleHidden => 15,
-            Command::SelectAll => 16,
-            Command::InvertSelection => 17,
-            Command::Move(m) => 18 + motion_index(m),
-            Command::Extend(m) => 24 + motion_index(m),
-            Command::Cancel => 30,
-            Command::ToggleDiagnostics => 31,
-            Command::Quit => 32,
+            Command::NewFolder => 8,
+            Command::Rename => 9,
+            Command::Delete => 10,
+            Command::Copy => 11,
+            Command::Cut => 12,
+            Command::Paste => 13,
+            Command::StopOperation => 14,
+            Command::Filter => 15,
+            Command::Palette => 16,
+            Command::Sort(k) => 17 + sort_index(k),
+            Command::ToggleHidden => 22,
+            Command::SelectAll => 23,
+            Command::InvertSelection => 24,
+            Command::Move(m) => 25 + motion_index(m),
+            Command::Extend(m) => 31 + motion_index(m),
+            Command::Cancel => 37,
+            Command::ToggleDiagnostics => 38,
+            Command::Quit => 39,
         }
     }
 

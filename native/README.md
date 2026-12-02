@@ -1,8 +1,9 @@
 # The native shell
 
 A second front end for Sift: a file manager window for Windows, written in Rust.
-It browses the real file system without ever blocking the window on the disk, and
-lays the tags and folder colours from the Sift engine over what it lists.
+It browses the real file system without ever blocking the window on the disk,
+renames, copies, moves and recycles what it lists, and lays the tags and folder
+colours from the Sift engine over it.
 
 ```
 cd native
@@ -23,8 +24,10 @@ snapshot to browse.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.2.0. What `main`
-has gained since, a fix to the address bar, is not in a release yet.
+and 1.1.0 was given one afterwards. The latest release is 1.3.0, the first
+with file operations ([Changing files](#changing-files), below) and with the
+fix to the address bar. The Sift that 1.1.0 or 1.2.0 installs browses and
+opens files and changes nothing.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -80,23 +83,23 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 164 on Linux, 167 on Windows |
-| `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 220 on Linux, 223 on Windows |
+| `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
-| `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 63 on Linux, 62 on Windows |
-| `platform` | shell verbs, clipboard, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 13 on Linux, 38 on Windows |
-| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 36 |
-| `.` (`sift-native`) | the command line, `--dump`, and the window | core, fs, platform, render-egui, `eframe`; resgen to build | 12 on Linux, 11 on Windows |
+| `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
+| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 15 on Linux, 62 on Windows |
+| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 48 |
+| `.` (`sift-native`) | the command line, `--dump`, the window, and which backends it is given | core, fs, platform, render-egui, `eframe`; resgen to build | 14 |
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.2.1, the number `main` carries: 326 on Linux and 351 on
+Counts are as of 1.3.0, the number `main` carries: 443 on Linux and 486 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
 names that are not Unicode on one side; drive letters and shares, the hidden
-attribute, the real shell, the clipboard, the registry and the dialogs on the
-other.
+attribute, the real shell, the clipboard, the Recycle Bin, the registry and
+the dialogs on the other.
 
 ### What "standard library only" means, and how it is held
 
@@ -145,8 +148,49 @@ table, so there is no second way for anything to behave.
 | Select | arrows, `Home`, `End`, `PageUp`, `PageDown`; with `Shift` to extend · click, `Ctrl`+click, `Shift`+click · `Ctrl`+`A` all · `Ctrl`+`I` invert |
 | Sort | click a column header, or pick a sort from the palette |
 | Files | `Enter` opens with the default program · `Ctrl`+`Shift`+`E` shows the item in Explorer · `Ctrl`+`Shift`+`C` copies its path |
+| Change | `F2` rename · `Ctrl`+`Shift`+`N` new folder · `Del` to the Recycle Bin · `Ctrl`+`C` copy · `Ctrl`+`X` cut · `Ctrl`+`V` paste here · `Esc` or the **Stop** button stops a copy or a move |
 | View | `Ctrl`+`H` hidden files · `Ctrl`+`K` or `Ctrl`+`Shift`+`P` command palette · `F12` diagnostics |
 | Leave | `Esc` backs out one layer at a time · `Ctrl`+`Q` quits |
+
+## Changing files
+
+Since 1.3.0. Nobody had used these at a desktop when it was released, so
+they are built to rules under which a mistake costs little.
+
+- **Nothing is replaced.** A taken name gets the next free one,
+  `report (2).pdf`. A copy pasted beside its original is `report - Copy.pdf`.
+  A rename onto a taken name is refused. There is no "replace" and no "merge":
+  a folder copied to where one of its name already is arrives as `Photos (2)`.
+- **Delete means the Recycle Bin and nothing else.** There is no way to delete
+  outright. Sift first measures what it is asked to delete, a folder with
+  everything in it, and goes ahead only if all of it fits in the Recycle Bin of
+  its drive. Otherwise nothing is touched, and it says so. The reason is
+  something Windows does: handed a file larger than the bin by a program that
+  has told it not to ask questions, it deletes the file for good
+  ([NATIVE.md](../docs/NATIVE.md), item 23). Where Sift cannot read the bin's
+  size, which includes every network place, it does not delete at all.
+- **A move never removes what it has not copied.** Between two drives a move
+  is a copy first, and each original goes only once its copy is there and is
+  the same size.
+- **A name Windows would take for another is left alone.** Windows reads
+  `report.` and `report ` (ending in a space) as `report`, and `NUL.txt` as a
+  device. Sift lists such files and will not rename, copy, move or delete them.
+- **One operation at a time.** A copy or a move shows how far it has got in
+  the status bar and can be stopped: what was copied stays, and a half-written
+  file is removed. A rename, a new folder and a delete cannot be stopped.
+  Closing the window stops a copy or a move and waits up to three seconds for
+  it to tidy up.
+
+The clipboard is Explorer's, so what is copied or cut in one can be pasted in
+the other. A copy keeps the contents, the modified time, read-only, the hidden
+attribute and the mark Windows puts on a downloaded file. It does not keep the
+created time, permissions (the copy takes those of the folder it lands in),
+encryption, or any other alternate data stream. A link is copied as a link and
+never followed.
+
+Afterwards the folder is read again, what was made is selected, and the status
+bar says what happened, with the first reason if something failed. The
+diagnostics panel (`F12`) has every reason, with its full path.
 
 ## What is not there
 
@@ -165,8 +209,13 @@ In rough order of how soon someone would notice:
   as fallbacks, which needs no new dependency; right-to-left and shaped scripts
   would then have glyphs but still not be laid out properly, because egui does
   no text shaping.
-- **No file operations.** Nothing is copied, moved, renamed or deleted. This is
-  a browser of files, not yet a manager of them.
+- **No undo.** A delete can be taken back from the Recycle Bin. A rename, a
+  copy or a move is taken back by hand, and Explorer's `Ctrl`+`Z` knows nothing
+  of what Sift did.
+- **No replacing, no merging, and no deleting outright**, on purpose, for now;
+  and so no deleting on a network place, and none of anything larger than the
+  Recycle Bin of its drive. See [Changing files](#changing-files).
+- **A delete shows no progress and cannot be stopped.** Windows carries it out.
 - **No context menu.** The real one — the shell's own, with other programs'
   entries in it — needs `IContextMenu`, which is not written.
 - **No screen-reader support.** The interface is drawn, not built from controls,
@@ -197,6 +246,24 @@ put a window on an unattended machine: errors for missing and malformed paths, a
 clipboard round trip, the list of places. Opening a real file and revealing one
 in Explorer are **not** exercised anywhere, because both open windows.
 
+**File operations: run by CI on the real thing, and used by nobody when 1.3.0
+was released.** The executor
+and the backend that runs it are tested on Linux and on Windows against real
+scratch folders. On the Windows machine the tests go where a stand-in could
+not: files and folders are sent to the real Recycle Bin and counted there; a
+file another program holds open is refused and named; lists of files go
+through the real clipboard, copied and cut; a rename refuses to replace; and
+from the command to the disk a folder is made, renamed, copied, moved between
+two drives and recycled. One test changes the Recycle Bin's settings for a
+drive, on a build machine only, and puts them back: with the bin switched off,
+or smaller than a file, a folder, or two files together, nothing is deleted.
+That test is how it was learned that Windows destroys what does not fit
+([NATIVE.md](../docs/NATIVE.md), item 23). **None of it has been used by a
+person**, and `Ctrl`+`V` in particular rests on a reading of the toolkit's
+source (item 22). These tests use the clipboard and the Recycle Bin of whoever
+runs them: afterwards the clipboard has changed, and there are a few small
+files named `sift-…` in the bin.
+
 **Not compiled here at all.** The window itself: `eframe`, the event loop and
 the GPU. `src/main.rs` is type-checked locally against a stand-in with the same
 signatures; the real thing is built only by CI. CI cannot open it either: the
@@ -219,8 +286,8 @@ installed it at a Windows desktop, opened it, and sent a screenshot: a home
 folder listed, drawn through Vulkan on an NVIDIA graphics card at 100% scale,
 and laid out as the layout says it should be, except that the drive was missing
 from the address bar. That was a rounding error every test had passed over. It
-is in 1.1.0 and 1.2.0; the fix is on `main` and not yet in a release
-([NATIVE.md](../docs/NATIVE.md), item 19). One picture of one folder on one
+is in 1.1.0 and 1.2.0; the fix is in 1.3.0, which nobody had opened when it
+was released ([NATIVE.md](../docs/NATIVE.md), item 19). One picture of one folder on one
 machine is all that is. Nothing in motion has been watched by
 anyone: no key, no click, no opened file, no other display scale. The layout is
 otherwise tested as geometry — what is drawn, where, and in which colour role —

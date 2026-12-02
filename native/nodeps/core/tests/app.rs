@@ -843,7 +843,8 @@ fn a_crumb_the_bar_has_no_room_for_is_shortened_not_spilled() {
 fn pasting_goes_through_the_clipboard_effect_into_the_focused_field() {
     let mut h = at_w();
     h.key(CTRL, Key::Char('V'));
-    assert!(h.outbox.is_empty(), "nothing to paste into while the list has the keyboard");
+    assert_eq!(h.outbox, vec![Effect::ReadClipboardFiles], "in the list, pasting is about files, not text");
+    h.outbox.clear();
 
     h.key(CTRL, Key::Char('L'));
     h.key(CTRL, Key::Char('V'));
@@ -1114,6 +1115,54 @@ fn any_window_size_lays_out_without_panicking() {
     }
     assert!(Metrics::new(559.0, 300.0).sidebar.is_empty(), "a narrow window gives the list the room");
     assert!(!Metrics::new(560.0, 300.0).sidebar.is_empty());
+}
+
+#[test]
+fn the_columns_tile_the_row_and_the_narrow_ones_keep_their_room() {
+    use sift_core::view::Column;
+    for w in [420.0f32, 480.0, 559.0, 560.0, 683.0, 760.0, 1180.0, 2560.0] {
+        let m = Metrics::new(w, 600.0);
+        let cols = Column::ALL.map(|c| m.column(c));
+        // Side by side with nothing between and nothing over, from one
+        // padding inside the row to one padding inside the other end.
+        assert_eq!(cols[0].x, m.rows.x + 10.0, "at {w}");
+        for pair in cols.windows(2) {
+            assert!((pair[0].right() - pair[1].x).abs() < 0.01, "a gap or an overlap at {w}: {pair:?}");
+        }
+        assert!((cols[4].right() - (m.rows.right() - 10.0)).abs() < 0.01, "at {w}: {:?}", cols[4]);
+        // What cannot be shortened has the room it needs, at any width a
+        // window can be given.
+        for (rect, column) in cols.iter().zip(Column::ALL) {
+            assert!(rect.w >= 0.0, "{column:?} at {w}: {rect:?}");
+            if matches!(column, Column::Size | Column::Modified | Column::Kind) {
+                assert!(rect.w >= column.min_width() - 0.01, "{column:?} is {} wide at {w}", rect.w);
+            }
+        }
+        assert!(cols[0].w >= Column::Name.min_width(), "the name keeps room at {w}: {}", cols[0].w);
+    }
+
+    // With room to spare nothing is moved: each column has its share.
+    let m = Metrics::new(1180.0, 600.0);
+    let inner = m.rows.w - 20.0;
+    for column in Column::ALL {
+        assert!((m.column(column).w - inner * column.fraction()).abs() < 0.01, "{column:?}");
+    }
+    // In the narrowest window the difference comes out of the tags, and the
+    // name is as wide as it was.
+    let m = Metrics::new(420.0, 300.0);
+    let inner = m.rows.w - 20.0;
+    assert!((m.column(Column::Name).w - inner * Column::Name.fraction()).abs() < 0.01);
+    assert!(m.column(Column::Tags).w < inner * Column::Tags.fraction());
+    // Narrower than anything Sift opens: still no negative widths and no
+    // panic, and the columns still tile.
+    for w in [0.0f32, 1.0, 30.0, 120.0, 200.0] {
+        let m = Metrics::new(w, 300.0);
+        let cols = Column::ALL.map(|c| m.column(c));
+        assert!(cols.iter().all(|r| r.w >= 0.0), "at {w}: {cols:?}");
+        for pair in cols.windows(2) {
+            assert!((pair[0].right() - pair[1].x).abs() < 0.01, "at {w}: {pair:?}");
+        }
+    }
 }
 
 #[test]

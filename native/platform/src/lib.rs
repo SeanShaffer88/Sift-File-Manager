@@ -1,7 +1,8 @@
 //! Sift's platform adapter.
 //!
 //! The application core describes what it wants from the operating system as
-//! effects — open this, reveal that, copy this text, read the clipboard. This
+//! effects — open this, reveal that, copy this text, read the clipboard, move
+//! these to the Recycle Bin. This
 //! crate carries those out and reports back with events. It is the only place in
 //! the repository where `unsafe` is permitted, and inside this crate it is
 //! permitted in exactly one module, `win32`, which the attribute below enforces:
@@ -11,7 +12,7 @@
 //! |-----------|--------------------------------------------------------------------|
 //! | `win32`   | every foreign call, each wrapped in a safe function                |
 //! | `other`   | the same functions on other systems, reporting "unsupported"       |
-//! | `runner`  | [`Platform`]: the core's `Backend` for shell and clipboard effects |
+//! | `runner`  | [`Platform`]: the core's `Backend` for shell, clipboard and Recycle Bin effects |
 //! | `desktop` | what the setup program needs: registry, shortcuts, dialogs         |
 //!
 //! Shell calls block — on a network path, for as long as the network takes — so
@@ -35,9 +36,10 @@ use other as sys;
 
 pub use runner::{Platform, MAX_IN_FLIGHT};
 
-use sift_core::ports::{ClipboardError, ShellError, ShellVerb};
+use sift_core::ports::{ClipboardError, ClipboardFiles, ShellError, ShellVerb, TrashError, Trashed};
 use sift_core::state::Place;
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
 /// The operating-system calls the runner makes.
 ///
@@ -54,6 +56,26 @@ pub trait System: Send + Sync + 'static {
 
     /// The clipboard's text.
     fn clipboard_get(&self) -> Result<String, ClipboardError>;
+
+    /// Move `paths` to the Recycle Bin. Blocks until the system has finished.
+    ///
+    /// Nothing is ever deleted outright by this: what the Recycle Bin cannot
+    /// take is left where it is and named in the answer. `Err` means the
+    /// request was never put to the system and nothing has changed.
+    fn trash(&self, paths: &[PathBuf]) -> Result<Trashed, TrashError>;
+
+    /// Put a list of files on the clipboard, the way Explorer does, to be
+    /// copied — or with `cut`, moved — by whoever pastes them.
+    fn clipboard_set_files(&self, paths: &[PathBuf], cut: bool) -> Result<(), ClipboardError>;
+
+    /// The clipboard's list of files. A clipboard that holds none is an empty
+    /// list, not an error.
+    fn clipboard_get_files(&self) -> Result<ClipboardFiles, ClipboardError>;
+
+    /// Empty the clipboard, if what it holds is exactly `paths`, cut. They
+    /// have been moved, and a second paste would only find them gone.
+    /// Anything else on the clipboard is left alone.
+    fn clipboard_forget(&self, paths: &[PathBuf]) -> Result<(), ClipboardError>;
 }
 
 /// The system this build is running on: Win32 on Windows, and elsewhere a
@@ -73,6 +95,34 @@ impl System for Native {
     fn clipboard_get(&self) -> Result<String, ClipboardError> {
         sys::clipboard_get()
     }
+
+    fn trash(&self, paths: &[PathBuf]) -> Result<Trashed, TrashError> {
+        sys::trash(paths)
+    }
+
+    fn clipboard_set_files(&self, paths: &[PathBuf], cut: bool) -> Result<(), ClipboardError> {
+        sys::clipboard_set_files(paths, cut)
+    }
+
+    fn clipboard_get_files(&self) -> Result<ClipboardFiles, ClipboardError> {
+        sys::clipboard_get_files()
+    }
+
+    fn clipboard_forget(&self, paths: &[PathBuf]) -> Result<(), ClipboardError> {
+        sys::clipboard_forget(paths)
+    }
+}
+
+/// Rename `from` to `to` without replacing anything, as one call to the
+/// system: it fails with [`io::ErrorKind::AlreadyExists`] if `to` is there and
+/// with [`io::ErrorKind::CrossesDevices`] if the two are on different drives.
+///
+/// This is the rename the file operations are given on Windows. The standard
+/// library's replaces a file that is in the way, and looking first leaves a
+/// moment in which one can appear; here the system refuses, and there is no
+/// such moment. On other systems it reports that it is unsupported.
+pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    sys::rename_no_replace(from, to)
 }
 
 /// The places worth a sidebar entry on this machine: the user's folders that

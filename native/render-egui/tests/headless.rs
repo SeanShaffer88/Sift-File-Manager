@@ -16,6 +16,7 @@ use sift_core::state::{Config, Effect, Event as CoreEvent, Load, Mode, Place};
 use sift_render_egui::Frontend;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const T0: i64 = 1_796_116_545_509;
@@ -60,6 +61,34 @@ impl Backend for Inline {
 
     fn poll(&mut self) -> Option<CoreEvent> {
         self.done.pop_front()
+    }
+}
+
+/// Takes what the platform layer would take, and keeps it to be looked at.
+/// It never answers: these tests are about what was asked for.
+struct Recorder(Arc<Mutex<Vec<Effect>>>);
+
+impl Backend for Recorder {
+    fn name(&self) -> &'static str {
+        "recorder"
+    }
+
+    fn submit(&mut self, effect: Effect) -> Option<Effect> {
+        match effect {
+            Effect::ReadClipboard
+            | Effect::ReadClipboardFiles
+            | Effect::CopyText(_)
+            | Effect::CopyFiles { .. }
+            | Effect::Trash { .. } => {
+                self.0.lock().expect("recorder lock").push(effect);
+                None
+            }
+            other => Some(other),
+        }
+    }
+
+    fn poll(&mut self) -> Option<CoreEvent> {
+        None
     }
 }
 
@@ -109,8 +138,21 @@ impl Rig {
     }
 
     fn at(fs: MemFs, dir: &str) -> Rig {
+        Rig::with(fs, dir, Vec::new())
+    }
+
+    /// A rig whose requests to the system are recorded where the test can
+    /// read them.
+    fn recording(fs: MemFs) -> (Rig, Arc<Mutex<Vec<Effect>>>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        (Rig::with(fs, "/w", vec![Box::new(Recorder(Arc::clone(&asked)))]), asked)
+    }
+
+    fn with(fs: MemFs, dir: &str, more: Vec<Box<dyn Backend>>) -> Rig {
         let ctx = egui::Context::default();
         Frontend::configure(&ctx);
+        let mut backends: Vec<Box<dyn Backend>> = vec![Box::new(Inline { fs, done: VecDeque::new() })];
+        backends.extend(more);
         let driver = Driver::new(
             Config {
                 start: PathBuf::from(dir),
@@ -119,7 +161,7 @@ impl Rig {
                 now_ms: T0,
                 size: (SIZE.x, SIZE.y),
             },
-            vec![Box::new(Inline { fs, done: VecDeque::new() })],
+            backends,
         );
         let mut rig =
             Rig { ctx, front: Frontend::default(), driver, now: T0, time: 0.0, size: SIZE, held: Modifiers::NONE };
@@ -264,7 +306,10 @@ fn every_character_the_interface_draws_exists_in_the_font() {
     // The shell this replaced drew nine glyphs egui's fonts do not contain, and
     // each showed as an empty box. This walks the interface through its states
     // and asks the font about every character that reaches the screen.
-    let mut rig = Rig::new(sample());
+    let mut fs = sample();
+    let long = "a name that is much too long for a narrow window to show the whole of.txt";
+    fs.dirs.get_mut(Path::new("/w")).expect("the sample has /w").push(Entry::file(long, Some(1), Some(T0)));
+    let mut rig = Rig::new(fs);
     let mut seen: Vec<String> = Vec::new();
     let mut collect = |out: &FullOutput| seen.extend(texts(out));
 
@@ -284,11 +329,14 @@ fn every_character_the_interface_draws_exists_in_the_font() {
     collect(&rig.frame(Vec::new())); // "no matches"
     collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
     collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    rig.size = vec2(420.0, 300.0); // narrow: the long name is cut with an ellipsis
+    collect(&rig.frame(Vec::new()));
+    rig.size = SIZE;
     collect(&rig.press(egui::Key::L, CTRL)); // the address bar
     rig.type_text("/nowhere/at/all");
     collect(&rig.press(egui::Key::Enter, Modifiers::NONE));
     collect(&rig.frame(Vec::new())); // a failed load
-    rig.size = vec2(420.0, 300.0); // narrow: names are cut with an ellipsis
+    rig.size = vec2(420.0, 300.0); // and the same, narrow
     collect(&rig.frame(Vec::new()));
 
     assert!(seen.len() > 400, "the walk drew {} runs of text", seen.len());
@@ -349,6 +397,86 @@ fn paste_arrives_from_the_window_layer_and_lands_in_the_field() {
     rig.press(egui::Key::Enter, Modifiers::NONE);
     rig.frame(Vec::new());
     assert_eq!(rig.driver.app().dir(), Path::new("/w/src"));
+}
+
+/// What the window layer delivers for Ctrl+V when the clipboard holds files
+/// and no text: a frame with Ctrl held and nothing in it, and then the key
+/// coming up. `ctrl_first` is the order the two keys were let go of.
+fn swallowed_paste(rig: &mut Rig, ctrl_first: bool) {
+    let key = egui::Key::V;
+    rig.held = CTRL;
+    rig.frame(Vec::new()); // Ctrl goes down
+    rig.frame(Vec::new()); // V goes down, and is not reported
+    let at_release = if ctrl_first { Modifiers::NONE } else { CTRL };
+    rig.held = at_release;
+    if ctrl_first {
+        rig.frame(Vec::new()); // Ctrl comes up
+    }
+    rig.frame(vec![Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: at_release }]);
+    rig.held = Modifiers::NONE;
+    rig.frame(Vec::new());
+}
+
+#[test]
+fn ctrl_v_with_only_files_on_the_clipboard_still_pastes() {
+    // This is what copying in Explorer leaves on the clipboard, and without
+    // the adapter noticing it the key would do nothing at all.
+    for ctrl_first in [false, true] {
+        let (mut rig, asked) = Rig::recording(sample());
+        swallowed_paste(&mut rig, ctrl_first);
+        assert_eq!(*asked.lock().expect("lock"), vec![Effect::ReadClipboardFiles], "Ctrl let go of first: {ctrl_first}");
+    }
+
+    // In a text field the same keys mean text, as they always have.
+    let (mut rig, asked) = Rig::recording(sample());
+    rig.press(egui::Key::L, CTRL);
+    swallowed_paste(&mut rig, false);
+    assert_eq!(*asked.lock().expect("lock"), vec![Effect::ReadClipboard]);
+}
+
+#[test]
+fn a_paste_the_window_layer_did_report_is_not_delivered_twice() {
+    // Text on the clipboard as well: the paste arrives at the press, and the
+    // key coming up afterwards must not be taken for a second one.
+    let (mut rig, asked) = Rig::recording(sample());
+    rig.held = CTRL;
+    rig.frame(vec![Event::Paste("some text".to_string())]);
+    let up = Event::Key { key: egui::Key::V, physical_key: None, pressed: false, repeat: false, modifiers: CTRL };
+    rig.frame(vec![up]);
+    rig.held = Modifiers::NONE;
+    rig.frame(Vec::new());
+    // In the list a paste means the clipboard's files, whatever text came with it.
+    assert_eq!(*asked.lock().expect("lock"), vec![Effect::ReadClipboardFiles]);
+
+    // Typing the letter is not a paste, with or without Ctrl having been near.
+    let (mut rig, asked) = Rig::recording(sample());
+    rig.held = CTRL;
+    rig.frame(Vec::new());
+    rig.held = Modifiers::NONE;
+    rig.press(egui::Key::V, Modifiers::NONE);
+    assert!(asked.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn copying_cutting_and_deleting_reach_the_system_as_files() {
+    let (mut rig, asked) = Rig::recording(sample());
+    rig.press(egui::Key::ArrowDown, Modifiers::NONE);
+    rig.press(egui::Key::ArrowDown, Modifiers::NONE);
+    rig.press(egui::Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(rig.driver.app().selection().lead(), Some(2));
+    let selected = PathBuf::from("/w").join(&rig.names()[2]);
+
+    // Ctrl+C and Ctrl+X reach egui as bare `Copy` and `Cut`, with no key.
+    rig.held = CTRL;
+    rig.frame(vec![Event::Copy]);
+    rig.frame(vec![Event::Cut]);
+    rig.held = Modifiers::NONE;
+    rig.press(egui::Key::Delete, Modifiers::NONE);
+    let asked = asked.lock().expect("lock");
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[0], Effect::CopyFiles { paths: vec![selected.clone()], cut: false });
+    assert_eq!(asked[1], Effect::CopyFiles { paths: vec![selected.clone()], cut: true });
+    assert!(matches!(&asked[2], Effect::Trash { paths, .. } if *paths == vec![selected.clone()]), "{:?}", asked[2]);
 }
 
 #[test]
@@ -626,6 +754,69 @@ fn a_trail_with_room_is_drawn_whole_at_every_display_scale() {
         }
     }
     assert!(wrong.is_empty(), "crumbs not drawn as they are named: {wrong:?}");
+}
+
+/// A folder whose rows hold the widest thing each narrow column has to show:
+/// four digits of megabytes, two of minutes, and the longest word for a kind.
+fn widest() -> MemFs {
+    let mut fs = MemFs::default();
+    fs.dirs.insert(
+        PathBuf::from("/w"),
+        vec![
+            Entry::dir("Folder with a long enough name to be shortened", Some(T0 - 59 * 60_000)),
+            Entry::file("film.mkv", Some(1023 * 1024 * 1024), Some(T0 - 11 * 30 * 86_400_000)),
+            Entry::file("bundle.zip", Some(123_456_789), Some(T0 - 23 * 3_600_000)),
+            Entry::file("photo.png", Some(1023 * 1024), Some(T0 - 29 * 86_400_000)),
+            Entry::file("small.rs", Some(1023), Some(T0 - 1_000)),
+        ],
+    );
+    fs
+}
+
+/// A size is drawn against the right of its column and clipped to it. With a
+/// share of a narrow window that was less than the number is wide, and what
+/// was cut off was its first digit: a file of 118 MB read `18 MB`, which looks
+/// like a size and is the wrong one. The window can be made 420 wide, and half
+/// of a laptop's screen is under 700.
+#[test]
+fn a_narrow_window_does_not_cut_into_a_size_a_date_or_a_kind() {
+    let cells = [
+        "\u{2014}", "1023 MB", "118 MB", "1023 KB", "1023 B", // sizes
+        "59 min ago", "11 mo ago", "23 h ago", "29 d ago", "just now", // dates
+        "Folder", "Image", "File", "Code", "Zip", // kinds
+    ];
+    let mut wrong = Vec::new();
+    for scale in SCALES {
+        for width in [420.0, 480.0, 559.0, 560.0, 620.0, 683.0, 760.0, 960.0, 1180.0] {
+            let mut rig = Rig::new(widest());
+            rig.ctx.set_pixels_per_point(scale);
+            rig.size = vec2(width, 400.0);
+            rig.frame(Vec::new());
+            let out = rig.frame(Vec::new());
+            let mut seen = 0;
+            for s in &out.shapes {
+                let Shape::Text(t) = &s.shape else { continue };
+                let text = t.galley.text();
+                if !cells.contains(&text) {
+                    continue;
+                }
+                seen += 1;
+                let ink = t.visual_bounding_rect();
+                if ink.left() < s.clip_rect.left() - 0.01 || ink.right() > s.clip_rect.right() + 0.01 {
+                    wrong.push(format!(
+                        "{text:?} at {width} wide, scale {scale}: ink {:.1}..{:.1}, room {:.1}..{:.1}",
+                        ink.left(),
+                        ink.right(),
+                        s.clip_rect.left(),
+                        s.clip_rect.right()
+                    ));
+                }
+            }
+            // Five rows of three cells each; fewer means this looked at nothing.
+            assert_eq!(seen, 15, "at {width} wide, scale {scale}: {:?}", texts(&out));
+        }
+    }
+    assert!(wrong.is_empty(), "cut off: {wrong:#?}");
 }
 
 #[test]

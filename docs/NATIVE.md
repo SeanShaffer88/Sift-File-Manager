@@ -1,11 +1,13 @@
 # The native shell
 
-**Version:** 1.2.1 on `main`, which is not a release; the latest release is
-1.2.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
-everything in the repository carries one number.
+**Version:** 1.3.0, the latest release. Inside release 1.1.0 the native shell
+called itself 0.2.0; since 1.2.0 everything in the repository carries one
+number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
-that browses the real file system and shows the engine's tags and folder colours;
-and, since 1.2.0, the setup program that installs it.
+that browses the real file system, changes it (rename, new folder, delete to
+the Recycle Bin, copy and move, since 1.3.0), and shows the
+engine's tags and folder colours; and, since 1.2.0, the setup program that
+installs it.
 
 [native/README.md](../native/README.md) says how to run it and what is in each
 crate. This document is the reasoning: the rules it is built on, how each claim
@@ -35,11 +37,17 @@ empty boxes, and nobody could have known without a display.
 and releases that CI makes with the setup program in them. With its crates the
 count was 319 on Linux and 344 on Windows.
 
-1.2.1 is the number `main` has carried since. So far it is one fix, to the
-first thing a person saw when one finally looked (item 19), and the tests that
-would have seen it: 326 on Linux, 351 on Windows. It has not been released, on
-purpose: one fix is not a release, and the next one waits until there is
-substantially more in it. Until then the latest release, 1.2.0, has the fault.
+1.2.1 was the number `main` carried next. It was one fix, to the first thing a
+person saw when one finally looked (item 19), and the tests that would have
+seen it: 326 on Linux, 351 on Windows. It was not released, on purpose: one fix
+is not a release.
+
+1.3.0 is the release that followed, with that fix in it. It adds
+file operations: rename, new folder, delete to the Recycle Bin, copy and move,
+with the rules they keep (rule 10) and what running them on Windows for the
+first time turned up (items 20 to 24). The registry has 40 commands. The count
+is 443 on Linux and 486 on Windows. It was released before any person had used
+a file operation, and [ROADMAP.md](../ROADMAP.md) begins with that.
 
 ## The rules it is built on
 
@@ -72,6 +80,22 @@ substantially more in it. Until then the latest release, 1.2.0, has the fault.
 9. **A number states what it was computed from.** No percentile is reported from
    fewer than 200 samples; below that, the code prints the sample count and what
    it would need. Figures from a handful of runs are printed as a range.
+10. **Changing files costs little when it goes wrong.** Nobody had used a file
+    operation when these were written, so they are built for the case that one
+    of them is mistaken.
+    - *Nothing is replaced.* Files are made with `create_new` and folders with
+      `create_dir`, and a move goes through a rename that refuses to replace.
+      A taken name means the next name, never the old contents gone.
+    - *Nothing is deleted outright.* Delete is the Recycle Bin. An item
+      Windows would not put there is left where it is, and named.
+    - *Nothing is removed that was not copied.* A move to another drive is a
+      copy, and each original goes only once its copy is there at the same
+      size.
+    - *Nothing is done to a name that means another.* Windows takes `report.`
+      for `report` and `NUL.txt` for a device, so such a name is listed and
+      otherwise refused.
+    - *One operation at a time.* What it says when it ends is the whole of it
+      when everything went, and the first reason when something did not.
 
 ## How each boundary is held
 
@@ -165,7 +189,12 @@ claim below about Windows, clippy or the real window comes from CI.
 | The scripts CI runs (PowerShell) | parsed for syntax only | run |
 | clippy | not available | run, warnings are errors |
 | Opening a file, revealing one in Explorer | — | not run: both open windows |
-| How it looks | — | — |
+| File operations: the executor and the backend that runs it | run, against real scratch folders | run, on both systems |
+| The Recycle Bin, files on the clipboard, a rename that replaces nothing | type-checked for Windows | run on Windows, against the real ones |
+| A file operation from the command to the disk (`native/tests/end_to_end.rs`) | run; the clipboard and the bin exist only on Windows, and their refusal is what is checked | run on Windows with the real clipboard and bin, and a move between two drives |
+| `Ctrl`+`V` with files on the clipboard (item 22) | tested against events as egui-winit's source says they arrive | the same; no key has been pressed in a window |
+| A file operation used by a person | — | — |
+| How it looks | pictures drawn from the layout with the real fonts (item 21) | — |
 
 **One desktop, once.** For two releases nobody had seen the window: there is no
 display where this is written, and the CI runner cannot open it. The day 1.2.0
@@ -204,6 +233,8 @@ several were checked by breaking the code they guard and confirming they notice:
 | A crumb with room fitted to its own width less padding again (item 19) | the core's address-bar test under a font of uneven widths; and the adapter's, with the real fonts: 25 of 130 drive roots drawn blank, `C:\` at 100% among them, and `Desktop` drawn `Deskt…` |
 | No crumb fitted at all, even one the bar cuts short | the test that a long name is shortened inside its region |
 | A crumb's label drawn 12 px further right, across the edge of its region | the adapter's three address-bar tests: the label is there, and its ink leaves its region |
+| A delete handed to Windows with nothing measured first, as the code first was (item 23) | the settings test, on the build machine: with the bin at 1 MB, a file of 3 MB was destroyed |
+| Every column given back its plain share of the row (item 20) | the adapter's narrow-window test: 271 of 675 cells cut into, at every width tried from 420 to 760 |
 
 ## The setup program
 
@@ -256,8 +287,7 @@ gets a setup program by running the workflow by hand with `installer_for` set
 to its tag: that builds the earlier release's own program and wraps the current
 setup program around it. 1.1.0 got its setup program that way. 1.0.0 has no
 native program to wrap. `docs/releases/` also holds the notes for the version
-`main` carries, before there is a release for them to go on; `1.2.1.md` is
-that now.
+`main` carries, before there is a release for them to go on.
 
 **Third-party notices.** `tools/third-party-notices.mjs` asks cargo which
 packages it compiled for the release build and writes each one's licence, as
@@ -544,6 +574,96 @@ Most of what follows was found by running something rather than by reading it.
     the text. What this says about the tests is the part worth keeping: a
     test font that is too regular hides a whole class of error, and no number
     of green runs is evidence about a thing no test looks at.
+20. **A size with its first digit cut off.** Each column of the list was a
+    fixed share of the row, and a size is drawn against the right of its
+    column and clipped to it. In a narrow window the share is narrower than
+    the number, and what the clip took was the front: a file of 118 MB read
+    `18 MB`, which looks like a size and is the wrong one. Dates lost their
+    ends and `Folder` its last letters. It had been so since the list was
+    written, in every release, and nowhere exotic: at 683 px wide, half of a
+    common laptop screen, `118 MB`, `59 min ago` and `Folder` were all cut at
+    100% scale. It was seen in a picture of the narrowest window Sift allows,
+    drawn to check something else (item 21). The size, the date and the kind
+    are now never narrower than the widest thing they show: 60, 72 and 48 px,
+    from measuring with the real fonts. What that takes comes out of the tags
+    and then the name, which can be shortened and says so with an ellipsis.
+    The adapter's test lays out the widest cells with the real fonts at nine
+    widths and five display scales and asks whether any ink leaves its column.
+21. **Faults that only a picture showed.** File operations gave the status bar
+    new states: an operation running, how far it has got, a Stop button, what
+    is said at the end. There is no display where this is written, so each
+    state was drawn to a picture from the layout, with the real fonts, and
+    looked at. Three things were wrong that every test had passed over. A
+    message had the right-hand two fifths of the bar, and one longer than that
+    was cut with an ellipsis before it reached its reason: what had failed,
+    and not why. The notice "Wait for the operation in progress to finish, or
+    stop it" stayed drawn over "Stopping…" after Stop was pressed, and
+    outlived the operation. And Stop was offered for a rename and a new
+    folder, which are one system call each and cannot be stopped. Item 20 was
+    in the same pictures. They are pictures made by the code under test, of
+    states its author chose: not a screen, and not a person using it. They are
+    also the second time, after item 19, that looking found what asserting
+    had not.
+22. **`Ctrl`+`V` does not arrive when the clipboard holds files.** egui-winit,
+    which turns the window's events into egui's, keeps `Ctrl`+`V` for itself.
+    It reads the clipboard's text and hands on a paste event. When the
+    clipboard has no text, and a list of files is not text, it hands on
+    nothing: no paste event and no key press. All that reaches Sift is the key
+    being let go. So the adapter watches for exactly that. A release of `V`
+    with no press and no paste seen, while `Ctrl` is held or within a second
+    of it, is taken for the chord (`PasteWatch`, in
+    `render-egui/src/input.rs`); `Shift`+`Insert` likewise. This comes from
+    reading egui-winit's source at the version Sift builds against, and the
+    tests feed in events as that source says they arrive. No key has been
+    pressed in a window. If the reading is wrong, `Ctrl`+`V` does nothing with
+    files on the clipboard, and *Paste* in the palette still works, which is
+    one reason it is there.
+23. **Windows says "to the Recycle Bin" and then destroys the file.** Delete
+    rested on one thing: before each item, the shell tells a listener whether
+    the item is going to the Recycle Bin, and Sift's listener stops the
+    operation when it is not. That was tested with a file on a network path,
+    which has no bin, and it held. Then a test was written to try the two
+    cases a person can make in the bin's properties, on the build machine,
+    changing the settings and putting them back. With the bin switched off,
+    Windows said so and the listener stopped it. With the bin limited to 1 MB
+    and a file of 3 MB, Windows said the file was going to the bin and then
+    deleted it for good. Explorer asks before it does that. A program that has
+    switched the shell's questions off is not asked, and the listener was told
+    nothing it could act on. Sift reported it truthfully afterwards, which is
+    no use to the file.
+
+    So the listener is now the second of two checks. Before Windows is handed
+    anything, Sift finds the drive of each item and the size Windows has
+    recorded for that drive's bin; weighs each item, a folder with everything
+    in it, in whole clusters; and goes ahead only if everything asked for on a
+    drive is smaller than its bin, together. Together, because a full bin is
+    understood to make room by dropping what it has held longest, and that
+    must not be the item before it in the same request. Where no size can be
+    read, nothing is handed over, which rules out every network place. The
+    test has seven cases now and its log is the evidence: a file, a folder,
+    and two files that fit singly and not together are each refused with
+    everything still in place; a file that does fit a bin of 1 MB still goes
+    to it; and with no settings recorded at all, Windows wrote its own back
+    when asked, and the file was recycled.
+
+    What this is not is knowledge of how Windows decides. The limit is read
+    from where Windows keeps it for the current user
+    (`BitBucket\Volume\{…}\MaxCapacity` in the registry), which is not a
+    documented interface. The comparison Windows makes is not known to the
+    byte, so Sift's is the stricter. And that a full bin drops its oldest has
+    not been tried. What it was found by is worth keeping: a test that asked a
+    question instead of asserting an expectation, on a machine that could be
+    thrown away, before any person had deleted a file with Sift.
+24. **What the first run on Windows found besides.** Twenty-three tests were
+    written for Windows where Windows cannot run, several of them asserting
+    what the shell was expected to report. All twenty-three passed as written.
+    What failed were two tests that run everywhere, and only in what they
+    expected: each compared text with a path spelled `/w/notes.md`, and on
+    Windows a folder joined with a name is `/w\notes.md`. Clippy, which cannot
+    run where this was written either, had one thing to say, many times
+    over, all of it in tests. And one test returned quietly when it found no
+    second drive, so its passing said nothing; on a build machine it now fails
+    instead.
 
 ## What is deliberately not done
 
@@ -552,8 +672,14 @@ The ones that shape what comes next:
 
 - **Legible names in every script.** The bundled fonts have no glyphs for
   Chinese, Japanese, Korean, Hebrew, Arabic, Thai or Devanagari.
-- **File operations**, and with them undo. The engine has a transactional undo
-  ledger; the native shell has no way to reach it.
+- **Undo.** The engine has a transactional undo ledger; the native shell has no
+  way to reach it. A delete can be taken back from the Recycle Bin, and nothing
+  else can be taken back at all.
+- **Replacing, merging, and deleting outright.** Left out on purpose until the
+  operations that are there have been used (rule 10). Each needs a question
+  put to the person, in a dialog the shell does not have yet. Until then Sift
+  also does not delete on a network place, or anything larger than the Recycle
+  Bin of its drive (item 23).
 - **The real context menu** (`IContextMenu` and `TrackPopupMenuEx`). It is the
   strongest reason to be native at all: the menu belongs to the shell's own
   handlers.
@@ -568,7 +694,8 @@ The ones that shape what comes next:
 - **Code signing.** Windows may warn before running the setup program, and say
   the publisher is unknown. It did not for the one person who has run it.
 - **A person using it.** One person has installed it, opened it once, and sent
-  a picture, which found item 19. Nobody has reported on using it. The layout
+  a picture, which found item 19. Nobody has reported on using it, and no file
+  operation had been used by anyone when 1.3.0 was released. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.
@@ -584,18 +711,8 @@ plus two ornaments, and at 16 px that is roughly two pixels per glyph. It reads
 cleanly at 32 px and up. A purpose-drawn 16 px mark — two letters, or the
 ornament alone — is the right fix, and `tools/make-icons.sh` is where it belongs.
 
-## Next, in order
+## Next
 
-1. System fonts as fallbacks, so names in any script are legible.
-2. More of someone running it on Windows. One screenshot turned up item 19;
-   the keys, the mouse, opening a file, other display scales and the setup
-   program's dialogs have not been reported on.
-3. Frame instrumentation on a real device, so the 8 ms target can be claimed or
-   withdrawn with evidence — and a profiler on the slow runs described in
-   item 14, so that their cause is known rather than supposed.
-4. The shell's context menu.
-5. File operations through the engine's undo ledger.
-6. An accessibility tree.
-
-A release is not on this list. `main` is one fix ahead of 1.2.0, and the next
-release waits until there is substantially more in it than that.
+[ROADMAP.md](../ROADMAP.md) is the one list of what comes next, in order. It
+begins with what 1.3.0 was released without: a person using the file
+operations on Windows.

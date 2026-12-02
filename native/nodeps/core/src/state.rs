@@ -22,12 +22,14 @@ use crate::geom::{Color, Point};
 use crate::input::{Chord, InputEvent, Key, Mods, PointerButton};
 use crate::layout::{Metrics, ROW_H};
 use crate::meta::Metadata;
+use crate::ops::{self, NameRules, OpError, Outcome, Progress, Request, TransferKind};
 use crate::paths;
-use crate::ports::{ClipboardError, ScanError, ShellError, ShellVerb};
+use crate::ports::{ClipboardError, ClipboardFiles, ScanError, ShellError, ShellVerb, TrashError, Trashed};
 use crate::scene::{Hit, HitMap};
 use crate::selection::Selection;
 use crate::textfield::TextField;
-use crate::view::{format_size, prefix_matches, ListingData, Model, Sort};
+use crate::view::{format_size, matches_filter, prefix_matches, ListingData, Model, Sort};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -111,6 +113,9 @@ pub enum Effect {
         meta: Arc<Metadata>,
         now_ms: i64,
         sort: Sort,
+        /// The filter the rows are to arrive under. Empty for a folder being
+        /// gone to; the one that is on for a folder being read again.
+        filter: String,
         show_hidden: bool,
     },
     /// Re-sort and re-filter a large listing. Answered by [`Event::Reordered`].
@@ -120,6 +125,23 @@ pub enum Effect {
     CopyText(String),
     /// Fetch the clipboard's text. Answered by [`Event::Clipboard`].
     ReadClipboard,
+    /// Carry out a file operation. Answered by any number of
+    /// [`Event::OpProgress`] and then exactly one [`Event::OpDone`].
+    FileOp { id: u64, request: Request },
+    /// Ask a running file operation to stop. It still answers with
+    /// [`Event::OpDone`], saying how far it got.
+    StopOp { id: u64 },
+    /// Move these to the Recycle Bin. Answered by [`Event::Trashed`].
+    Trash { id: u64, paths: Vec<PathBuf> },
+    /// Put a list of files on the clipboard, to be copied or (`cut`) moved by
+    /// whoever pastes them. Answered by [`Event::FilesCopied`].
+    CopyFiles { paths: Vec<PathBuf>, cut: bool },
+    /// Fetch the clipboard's list of files. Answered by [`Event::ClipboardFiles`].
+    ReadClipboardFiles,
+    /// These files were cut and have now been moved: take them off the
+    /// clipboard, if it still holds exactly them, cut. Anything put there
+    /// since is left alone. Answered by [`Event::CutForgotten`].
+    ForgetCut { paths: Vec<PathBuf> },
     Quit,
 }
 
@@ -131,6 +153,12 @@ pub enum Event {
     ShellDone { verb: ShellVerb, path: PathBuf, result: Result<(), ShellError> },
     Clipboard(Result<String, ClipboardError>),
     Copied(Result<(), ClipboardError>),
+    OpProgress { id: u64, progress: Progress },
+    OpDone { id: u64, outcome: Outcome },
+    Trashed { id: u64, result: Result<Trashed, TrashError> },
+    FilesCopied { count: usize, cut: bool, result: Result<(), ClipboardError> },
+    ClipboardFiles(Result<ClipboardFiles, ClipboardError>),
+    CutForgotten(Result<(), ClipboardError>),
     /// The window layer saying what it is drawing with, once it knows.
     Backend { label: String },
     /// A worker failed in a way that has no more specific event — it panicked
@@ -152,6 +180,83 @@ pub enum Mode {
     /// The filter box is being typed into.
     Filter(TextField),
     Palette(PaletteState),
+    /// A row's name is being typed over, in place.
+    Rename(RenameState),
+}
+
+/// A rename in progress: the field, and which row it is over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenameState {
+    pub field: TextField,
+    /// The name being changed, as the row shows it.
+    pub name: String,
+    /// Display position of the row.
+    pub pos: usize,
+}
+
+/// What kind of file operation is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityKind {
+    NewFolder,
+    Rename,
+    Copy,
+    Move,
+    Delete,
+}
+
+impl ActivityKind {
+    /// Whether there is anything a request to stop could do.
+    ///
+    /// A copy or a move is many steps, and can be left between two of them.
+    /// Making a folder and renaming are one call to the system each, done or
+    /// not done. And a delete is in the hands of the system once it is asked
+    /// for. Offering to stop any of those would be offering nothing.
+    pub fn can_be_stopped(self) -> bool {
+        matches!(self, ActivityKind::Copy | ActivityKind::Move)
+    }
+}
+
+/// The file operation that is running. There is at most one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Activity {
+    pub id: u64,
+    pub kind: ActivityKind,
+    /// How many items were named when it was asked for.
+    pub count: usize,
+    /// What it acts on, for messages: the name when there is one, "3 items"
+    /// when there are more.
+    pub subject: String,
+    /// The folder it was started in.
+    pub dir: PathBuf,
+    /// What the status bar says about it, rebuilt when progress arrives and
+    /// never while painting.
+    pub text: String,
+    /// How much of it is done, from 0 to 1, when that can be known.
+    pub fraction: Option<f32>,
+    /// Whether it has been asked to stop and has not yet answered.
+    pub stopping: bool,
+    /// Where the first of the rows it acts on was, so that after a delete the
+    /// focus can be put on whatever is there instead.
+    pub at: Option<usize>,
+}
+
+/// What to do in the list once a folder has been read again after a file
+/// operation: which names to select, and whether to start naming the first.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Then {
+    select: Vec<String>,
+    rename: bool,
+    /// Failing any names, the position to put the focus at: where the first
+    /// deleted row was, so the keyboard stays where the eye is.
+    at: Option<usize>,
+    /// Read the folder without its filter if the filter would hide these
+    /// names. For what was asked for a moment ago and is about to be looked
+    /// at: a new folder, a new name. Not for a copy that finishes under a
+    /// filter typed since.
+    reveal: bool,
+    /// The message in the status bar is about the operation, not about
+    /// getting here, and reading the folder again does not make it stale.
+    after_operation: bool,
 }
 
 /// One line of the command palette, with its shortcut already rendered to text.
@@ -225,7 +330,7 @@ enum Intent {
     Back(Visit),
     Forward(Visit),
     /// The same directory again.
-    Reload { lead: Option<String>, scroll: f64 },
+    Reload { lead: Option<String>, scroll: f64, then: Then },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -286,6 +391,18 @@ pub struct App {
     pub(crate) pointer: Option<Point>,
     pub(crate) now_ms: i64,
     pub(crate) dragging_thumb: Option<f32>,
+    /// The file operation in progress, if there is one.
+    pub(crate) activity: Option<Activity>,
+    /// Counts file operations, so an answer can be matched to its question.
+    op_seq: u64,
+    /// The folder a paste was asked for in, while the clipboard is being read.
+    paste_into: Option<PathBuf>,
+    /// While files that were cut are being moved: where they were, which is
+    /// what the clipboard still lists.
+    cut_sources: Option<Vec<PathBuf>>,
+    /// The list is out of date and is to be read again as soon as nothing
+    /// else has the keyboard.
+    stale: Option<Then>,
     back: Vec<Visit>,
     forward: Vec<Visit>,
     generation: u64,
@@ -329,6 +446,30 @@ enum Typed {
     FocusList,
     RunFromPalette(Option<Command>),
     Paste,
+    CommitRename,
+}
+
+/// What a new folder is called before it is given a name.
+pub const NEW_FOLDER: &str = "New folder";
+
+/// What is said when a second file operation is asked for while one runs.
+const BUSY: &str = "Wait for the operation in progress to finish";
+/// The same, when the one that is running can be stopped.
+const BUSY_OR_STOP: &str = "Wait for the operation in progress to finish, or stop it";
+
+/// "3 items", or the name when there is only one. A long name is shortened:
+/// this is for a sentence in the status bar.
+fn how_many(count: usize, only: Option<&str>) -> String {
+    match (count, only) {
+        (1, Some(name)) => paths::short_name(name),
+        (1, None) => "1 item".to_string(),
+        (n, _) => format!("{n} items"),
+    }
+}
+
+/// The name a path ends in, exactly: what the row for it is called.
+fn leaf(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 impl App {
@@ -380,6 +521,11 @@ impl App {
             pointer: None,
             now_ms: cfg.now_ms,
             dragging_thumb: None,
+            activity: None,
+            op_seq: 0,
+            paste_into: None,
+            cut_sources: None,
+            stale: None,
             back: Vec::new(),
             forward: Vec::new(),
             generation: 0,
@@ -419,6 +565,11 @@ impl App {
 
     pub fn status(&self) -> Option<&Status> {
         self.status.as_ref()
+    }
+
+    /// The file operation in progress, if there is one.
+    pub fn activity(&self) -> Option<&Activity> {
+        self.activity.as_ref()
     }
 
     pub fn log(&self) -> &Log {
@@ -500,6 +651,11 @@ impl App {
             Command::GoForward => !self.forward.is_empty(),
             Command::GoUp => self.dir().parent().is_some(),
             Command::Open => self.lead_entry().is_some(),
+            Command::Rename | Command::Delete | Command::NewFolder | Command::Paste => {
+                self.activity.is_none() && self.has_subject(cmd)
+            }
+            Command::Copy | Command::Cut => self.selection.count() > 0,
+            Command::StopOperation => self.activity.as_ref().is_some_and(|a| !a.stopping && a.kind.can_be_stopped()),
             Command::SelectAll
             | Command::InvertSelection
             | Command::Move(_)
@@ -510,6 +666,18 @@ impl App {
 
     fn lead_entry(&self) -> Option<&Entry> {
         self.selection.lead().and_then(|i| self.model.entry(i))
+    }
+
+    /// Whether a command that changes files has something to act on, leaving
+    /// aside whether another operation is in its way.
+    fn has_subject(&self, cmd: Command) -> bool {
+        match cmd {
+            Command::Rename => self.lead_entry().is_some(),
+            Command::Delete => self.selection.count() > 0,
+            // A folder that could not be read is not one to write into.
+            Command::NewFolder | Command::Paste => self.load == Load::Idle,
+            _ => true,
+        }
     }
 
     fn lead_name(&self) -> Option<String> {
@@ -537,10 +705,15 @@ impl App {
             }
             InputEvent::Key { key, mods, .. } => self.on_key(*key, *mods, &mut fx),
             InputEvent::Text(s) => self.on_text(s, &mut fx),
-            // Pasting only means something to a text field. In the list it would
-            // mean "paste files", which Sift does not do yet, so it does nothing
-            // rather than something surprising.
-            InputEvent::Paste(s) => self.insert_text(s, &mut fx),
+            // To a text field, pasting is the text. To the list it is the
+            // files on the clipboard, whatever text came with them.
+            InputEvent::Paste(s) => {
+                if matches!(self.mode, Mode::Browse) {
+                    self.exec(Command::Paste, &mut fx);
+                } else {
+                    self.insert_text(s, &mut fx);
+                }
+            }
             InputEvent::PointerMove { pos } => self.on_pointer_move(*pos),
             InputEvent::PointerDown { pos, button, mods } => {
                 self.on_pointer_down(*pos, *button, *mods, hits, &mut fx);
@@ -566,6 +739,7 @@ impl App {
         ) {
             self.refresh_summaries();
         }
+        self.catch_up(&mut fx);
         fx
     }
 
@@ -573,6 +747,7 @@ impl App {
     pub fn run(&mut self, cmd: Command) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.exec(cmd, &mut fx);
+        self.catch_up(&mut fx);
         self.refresh_summaries();
         fx
     }
@@ -608,6 +783,24 @@ impl App {
             Event::Clipboard(Err(e)) => self.say(Level::Warn, format!("Paste failed: {e}")),
             Event::Copied(Ok(())) => self.say(Level::Info, "Path copied".to_string()),
             Event::Copied(Err(e)) => self.say(Level::Error, format!("Copy failed: {e}")),
+            Event::OpProgress { id, progress } => self.on_progress(id, progress),
+            Event::OpDone { id, outcome } => self.on_op_done(id, outcome, &mut fx),
+            Event::Trashed { id, result } => self.on_trashed(id, result),
+            Event::FilesCopied { count, cut, result } => match result {
+                Ok(()) => {
+                    let what = how_many(count, None);
+                    let then = if cut { "cut" } else { "copied" };
+                    self.log.push(self.now_ms, "clipboard", format!("{what} {then}"));
+                    self.say(Level::Info, format!("{what} {then}. Paste with Ctrl+V."));
+                }
+                Err(e) => {
+                    self.log.push(self.now_ms, "error", format!("clipboard: {e}"));
+                    self.say(Level::Error, format!("Could not put that on the clipboard: {e}"));
+                }
+            },
+            Event::ClipboardFiles(result) => self.on_clipboard_files(result, &mut fx),
+            Event::CutForgotten(Ok(())) => {}
+            Event::CutForgotten(Err(e)) => self.log.push(self.now_ms, "error", format!("clipboard: {e}")),
             Event::Backend { label } => {
                 self.log.push(self.now_ms, "backend", label.clone());
                 self.backend = label;
@@ -624,6 +817,7 @@ impl App {
                 self.say(Level::Error, format!("Internal error while {task}: {message}"));
             }
         }
+        self.catch_up(&mut fx);
         self.refresh_summaries();
         fx
     }
@@ -635,6 +829,15 @@ impl App {
         // other record out of the ring.
         if !matches!(cmd, Command::Move(_) | Command::Extend(_)) {
             self.log.push(self.now_ms, "command", cmd.spec().id);
+        }
+        let writes = matches!(cmd, Command::NewFolder | Command::Rename | Command::Delete | Command::Paste);
+        if writes && self.activity.is_some() {
+            // Said rather than ignored: a key that does nothing looks broken.
+            // But only when the operation is all that is in the way.
+            if self.has_subject(cmd) {
+                self.say_busy();
+            }
+            return;
         }
         if !self.can(cmd) {
             return;
@@ -669,6 +872,41 @@ impl App {
             Command::CopyPath => {
                 fx.push(Effect::CopyText(self.target_path().to_string_lossy().into_owned()));
             }
+            Command::NewFolder => {
+                let dir = self.dir().to_path_buf();
+                let request = Request::NewFolder { dir: dir.clone(), name: NEW_FOLDER.to_string() };
+                self.start_op(ActivityKind::NewFolder, 1, dir, request, fx);
+            }
+            Command::Rename => self.begin_rename(),
+            Command::Delete => {
+                let paths = self.selected_paths();
+                let only = self.only_selected_name();
+                let id = self.next_op();
+                let subject = how_many(paths.len(), only.as_deref());
+                self.log.push(self.now_ms, "delete", format!("{subject} (operation {id})"));
+                self.activity = Some(Activity {
+                    id,
+                    kind: ActivityKind::Delete,
+                    count: paths.len(),
+                    text: format!("Moving {subject} to the Recycle Bin\u{2026}"),
+                    subject,
+                    dir: self.dir().to_path_buf(),
+                    fraction: None,
+                    stopping: false,
+                    at: self.selection.iter().next(),
+                });
+                self.status = None;
+                fx.push(Effect::Trash { id, paths });
+            }
+            Command::Copy | Command::Cut => {
+                fx.push(Effect::CopyFiles { paths: self.selected_paths(), cut: cmd == Command::Cut });
+            }
+            Command::Paste => {
+                // The answer is for the folder that was showing when it was asked.
+                self.paste_into = Some(self.dir().to_path_buf());
+                fx.push(Effect::ReadClipboardFiles);
+            }
+            Command::StopOperation => self.stop_op(fx),
             Command::Filter => self.mode = Mode::Filter(TextField::selected(self.filter())),
             Command::Palette => {
                 self.mode = match self.mode {
@@ -703,11 +941,12 @@ impl App {
         }
     }
 
-    /// Escape, one layer at a time: an open panel, then a filter, then a selection,
-    /// then a load in progress.
+    /// Escape, one layer at a time: an open panel or a name being typed, then
+    /// a filter, then a selection, then a file operation, then a load in
+    /// progress.
     fn cancel(&mut self, fx: &mut Vec<Effect>) {
         match self.mode {
-            Mode::Palette(_) | Mode::EditPath(_) => self.mode = Mode::Browse,
+            Mode::Palette(_) | Mode::EditPath(_) | Mode::Rename(_) => self.mode = Mode::Browse,
             Mode::Filter(_) => {
                 self.mode = Mode::Browse;
                 self.set_filter(String::new(), fx);
@@ -717,6 +956,8 @@ impl App {
                     self.set_filter(String::new(), fx);
                 } else if self.selection.count() > 0 {
                     self.selection.clear();
+                } else if self.can(Command::StopOperation) {
+                    self.stop_op(fx);
                 } else if self.pending_load.take().is_some() {
                     // The scan still finishes; its answer no longer matches a
                     // pending request and is discarded on arrival.
@@ -782,8 +1023,26 @@ impl App {
     }
 
     fn reload(&mut self, fx: &mut Vec<Effect>) {
-        let intent = Intent::Reload { lead: self.lead_name(), scroll: self.scroll };
-        self.begin_load(self.dir().to_path_buf(), intent, fx);
+        self.reload_then(Then::default(), fx);
+    }
+
+    /// Read the folder on screen again. It comes back under the filter it
+    /// has, unless `then` says to show something that filter would hide.
+    fn reload_then(&mut self, then: Then, fx: &mut Vec<Effect>) {
+        let hides = then.reveal && !then.select.iter().all(|name| matches_filter(name, self.filter()));
+        let filter = if hides { String::new() } else { self.filter().to_string() };
+        let intent = Intent::Reload { lead: self.lead_name(), scroll: self.scroll, then };
+        self.begin_load_filtered(self.dir().to_path_buf(), intent, filter, fx);
+    }
+
+    /// Read the list again if a file operation has left it out of date and
+    /// nothing else is going on. While a field has the keyboard the list
+    /// waits: a reload would take the field away from whoever is typing in it.
+    fn catch_up(&mut self, fx: &mut Vec<Effect>) {
+        if self.stale.is_some() && matches!(self.mode, Mode::Browse) && self.pending_load.is_none() {
+            let then = self.stale.take().unwrap_or_default();
+            self.reload_then(then, fx);
+        }
     }
 
     /// A path typed into the address bar. Relative paths are taken from the
@@ -808,9 +1067,15 @@ impl App {
     }
 
     fn begin_load(&mut self, dir: PathBuf, intent: Intent, fx: &mut Vec<Effect>) {
+        self.begin_load_filtered(dir, intent, String::new(), fx);
+    }
+
+    fn begin_load_filtered(&mut self, dir: PathBuf, intent: Intent, filter: String, fx: &mut Vec<Effect>) {
         self.generation += 1;
         let generation = self.generation;
         self.log.push(self.now_ms, "navigate", format!("{} (request {generation})", dir.display()));
+        // Whatever this load is for, the list is about to be fresh.
+        self.stale = None;
         self.pending_load = Some(PendingLoad { generation, intent });
         self.load = Load::Loading { dir: dir.clone(), since_ms: self.now_ms };
         self.mode = Mode::Browse;
@@ -820,6 +1085,7 @@ impl App {
             meta: Arc::clone(&self.meta),
             now_ms: self.now_ms,
             sort: self.sort(),
+            filter,
             show_hidden: self.show_hidden(),
         });
     }
@@ -851,6 +1117,7 @@ impl App {
         };
 
         let here = Visit { dir: self.dir().to_path_buf(), scroll: self.scroll, lead: self.lead_name() };
+        let mut then = Then::default();
         let (focus, scroll) = match pending.intent {
             Intent::Initial => (None, 0.0),
             Intent::Push { focus } => {
@@ -872,7 +1139,10 @@ impl App {
                 self.back.push(here);
                 (v.lead, v.scroll)
             }
-            Intent::Reload { lead, scroll } => (lead, scroll),
+            Intent::Reload { lead, scroll, then: after } => {
+                then = after;
+                (lead, scroll)
+            }
         };
 
         self.model = model;
@@ -888,6 +1158,8 @@ impl App {
             self.ensure_visible(pos);
         }
         self.load = Load::Idle;
+        let after_operation = then.after_operation;
+        self.arrive(then);
         self.typed.clear();
         self.last_click = None;
         self.dragging_thumb = None;
@@ -897,7 +1169,10 @@ impl App {
             "loaded",
             format!("{} ({} entries)", self.dir().display(), self.model.data.entries.len()),
         );
-        if unreadable > 0 {
+        if after_operation {
+            // What the status bar says is how the operation went, and reading
+            // the folder again has nothing to add to that.
+        } else if unreadable > 0 {
             self.say(Level::Warn, format!("{unreadable} items here could not be read"));
         } else if matches!(self.status, Some(Status { level: Level::Error, .. })) {
             // The error on screen was about getting somewhere; we have arrived.
@@ -941,9 +1216,343 @@ impl App {
     fn adopt_order(&mut self, old: &[u32]) {
         self.selection =
             self.selection.remapped(old, self.model.order(), self.model.data.entries.len());
+        // A name being typed stays over its row, wherever the row went, and
+        // is given up if the row is no longer shown.
+        if let Mode::Rename(rename) = &mut self.mode {
+            match self.model.position_of_name(&rename.name) {
+                Some(pos) => rename.pos = pos,
+                None => self.mode = Mode::Browse,
+            }
+        }
         self.clamp_scroll();
         if let Some(lead) = self.selection.lead() {
             self.ensure_visible(lead);
+        }
+    }
+
+    // ---- file operations --------------------------------------------------
+
+    fn next_op(&mut self) -> u64 {
+        self.op_seq += 1;
+        self.op_seq
+    }
+
+    /// The selected rows, as paths.
+    fn selected_paths(&self) -> Vec<PathBuf> {
+        let dir = self.dir();
+        self.selection.iter().filter_map(|i| self.model.entry(i)).map(|e| dir.join(e.os_name())).collect()
+    }
+
+    /// The name of the selected row when exactly one is.
+    fn only_selected_name(&self) -> Option<String> {
+        if self.selection.count() != 1 {
+            return None;
+        }
+        self.selection.iter().next().and_then(|i| self.model.entry(i)).map(|e| e.name.clone())
+    }
+
+    /// Hand a request to whatever performs file operations, and remember that
+    /// it is running.
+    fn start_op(&mut self, kind: ActivityKind, count: usize, dir: PathBuf, request: Request, fx: &mut Vec<Effect>) {
+        let id = self.next_op();
+        let subject = how_many(count, None);
+        let text = match kind {
+            ActivityKind::NewFolder => "Making a folder\u{2026}".to_string(),
+            ActivityKind::Rename => "Renaming\u{2026}".to_string(),
+            ActivityKind::Copy => format!("Copying {subject}\u{2026}"),
+            ActivityKind::Move => format!("Moving {subject}\u{2026}"),
+            ActivityKind::Delete => format!("Moving {subject} to the Recycle Bin\u{2026}"),
+        };
+        self.log.push(self.now_ms, "operation", format!("{id}: {text}"));
+        self.activity = Some(Activity {
+            id,
+            kind,
+            count,
+            subject,
+            dir,
+            text,
+            fraction: None,
+            stopping: false,
+            at: None,
+        });
+        // Whatever the status bar was saying, it now says this.
+        self.status = None;
+        fx.push(Effect::FileOp { id, request });
+    }
+
+    /// Say that an operation is in the way, and what can be done about it.
+    fn say_busy(&mut self) {
+        let text = if self.can(Command::StopOperation) { BUSY_OR_STOP } else { BUSY };
+        self.say(Level::Warn, text.to_string());
+    }
+
+    /// The notice that an operation is in the way says so for a few seconds.
+    /// Once that operation has ended, or has been told to stop, the notice is
+    /// no longer true; it goes then, rather than when its time is up.
+    fn busy_notice_is_over(&mut self) {
+        if self.status.as_ref().is_some_and(|s| s.text == BUSY || s.text == BUSY_OR_STOP) {
+            self.status = None;
+        }
+    }
+
+    fn stop_op(&mut self, fx: &mut Vec<Effect>) {
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        if activity.stopping || !activity.kind.can_be_stopped() {
+            return;
+        }
+        activity.stopping = true;
+        activity.text = "Stopping\u{2026}".to_string();
+        fx.push(Effect::StopOp { id: activity.id });
+        // "Stopping…" is the answer to what was just asked. A message still
+        // in the bar from before would be drawn over it, and the one most
+        // likely to be there says "or stop it".
+        self.status = None;
+    }
+
+    /// Start typing over the focused row's name, with everything before the
+    /// extension selected: what is usually changed is the name, not the kind.
+    fn begin_rename(&mut self) {
+        let Some(pos) = self.selection.lead() else {
+            return;
+        };
+        let Some(entry) = self.model.entry(pos) else {
+            return;
+        };
+        let name = entry.name.clone();
+        let mut field = TextField::new(&name);
+        field.select(0, ops::stem_len(&name, entry.is_dir()));
+        self.selection.resize(self.model.len());
+        self.selection.select_only(pos);
+        self.ensure_visible(pos);
+        self.mode = Mode::Rename(RenameState { field, name, pos });
+    }
+
+    /// Enter, or a click elsewhere, while a name is being typed.
+    ///
+    /// A name that cannot be used is said so and the field stays, so that it
+    /// can be put right rather than typed again.
+    fn commit_rename(&mut self, fx: &mut Vec<Effect>) {
+        let Mode::Rename(rename) = std::mem::replace(&mut self.mode, Mode::Browse) else {
+            return;
+        };
+        let to = rename.field.text().trim().to_string();
+        if to == rename.name {
+            return;
+        }
+        if let Err(why) = ops::check_name(&to, NameRules::host()) {
+            self.say(Level::Error, format!("That name cannot be used: {why}"));
+            self.mode = Mode::Rename(rename);
+            return;
+        }
+        if self.activity.is_some() {
+            self.say_busy();
+            self.mode = Mode::Rename(rename);
+            return;
+        }
+        // The row has to be the one the field was opened over.
+        let Some(entry) = self.model.entry(rename.pos).filter(|e| e.name == rename.name) else {
+            return;
+        };
+        let dir = self.dir().to_path_buf();
+        let request = Request::Rename { path: dir.join(entry.os_name()), to };
+        self.start_op(ActivityKind::Rename, 1, dir, request, fx);
+    }
+
+    fn on_progress(&mut self, id: u64, progress: Progress) {
+        let Some(activity) = self.activity.as_mut().filter(|a| a.id == id && !a.stopping) else {
+            return;
+        };
+        let verb = match activity.kind {
+            ActivityKind::Copy => "Copying",
+            ActivityKind::Move => "Moving",
+            ActivityKind::NewFolder | ActivityKind::Rename | ActivityKind::Delete => return,
+        };
+        let done = progress.items_done.min(progress.items_total);
+        let mut text = format!("{verb} {done} of {}", progress.items_total);
+        if progress.bytes_total > 0 {
+            let of = format_size(progress.bytes_total);
+            text.push_str(&format!(" \u{00B7} {} of {of}", format_size(progress.bytes_done.min(progress.bytes_total))));
+        }
+        activity.text = text;
+        let part = |done: u64, total: u64| (total > 0).then(|| (done.min(total) as f64 / total as f64) as f32);
+        activity.fraction =
+            part(progress.bytes_done, progress.bytes_total).or_else(|| part(progress.items_done, progress.items_total));
+    }
+
+    fn on_op_done(&mut self, id: u64, outcome: Outcome, fx: &mut Vec<Effect>) {
+        let Some(activity) = self.activity.take_if(|a| a.id == id) else {
+            self.log.push(self.now_ms, "stale", format!("operation {id} is not the one running"));
+            return;
+        };
+        self.busy_notice_is_over();
+        // The status bar will name the first failure, briefly. The log has
+        // each of them, with the whole path.
+        for failure in &outcome.failures {
+            self.log.push(self.now_ms, "error", failure.to_string());
+        }
+        // What it made, by name, if it was made in the folder on screen.
+        let here = activity.dir == self.dir();
+        let made: Vec<String> = if here {
+            outcome.created.iter().filter(|p| p.parent() == Some(activity.dir.as_path())).map(|p| leaf(p)).collect()
+        } else {
+            Vec::new()
+        };
+        let first = outcome.failures.first();
+        let quick = matches!(activity.kind, ActivityKind::NewFolder | ActivityKind::Rename);
+        let mut then = Then { select: made, reveal: quick, after_operation: true, ..Then::default() };
+        match activity.kind {
+            ActivityKind::NewFolder => match (outcome.created.first(), first) {
+                (Some(folder), _) => {
+                    self.log.push(self.now_ms, "made", folder.display().to_string());
+                    then.rename = here;
+                }
+                (None, Some(e)) => self.say(Level::Error, format!("Could not make a folder: {}", e.reason())),
+                (None, None) => {}
+            },
+            ActivityKind::Rename => match (outcome.created.first(), first) {
+                (Some(renamed), _) => self.log.push(self.now_ms, "renamed", renamed.display().to_string()),
+                (None, Some(e)) => self.say(Level::Error, format!("Could not rename: {}", e.reason())),
+                (None, None) => {}
+            },
+            ActivityKind::Copy | ActivityKind::Move => {
+                let moved = activity.kind == ActivityKind::Move;
+                let (level, text) = transfer_summary(moved, activity.count, &outcome);
+                self.log.push(self.now_ms, if moved { "moved" } else { "copied" }, text.clone());
+                self.say(level, text);
+                // Once all of it has been moved, what the clipboard lists is
+                // no longer where it says. After anything less the list is
+                // left, so that pasting again can finish the job.
+                let complete = !outcome.created.is_empty() && outcome.failed == 0 && !outcome.cancelled;
+                if let Some(paths) = self.cut_sources.take().filter(|_| complete) {
+                    fx.push(Effect::ForgetCut { paths });
+                }
+            }
+            // A delete is answered by `Trashed`, never by this.
+            ActivityKind::Delete => {}
+        }
+        // One that never began has changed nothing, and there is nothing to
+        // read again. Answering a refusal with a request would also be a way
+        // to go round in circles.
+        if !matches!(outcome.failures.as_slice(), [OpError::NotAttached | OpError::WorkerGone]) {
+            self.stale = Some(then);
+        }
+    }
+
+    fn on_trashed(&mut self, id: u64, result: Result<Trashed, TrashError>) {
+        let Some(activity) = self.activity.take_if(|a| a.id == id) else {
+            self.log.push(self.now_ms, "stale", format!("operation {id} is not the one running"));
+            return;
+        };
+        self.busy_notice_is_over();
+        let (asked, what) = (activity.count, activity.subject.as_str());
+        match result {
+            Ok(Trashed { recycled, stopped_by: None }) if recycled >= asked => {
+                self.log.push(self.now_ms, "deleted", what.to_string());
+                self.say(Level::Info, format!("Moved {what} to the Recycle Bin"));
+            }
+            Ok(Trashed { recycled, stopped_by }) => {
+                // Some of it, or none of it, with the first reason there was.
+                let mut text = if recycled == 0 {
+                    "Nothing was deleted".to_string()
+                } else {
+                    format!("Moved {recycled} of {asked} to the Recycle Bin")
+                };
+                if let Some(why) = &stopped_by {
+                    text.push_str(&format!(" \u{00B7} {why}"));
+                }
+                self.log.push(self.now_ms, "error", format!("delete: {text}"));
+                if let Some(path) = stopped_by.as_ref().and_then(TrashError::path) {
+                    // The message names it briefly; this is where it is.
+                    self.log.push(self.now_ms, "error", format!("delete: {}", path.display()));
+                }
+                self.say(Level::Error, text);
+            }
+            Err(e) => {
+                self.log.push(self.now_ms, "error", format!("delete: {e}"));
+                if let Some(path) = e.path() {
+                    // As above: the message names it briefly.
+                    self.log.push(self.now_ms, "error", format!("delete: {}", path.display()));
+                }
+                self.say(Level::Error, format!("Could not delete: {e}"));
+                // It was never put to the system, so nothing has changed and
+                // there is nothing to read again. A failure inside Sift is the
+                // exception: how far that got is not known.
+                if !matches!(e, TrashError::Panicked { .. }) {
+                    return;
+                }
+            }
+        }
+        let at = activity.at.filter(|_| activity.dir == self.dir());
+        self.stale = Some(Then { at, after_operation: true, ..Then::default() });
+    }
+
+    fn on_clipboard_files(&mut self, result: Result<ClipboardFiles, ClipboardError>, fx: &mut Vec<Effect>) {
+        let Some(dest) = self.paste_into.take() else {
+            // Nobody asked, or they asked and were already answered.
+            return;
+        };
+        match result {
+            Err(e) => {
+                self.log.push(self.now_ms, "error", format!("paste: {e}"));
+                self.say(Level::Warn, format!("Paste failed: {e}"));
+            }
+            Ok(files) if files.paths.is_empty() => {
+                self.say(Level::Info, "Nothing to paste: the clipboard holds no files".to_string());
+            }
+            Ok(_) if self.activity.is_some() => self.say_busy(),
+            Ok(files) => {
+                let (kind, transfer) = if files.cut {
+                    (ActivityKind::Move, TransferKind::Move)
+                } else {
+                    (ActivityKind::Copy, TransferKind::Copy)
+                };
+                let count = files.paths.len();
+                // Kept for afterwards: once they have been moved, these are
+                // what the clipboard is asked to let go of.
+                self.cut_sources = files.cut.then(|| files.paths.clone());
+                let request = Request::Transfer { kind: transfer, sources: files.paths, dest: dest.clone() };
+                self.start_op(kind, count, dest, request, fx);
+            }
+        }
+    }
+
+    /// A folder has been read again: select what an operation left behind,
+    /// and start naming a folder that is new.
+    fn arrive(&mut self, then: Then) {
+        // One pass over the rows, however many names there are: a paste of
+        // thousands into a folder of thousands must not be their product.
+        let picked: Vec<usize> = if then.select.is_empty() {
+            Vec::new()
+        } else {
+            let wanted: HashSet<&str> = then.select.iter().map(String::as_str).collect();
+            (0..self.model.len())
+                .filter(|&pos| self.model.entry(pos).is_some_and(|e| wanted.contains(e.name.as_str())))
+                .collect()
+        };
+        if let Some((&first, rest)) = picked.split_first() {
+            // The last one touched becomes the focus, so the first goes last.
+            self.selection.resize(self.model.len());
+            match rest.split_last() {
+                Some((&last, between)) => {
+                    self.selection.select_only(last);
+                    for &pos in between.iter().rev() {
+                        self.selection.toggle(pos);
+                    }
+                    self.selection.toggle(first);
+                }
+                None => self.selection.select_only(first),
+            }
+            self.ensure_visible(first);
+        } else if let Some(at) = then.at.filter(|_| !self.model.is_empty() && self.selection.count() == 0) {
+            let pos = at.min(self.model.len() - 1);
+            self.selection.resize(self.model.len());
+            self.selection.select_only(pos);
+            self.ensure_visible(pos);
+        }
+        if then.rename {
+            self.begin_rename();
         }
     }
 
@@ -997,6 +1606,17 @@ impl App {
                     command::resolve(chord, true).map_or(Typed::Nothing, Typed::Run)
                 }
             }
+            Mode::Rename(r) => {
+                if plain && key == Key::Enter {
+                    Typed::CommitRename
+                } else if r.field.key(key, mods) {
+                    Typed::Nothing
+                } else if is_paste(chord) {
+                    Typed::Paste
+                } else {
+                    command::resolve(chord, true).map_or(Typed::Nothing, Typed::Run)
+                }
+            }
         };
         match typed {
             Typed::Nothing => {}
@@ -1014,6 +1634,7 @@ impl App {
                 }
             }
             Typed::Paste => fx.push(Effect::ReadClipboard),
+            Typed::CommitRename => self.commit_rename(fx),
         }
     }
 
@@ -1040,6 +1661,10 @@ impl App {
             Mode::Palette(p) => {
                 p.field.insert(text);
                 p.search();
+                None
+            }
+            Mode::Rename(r) => {
+                r.field.insert(text);
                 None
             }
         };
@@ -1117,6 +1742,13 @@ impl App {
             (Mode::EditPath(_), Some(Hit::PathBar)) | (Mode::Filter(_), Some(Hit::FilterBox)) => {
                 return;
             }
+            (Mode::Rename(_), Some(Hit::RenameBox)) => return,
+            // Clicking away from a name being typed keeps it, as Explorer
+            // does, and that is all the click does.
+            (Mode::Rename(_), _) => {
+                self.commit_rename(fx);
+                return;
+            }
             // Leaving the filter box keeps the filter; leaving the address bar
             // abandons the edit.
             (Mode::EditPath(_) | Mode::Filter(_), _) => self.mode = Mode::Browse,
@@ -1154,6 +1786,8 @@ impl App {
             Hit::Button(cmd) => self.exec(cmd, fx),
             Hit::PathBar => self.exec(Command::EditPath, fx),
             Hit::FilterBox => self.exec(Command::Filter, fx),
+            // Only on screen while a name is being typed, and handled above.
+            Hit::RenameBox => {}
             Hit::ScrollThumb => {
                 if let Some(thumb) = self.metrics().thumb(self.model.len(), self.scroll) {
                     self.dragging_thumb = Some(pos.y - thumb.y);
@@ -1326,7 +1960,11 @@ impl App {
             Mode::Palette(p) => {
                 format!("mode: palette {:?} ({} results)\n", p.field.text(), p.rows.len())
             }
+            Mode::Rename(r) => format!("mode: rename {:?} as {:?}\n", r.name, r.field.text()),
         });
+        if let Some(activity) = &self.activity {
+            s.push_str(&format!("activity: {}\n", activity.text));
+        }
         s.push_str(&format!("history: back {} forward {}\n", self.back.len(), self.forward.len()));
         s.push_str(&format!("scroll: {:.0}\n", self.scroll));
         s.push_str(&match &self.status {
@@ -1340,6 +1978,51 @@ impl App {
         s.push('\n');
         s
     }
+}
+
+/// One failure, short enough for the status bar: the name, not the path, and
+/// a long name shortened. The log gets the whole of it.
+fn brief(e: &OpError) -> String {
+    match e.path() {
+        Some(path) => format!("{}: {}", paths::name_for_message(path), e.reason()),
+        None => e.to_string(),
+    }
+}
+
+/// What to say when a copy or a move has ended, and how loudly.
+fn transfer_summary(moved: bool, asked: usize, out: &Outcome) -> (Level, String) {
+    let (did, verb, done_word) = if moved { ("Moved", "move", "moved") } else { ("Copied", "copy", "copied") };
+    let done = out.created.len();
+    let only = out.created.first().filter(|_| done == 1).map(|p| leaf(p));
+    let mut text = if out.cancelled {
+        format!("Stopped: {done} of {asked} {done_word}")
+    } else if done == 0 && out.failed > 0 {
+        format!("Could not {verb}")
+    } else if done == 0 {
+        format!("Nothing to {verb}")
+    } else {
+        format!("{did} {}", how_many(done, only.as_deref()))
+    };
+    if out.renamed > 0 {
+        text.push_str(&format!(" \u{00B7} {} renamed to keep both", out.renamed));
+    }
+    if out.untouched > 0 {
+        text.push_str(&format!(" \u{00B7} {} already here", out.untouched));
+    }
+    if let Some(first) = out.failures.first() {
+        text.push_str(&format!(" \u{00B7} {}", brief(first)));
+        if out.failed > 1 {
+            text.push_str(&format!(" (and {} more)", out.failed - 1));
+        }
+    }
+    let level = if out.failed > 0 {
+        Level::Error
+    } else if out.cancelled {
+        Level::Warn
+    } else {
+        Level::Info
+    };
+    (level, text)
 }
 
 fn list_motion(key: Key) -> Option<Motion> {

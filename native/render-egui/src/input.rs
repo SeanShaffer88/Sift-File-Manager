@@ -11,6 +11,11 @@
 //!   they came from, using the modifiers held this frame, so the command registry
 //!   resolves them like any other shortcut. Paste arrives with the clipboard text
 //!   already read, and is passed on as [`InputEvent::Paste`].
+//! * **A paste with no text is swallowed whole.** When the clipboard holds
+//!   files and no text — which is what it holds after a copy in Explorer —
+//!   Ctrl+V produces no event of any kind: not the key, not a paste. All that
+//!   ever arrives is the release of V. [`PasteWatch`] recognises that release
+//!   and stands the chord back up, so that pasting files works.
 //! * **Alt+letter also types the letter.** Alt+D arrives as the key *and* as the
 //!   text "d". The core's contract is that text is "never a shortcut", so text
 //!   that immediately follows a key pressed with Alt (and without Ctrl, which
@@ -194,6 +199,80 @@ pub fn translate_events(events: &[Event], held: Modifiers, page_height: f32, out
     }
 }
 
+/// How long after Ctrl was last seen held a release of V still counts as the
+/// end of Ctrl+V. People let go of the two keys in either order.
+pub const CHORD_MEMORY_MS: i64 = 1_000;
+
+/// Notices a paste that the window layer swallowed whole.
+///
+/// The windowing layer answers Ctrl+V, and on Windows Shift+Insert, by reading
+/// the clipboard's text itself. If there is text it sends a paste; if there is
+/// none it sends nothing at all, and the key press is not reported either way.
+/// With files on the clipboard there is no text, so the only trace the chord
+/// leaves is the key coming back up. This watches for that: a release of V
+/// (or Insert) whose press was never seen, that no paste answered, with Ctrl
+/// (or Shift) held then or a moment before.
+///
+/// It is fed every frame, because it has to remember: the press and the
+/// release are frames apart, and the modifier is often let go of first.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PasteWatch {
+    /// A press of V was reported, so it was typing, not a chord.
+    v_down: bool,
+    insert_down: bool,
+    /// The window layer sent a paste for the chord in progress.
+    answered: bool,
+    /// When Ctrl and Shift were last seen held.
+    ctrl_at: Option<i64>,
+    shift_at: Option<i64>,
+}
+
+impl PasteWatch {
+    /// Look at one frame's events. `held` is the modifier state of the frame
+    /// and `now_ms` its time. Returns whether a paste nobody reported has
+    /// just ended, in which case the chord is to be delivered now.
+    pub fn observe(&mut self, events: &[Event], held: Modifiers, now_ms: i64) -> bool {
+        use egui::Key as K;
+        if held.ctrl || held.command {
+            self.ctrl_at = Some(now_ms);
+        }
+        if held.shift {
+            self.shift_at = Some(now_ms);
+        }
+        let recent = |at: Option<i64>| at.is_some_and(|at| (0..=CHORD_MEMORY_MS).contains(&(now_ms - at)));
+        let mut swallowed = false;
+        for event in events {
+            match event {
+                Event::Paste(_) => self.answered = true,
+                Event::Key { key: K::V, pressed: true, .. } => self.v_down = true,
+                Event::Key { key: K::Insert, pressed: true, .. } => self.insert_down = true,
+                Event::Key { key: K::V, pressed: false, modifiers, .. } => {
+                    let chord = modifiers.ctrl || modifiers.command || recent(self.ctrl_at);
+                    swallowed |= chord && !self.v_down && !self.answered;
+                    self.v_down = false;
+                    self.answered = false;
+                }
+                Event::Key { key: K::Insert, pressed: false, modifiers, .. } => {
+                    let chord = modifiers.shift || recent(self.shift_at);
+                    swallowed |= chord && !self.insert_down && !self.answered;
+                    self.insert_down = false;
+                    self.answered = false;
+                }
+                // A chord begun in another window is not this one's to finish.
+                Event::WindowFocused(false) => *self = PasteWatch::default(),
+                _ => {}
+            }
+        }
+        swallowed
+    }
+
+    /// The key event to deliver when [`PasteWatch::observe`] says so: Ctrl+V,
+    /// whichever keys it was, since that is what the registry binds.
+    pub fn chord() -> InputEvent {
+        InputEvent::Key { key: Key::Char('V'), mods: Mods { ctrl: true, shift: false, alt: false }, repeat: false }
+    }
+}
+
 /// The key event a swallowed copy or cut stood for.
 fn chord_for(letter: char, held: Modifiers) -> InputEvent {
     let held = mods(held);
@@ -282,6 +361,108 @@ mod tests {
     #[test]
     fn paste_carries_the_text_the_window_layer_already_read() {
         assert_eq!(run(&[Event::Paste("C:\\Users".into())], CTRL), vec![InputEvent::Paste("C:\\Users".into())]);
+    }
+
+    // ---- a paste with no text ----------------------------------------------------
+
+    fn key_up(k: egui::Key, modifiers: Modifiers) -> Event {
+        Event::Key { key: k, physical_key: None, pressed: false, repeat: false, modifiers }
+    }
+
+    const SHIFT: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: false };
+    const T: i64 = 1_796_116_545_509;
+
+    #[test]
+    fn a_paste_the_window_layer_swallowed_is_noticed_when_the_key_comes_up() {
+        // Files on the clipboard, no text: Ctrl goes down, V goes down and is
+        // not reported, and V comes up.
+        let mut watch = PasteWatch::default();
+        assert!(!watch.observe(&[], CTRL, T), "Ctrl alone is nothing");
+        assert!(!watch.observe(&[], CTRL, T + 16), "the press of V is not reported at all");
+        assert!(watch.observe(&[key_up(egui::Key::V, CTRL)], CTRL, T + 90));
+        // Once. Letting go of Ctrl afterwards is not a second paste.
+        assert!(!watch.observe(&[], NONE, T + 140));
+        assert_eq!(PasteWatch::chord(), pressed(Key::Char('V'), Mods::CTRL));
+    }
+
+    #[test]
+    fn letting_go_of_ctrl_first_is_still_a_paste() {
+        let mut watch = PasteWatch::default();
+        watch.observe(&[], CTRL, T);
+        // Ctrl is up by the time V is: neither the frame nor the event has it.
+        assert!(!watch.observe(&[], NONE, T + 60));
+        assert!(watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T + 95));
+    }
+
+    #[test]
+    fn a_paste_that_was_answered_is_not_delivered_twice() {
+        // Text on the clipboard: the window layer sends the paste at the
+        // press, and the release must not add a second one.
+        let mut watch = PasteWatch::default();
+        assert!(!watch.observe(&[Event::Paste("C:\\Users".into())], CTRL, T));
+        assert!(!watch.observe(&[key_up(egui::Key::V, CTRL)], CTRL, T + 80));
+        // And the next chord starts clean: this one has no text behind it.
+        assert!(watch.observe(&[key_up(egui::Key::V, CTRL)], CTRL, T + 900));
+    }
+
+    #[test]
+    fn typing_a_v_is_not_a_paste() {
+        let mut watch = PasteWatch::default();
+        // Typed while Ctrl happened to have been held a moment ago.
+        watch.observe(&[], CTRL, T);
+        assert!(!watch.observe(&[key_down(egui::Key::V, NONE), Event::Text("v".into())], NONE, T + 200));
+        assert!(!watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T + 260));
+        // Press and release in one frame.
+        assert!(!watch.observe(&[key_down(egui::Key::V, NONE), key_up(egui::Key::V, NONE)], NONE, T + 400));
+        // A press that was reported with Ctrl held is an ordinary key event,
+        // which the registry already resolves; nothing is added to it.
+        assert!(!watch.observe(&[key_down(egui::Key::V, CTRL), key_up(egui::Key::V, CTRL)], CTRL, T + 600));
+    }
+
+    #[test]
+    fn a_release_with_no_sign_of_ctrl_is_ignored() {
+        // V pressed in another window and let go of in this one.
+        let mut watch = PasteWatch::default();
+        assert!(!watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T));
+        // Ctrl was held, but too long ago to be part of this.
+        watch.observe(&[], CTRL, T + 1_000);
+        assert!(!watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T + 1_000 + CHORD_MEMORY_MS + 1));
+        // Just inside the time it still counts.
+        watch.observe(&[], CTRL, T + 10_000);
+        assert!(watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T + 10_000 + CHORD_MEMORY_MS));
+        // A clock that went backwards proves nothing.
+        watch.observe(&[], CTRL, T + 50_000);
+        assert!(!watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T + 40_000));
+    }
+
+    #[test]
+    fn losing_the_window_forgets_a_chord_in_progress() {
+        let mut watch = PasteWatch::default();
+        watch.observe(&[], CTRL, T);
+        assert!(!watch.observe(&[Event::WindowFocused(false)], NONE, T + 20));
+        assert_eq!(watch, PasteWatch::default());
+        assert!(!watch.observe(&[Event::WindowFocused(true), key_up(egui::Key::V, NONE)], NONE, T + 60));
+    }
+
+    #[test]
+    fn shift_insert_is_the_same_paste() {
+        let mut watch = PasteWatch::default();
+        watch.observe(&[], SHIFT, T);
+        assert!(watch.observe(&[key_up(egui::Key::Insert, SHIFT)], SHIFT, T + 70));
+        // Insert alone is reported like any key, and is not a paste.
+        assert!(!watch.observe(&[key_down(egui::Key::Insert, NONE), key_up(egui::Key::Insert, NONE)], NONE, T + 300));
+        // Shift held for typing does not make a later V into one.
+        watch.observe(&[], SHIFT, T + 400);
+        assert!(!watch.observe(&[key_up(egui::Key::V, NONE)], NONE, T + 450));
+    }
+
+    #[test]
+    fn the_chord_it_stands_up_is_the_one_the_registry_binds_to_paste() {
+        use sift_core::command::{resolve, Command};
+        use sift_core::input::Chord;
+        let InputEvent::Key { key, mods, repeat } = PasteWatch::chord() else { panic!("expected a key") };
+        assert!(!repeat);
+        assert_eq!(resolve(Chord::new(mods, key), false), Some(Command::Paste));
     }
 
     #[test]

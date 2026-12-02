@@ -223,6 +223,28 @@ impl Column {
     }
 }
 
+impl Column {
+    /// The least width, in logical pixels, at which a column still shows what
+    /// it holds. For the size, the date and the kind that is the widest thing
+    /// they say with its padding and a little over: `1023 MB` is 47 wide at
+    /// 100%, `59 min ago` is 60 and `Folder` is 33. A share of a narrow window
+    /// comes to less, and then the layout makes it up from the tags and the
+    /// name ([`crate::layout::Metrics::column`]).
+    ///
+    /// The name can be shortened and still be read, and has an ellipsis to say
+    /// so. A size cut off at its left cannot: `118 MB` with its first digit
+    /// gone is `18 MB`, which looks like a size and is the wrong one.
+    pub fn min_width(self) -> f32 {
+        match self {
+            Column::Name => 96.0,
+            Column::Size => 60.0,
+            Column::Modified => 72.0,
+            Column::Kind => 48.0,
+            Column::Tags => 0.0,
+        }
+    }
+}
+
 /// How many tag chips a row shows before it says `+n`.
 pub const MAX_CHIPS: usize = 2;
 
@@ -354,6 +376,11 @@ pub(crate) fn prefix_matches(name: &str, needle: &str) -> bool {
     name.to_lowercase().starts_with(needle)
 }
 
+/// Whether an entry called `name` would be shown under `filter`, as typed.
+pub fn matches_filter(name: &str, filter: &str) -> bool {
+    name_matches(name, &filter.to_lowercase())
+}
+
 /// The display order for a sort, a filter and the hidden-files switch: indices into
 /// `data.entries`. Pure, so the same function serves the UI thread for small
 /// folders and a worker for large ones.
@@ -414,9 +441,22 @@ impl Model {
         sort: Sort,
         show_hidden: bool,
     ) -> Model {
+        Model::build_filtered(listing, meta, now_ms, sort, "", show_hidden)
+    }
+
+    /// [`Model::build`] with a filter already on: for a folder that is being
+    /// read again and should come back showing what it showed.
+    pub fn build_filtered(
+        listing: Listing,
+        meta: &Metadata,
+        now_ms: i64,
+        sort: Sort,
+        filter: &str,
+        show_hidden: bool,
+    ) -> Model {
         let data = Arc::new(ListingData::build(listing, meta, now_ms));
-        let order = compute_order(&data, sort, "", show_hidden);
-        Model { data, order, sort, filter: String::new(), show_hidden }
+        let order = compute_order(&data, sort, filter, show_hidden);
+        Model { data, order, sort, filter: filter.to_string(), show_hidden }
     }
 
     /// A model with nothing in it, for before the first listing arrives.
