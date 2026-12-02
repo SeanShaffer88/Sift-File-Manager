@@ -244,10 +244,17 @@ pub enum TrashError {
     /// ([`misread_by_windows`](crate::ops::misread_by_windows)). Acting on it
     /// could act on something else, so it is never handed over.
     UnsafePath { path: PathBuf },
-    /// Windows was about to delete this outright instead of recycling it: it
-    /// is too large for the Recycle Bin, or on a drive that has none. It was
-    /// stopped, and so was everything after it.
+    /// There is no Recycle Bin for this to go to: it is on a network place or
+    /// a drive that has none, or the bin for its drive is switched off, or how
+    /// much that bin holds could not be found out. Windows would have deleted
+    /// it outright. It was stopped, and so was everything after it.
     NoBin { path: PathBuf },
+    /// This is larger than the Recycle Bin of its drive is allowed to be, or
+    /// `items` things on one drive are, taken together, and `path` is the
+    /// largest of them. Windows destroys what does not fit, having said
+    /// beforehand that it was going to the bin, so this is settled before
+    /// Windows is asked at all, and nothing asked for with it is touched.
+    TooLarge { path: PathBuf, items: usize },
     /// Windows reported this deleted and did not report where in the Recycle
     /// Bin it went. That is said as it is, and not counted as a success.
     Unconfirmed { path: PathBuf },
@@ -276,6 +283,12 @@ impl fmt::Display for TrashError {
             TrashError::NoBin { path } => {
                 write!(f, "{} cannot go to the Recycle Bin, and nothing is deleted outright", leaf(path))
             }
+            TrashError::TooLarge { path, items } if *items <= 1 => {
+                write!(f, "{} is too large for the Recycle Bin, and nothing is deleted outright", leaf(path))
+            }
+            TrashError::TooLarge { items, .. } => {
+                write!(f, "these {items} items are too large for the Recycle Bin together, and nothing is deleted outright")
+            }
             TrashError::Unconfirmed { path } => {
                 write!(f, "{} is gone, but Windows did not say it went to the Recycle Bin", leaf(path))
             }
@@ -299,6 +312,7 @@ impl TrashError {
         match self {
             TrashError::UnsafePath { path }
             | TrashError::NoBin { path }
+            | TrashError::TooLarge { path, .. }
             | TrashError::Unconfirmed { path }
             | TrashError::Item { path, .. } => Some(path),
             _ => None,
@@ -396,6 +410,14 @@ mod tests {
         assert_eq!(e.to_string(), "relative/name.txt is not a path Windows takes as it is written, so it was left alone");
         let e = TrashError::NoBin { path: PathBuf::from("/share/films/big.iso") };
         assert_eq!(e.to_string(), "big.iso cannot go to the Recycle Bin, and nothing is deleted outright");
+        let e = TrashError::TooLarge { path: PathBuf::from("/w/films/big.iso"), items: 1 };
+        assert_eq!(e.to_string(), "big.iso is too large for the Recycle Bin, and nothing is deleted outright");
+        let e = TrashError::TooLarge { path: PathBuf::from("/w/films/big.iso"), items: 12 };
+        assert_eq!(
+            e.to_string(),
+            "these 12 items are too large for the Recycle Bin together, and nothing is deleted outright"
+        );
+        assert_eq!(e.path(), Some(Path::new("/w/films/big.iso")), "the largest of them, for the log");
         let e = TrashError::Unconfirmed { path: PathBuf::from("/share/gone.txt") };
         assert_eq!(e.to_string(), "gone.txt is gone, but Windows did not say it went to the Recycle Bin");
         assert_eq!(TrashError::Os { code: 120 }.to_string(), "the shell reported error 120");

@@ -29,9 +29,11 @@ use windows_sys::core::{GUID, HRESULT, PCWSTR};
 use windows_sys::Win32::Foundation::{
     GetLastError, GlobalFree, BOOL, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_CANCELLED,
     ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, E_ABORT,
-    E_NOINTERFACE, E_POINTER, HGLOBAL, HMODULE, HWND, LPARAM, S_OK, WPARAM,
+    E_FAIL, E_NOINTERFACE, E_POINTER, HGLOBAL, HMODULE, HWND, LPARAM, S_OK, WPARAM,
 };
-use windows_sys::Win32::Storage::FileSystem::{GetLogicalDrives, MoveFileExW};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceW, GetLogicalDrives, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, MoveFileExW,
+};
 use windows_sys::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -47,7 +49,8 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::System::Registry::{
-    RegDeleteKeyW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ,
+    RegDeleteKeyW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD,
+    RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON,
@@ -57,9 +60,9 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::Shell::{
     DragQueryFileW, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
     FOLDERID_Profile, FOLDERID_Programs, FOLDERID_UserProgramFiles, FileOperation, ILCreateFromPathW, ILFree,
-    SHCreateItemFromParsingName, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, ShellExecuteExW, ShellLink,
-    FOFX_RECYCLEONDELETE, FOF_NO_UI, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
-    SHELLEXECUTEINFOW, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+    SHCreateItemFromParsingName, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
+    ShellExecuteExW, ShellLink, FOFX_RECYCLEONDELETE, FOF_NO_UI, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHQUERYRBINFO, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, SendMessageW, IDCANCEL, IDCLOSE, IDOK, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING,
@@ -753,6 +756,30 @@ pub fn registry_read_text(key: &str, name: &str) -> io::Result<Option<String>> {
     Ok(Some(String::from_utf16_lossy(&buffer[..len])))
 }
 
+/// A number kept in the registry, or `None` if it is not there, is not a
+/// number, or could not be read.
+fn registry_read_number(key: &str, name: &str) -> Option<u32> {
+    let key = wide_text(key).ok()?;
+    let name = wide_text(name).ok()?;
+    let mut number = 0u32;
+    let mut bytes = size_of::<u32>() as u32;
+    // SAFETY: `key` and `name` are NUL-terminated and outlive the call. The
+    // flags admit a 32-bit number and nothing else, `number` is four writable
+    // bytes aligned for one, and `bytes` says so.
+    let code = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            ptr::null_mut(),
+            ptr::from_mut(&mut number).cast(),
+            &mut bytes,
+        )
+    };
+    (code == ERROR_SUCCESS && bytes as usize == size_of::<u32>()).then_some(number)
+}
+
 pub fn registry_delete_key(key: &str) -> io::Result<bool> {
     let key = wide_text(key)?;
     // SAFETY: `key` is NUL-terminated and outlives the call. This call deletes
@@ -1214,6 +1241,10 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 // one on a drive that has none — and when it is not allowed to ask, it does not
 // ask. So Sift listens (`IFileOperationProgressSink`), and an item that is not
 // going to the bin stops the operation before it is touched.
+//
+// That is the second of two checks. What Windows says there is not always what
+// it does, so what was asked for is measured against the bin first: see "how
+// much the Recycle Bin holds", below.
 //
 // The tables are in the order the Windows SDK gives them (ShObjIdl_core.h).
 
@@ -1681,6 +1712,217 @@ fn account(paths: &[PathBuf], heard: Heard, performed: HRESULT) -> Trashed {
     Trashed { recycled: gone.min(heard.confirmed), stopped_by }
 }
 
+// ---- how much the Recycle Bin holds -------------------------------------------------
+//
+// Before each item Windows says whether it is going to the Recycle Bin, and the
+// listener above stops the ones that are not. In one case what Windows says is
+// not what it does: something larger than the bin is allowed to be is announced
+// as going to the bin, and then destroyed. That was seen on a real machine, not
+// read anywhere: with the bin of a drive set to 1 MB, a file of 3 MB was
+// announced as recyclable and was gone for good (CI run 46812608093). Explorer
+// asks before it does that. A program that has switched the questions off, as
+// this one has, is not asked.
+//
+// So that case is settled here, before Windows is handed anything. What was
+// asked for is measured, and it goes ahead only if all of it fits in the bin of
+// its drive, at the size Windows has recorded for that bin and this user. Where
+// no size can be read — a network place, a drive whose bin Windows has not set
+// up — nothing goes ahead either.
+//
+// Whether a bin is switched off is deliberately not looked up here. That one
+// Windows does say truthfully, and the listener has been seen to stop it.
+
+/// Under the current user's key: the Recycle Bin's settings, one key a drive.
+const BIN_SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
+/// In such a key: the size the drive's bin may grow to, in megabytes.
+const BIN_SIZE: &str = "MaxCapacity";
+/// What files are counted in when a drive will not say what it keeps them in.
+const USUAL_CLUSTER: u64 = 4096;
+
+/// Whether `path` is written as a network place.
+fn on_a_network_place(path: &Path) -> bool {
+    matches!(path.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::UNC(..)))
+}
+
+/// Where the drive that holds `path` is mounted, NUL-terminated and ending in
+/// a backslash: `C:\`, or the folder another drive is mounted in.
+fn mounted_at(path: &Path) -> Option<Vec<u16>> {
+    let wide = wide_at_any_length(path).ok()?;
+    // The answer is the front of a full path, so it is never the longer.
+    let mut root = vec![0u16; wide.len().max(260) + 1];
+    let room = u32::try_from(root.len()).ok()?;
+    // SAFETY: `wide` is NUL-terminated and outlives the call; `root` is
+    // writable for `room` units, which is its whole length.
+    if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), room) } == 0 {
+        return None;
+    }
+    let len = root.iter().position(|&unit| unit == 0)?;
+    root.truncate(len + 1);
+    Some(root)
+}
+
+/// The name Windows files a drive's settings under: the part in braces of
+/// `\\?\Volume{…}\`. `None` for what is not a drive of this computer, such as
+/// a network place that has been given a drive letter.
+fn volume_id(root: &[u16]) -> Option<String> {
+    let mut name = [0u16; 64];
+    // SAFETY: `root` is NUL-terminated and ends in a backslash, as the call
+    // requires; `name` is writable for the 64 units it is said to have.
+    if unsafe { GetVolumeNameForVolumeMountPointW(root.as_ptr(), name.as_mut_ptr(), 64) } == 0 {
+        return None;
+    }
+    let len = name.iter().position(|&unit| unit == 0)?;
+    let text = String::from_utf16(&name[..len]).ok()?;
+    let from = text.find('{')?;
+    let to = from + text[from..].find('}')?;
+    Some(text[from..=to].to_string())
+}
+
+/// How much the Recycle Bin of the drive mounted at `root` may hold, in bytes,
+/// as Windows has it recorded for this user under the drive's name, `id`.
+fn bin_room(root: &[u16], id: &str) -> Option<u64> {
+    let key = format!(r"{BIN_SETTINGS}\{id}");
+    let megabytes = registry_read_number(&key, BIN_SIZE).or_else(|| {
+        // Nothing is recorded. Asking Windows about the bin may make it set
+        // the bin up and write its settings down. Whether it did is found by
+        // reading again, and if it did not there is still no size to go by.
+        let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
+        // SAFETY: `root` is NUL-terminated and outlives the call, and `info`
+        // is a valid structure with its size set, as the call requires.
+        unsafe { SHQueryRecycleBinW(root.as_ptr(), &mut info) };
+        registry_read_number(&key, BIN_SIZE)
+    })?;
+    Some(u64::from(megabytes) * 1024 * 1024)
+}
+
+/// The unit the drive mounted at `root` keeps files in.
+fn cluster_of(root: &[u16]) -> u64 {
+    let (mut sectors, mut bytes, mut free, mut all) = (0u32, 0u32, 0u32, 0u32);
+    // SAFETY: `root` is NUL-terminated and outlives the call, and the four
+    // numbers are valid places for its answers.
+    let ok = unsafe { GetDiskFreeSpaceW(root.as_ptr(), &mut sectors, &mut bytes, &mut free, &mut all) };
+    match u64::from(sectors) * u64::from(bytes) {
+        cluster if ok != 0 && cluster > 0 => cluster,
+        _ => USUAL_CLUSTER,
+    }
+}
+
+/// What `path` takes up, with everything under it: each file in whole
+/// clusters, and a cluster for each folder. That is never less than Windows
+/// counts, whichever way it counts. Links are not followed: a link goes to
+/// the bin as a link, and what it points at stays where it is.
+fn weight(path: &Path, cluster: u64) -> io::Result<u64> {
+    let cluster = cluster.max(1);
+    let whole = |bytes: u64| bytes.div_ceil(cluster).saturating_mul(cluster);
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Ok(whole(meta.len()));
+    }
+    let mut total = cluster;
+    let mut folders = vec![path.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            if meta.is_dir() {
+                total = total.saturating_add(cluster);
+                folders.push(entry.path());
+            } else {
+                total = total.saturating_add(whole(meta.len()));
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// Whether what was asked for on one drive fits in its bin: `weight` in all,
+/// in `items` things, of which `largest` is the largest.
+///
+/// It is all of it together that must fit. A bin that is full is understood
+/// to make room for a newcomer by dropping what it has held longest, and that
+/// must not be something from the same request. And as large as the bin is too
+/// large: the comparison Windows makes is not known to the byte, so the doubt
+/// goes to keeping the file.
+fn fits(room: u64, weight: u64, items: usize, largest: (&Path, u64)) -> Result<(), TrashError> {
+    if largest.1 >= room {
+        Err(TrashError::TooLarge { path: largest.0.to_path_buf(), items: 1 })
+    } else if weight >= room {
+        Err(TrashError::TooLarge { path: largest.0.to_path_buf(), items })
+    } else {
+        Ok(())
+    }
+}
+
+/// A failure of the standard library, as the code the shell would have given.
+fn hresult_of(e: &io::Error) -> HRESULT {
+    match e.raw_os_error().and_then(|code| u32::try_from(code).ok()) {
+        // The wrapping the shell gives a Win32 code.
+        Some(code) if code != 0 => i32::from_ne_bytes((0x8007_0000 | (code & 0xFFFF)).to_ne_bytes()),
+        _ => E_FAIL,
+    }
+}
+
+/// One drive's bin, and what has been asked of it.
+struct Asked {
+    id: String,
+    room: u64,
+    cluster: u64,
+    items: usize,
+    weight: u64,
+    largest: (PathBuf, u64),
+}
+
+/// Refuse what does not fit the Recycle Bin of its drive, before Windows is
+/// handed anything. See the note at the head of this section.
+fn fits_the_bin(paths: &[PathBuf]) -> Result<(), TrashError> {
+    // Where each one is comes first, because it is quick: a place with no bin
+    // to measure against is refused before anything is measured.
+    let mut drives: Vec<Asked> = Vec::new();
+    let mut placed: Vec<(&PathBuf, usize)> = Vec::new();
+    for path in paths {
+        // Not there, so there is nothing to destroy. Windows will say that it
+        // is missing, which is the better answer.
+        if is_gone(path) {
+            continue;
+        }
+        let no_bin = || TrashError::NoBin { path: path.clone() };
+        if on_a_network_place(path) {
+            return Err(no_bin());
+        }
+        let root = mounted_at(path).ok_or_else(no_bin)?;
+        let id = volume_id(&root).ok_or_else(no_bin)?;
+        let at = match drives.iter().position(|drive| drive.id == id) {
+            Some(at) => at,
+            None => {
+                let room = bin_room(&root, &id).ok_or_else(no_bin)?;
+                let cluster = cluster_of(&root);
+                drives.push(Asked { id, room, cluster, items: 0, weight: 0, largest: (PathBuf::new(), 0) });
+                drives.len() - 1
+            }
+        };
+        placed.push((path, at));
+    }
+    for (path, at) in placed {
+        let drive = &mut drives[at];
+        let takes = match weight(path, drive.cluster) {
+            Ok(takes) => takes,
+            // It went while the others were being looked at.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && is_gone(path) => continue,
+            // What cannot be measured cannot be shown to fit.
+            Err(e) => return Err(TrashError::Item { path: path.clone(), code: hresult_of(&e) }),
+        };
+        drive.items += 1;
+        drive.weight = drive.weight.saturating_add(takes);
+        if drive.items == 1 || takes > drive.largest.1 {
+            drive.largest = (path.clone(), takes);
+        }
+    }
+    drives
+        .iter()
+        .filter(|drive| drive.items > 0)
+        .try_for_each(|drive| fits(drive.room, drive.weight, drive.items, (&drive.largest.0, drive.largest.1)))
+}
+
 pub fn trash(paths: &[PathBuf]) -> Result<Trashed, TrashError> {
     if paths.is_empty() {
         return Ok(Trashed::default());
@@ -1691,10 +1933,18 @@ pub fn trash(paths: &[PathBuf]) -> Result<Trashed, TrashError> {
         wides.push(recyclable(path).ok_or_else(|| TrashError::UnsafePath { path: path.clone() })?);
     }
 
-    // Declared first so that it is dropped last: every object below must be
-    // released before COM is left.
+    // Declared before anything that uses COM, so that it is dropped after it.
     let _com = Apartment::enter();
+    // And all of it must fit the bin, which Windows cannot be relied on to say.
+    fits_the_bin(paths)?;
+    hand_over(paths, &wides)
+}
 
+/// Hand `paths` to the shell to be recycled, with the listener attached.
+/// `wides` are the same paths as [`recyclable`] gave them. COM must have been
+/// entered on this thread, and what is asked for must have passed
+/// [`fits_the_bin`]: this does not look again.
+fn hand_over(paths: &[PathBuf], wides: &[Vec<u16>]) -> Result<Trashed, TrashError> {
     let mut raw: *mut c_void = ptr::null_mut();
     // SAFETY: both identifiers are valid for the call; a null outer object
     // means no aggregation; `raw` is a valid place for the result.
@@ -1726,7 +1976,7 @@ pub fn trash(paths: &[PathBuf]) -> Result<Trashed, TrashError> {
 
     let mut queued: HRESULT = S_OK;
     let mut refused: Option<&PathBuf> = None;
-    for (path, wide) in paths.iter().zip(&wides) {
+    for (path, wide) in paths.iter().zip(wides) {
         let mut raw: *mut c_void = ptr::null_mut();
         // SAFETY: `wide` is NUL-terminated and outlives the call; a null bind
         // context is permitted; the identifier is valid and `raw` is a valid
@@ -1902,7 +2152,6 @@ mod tests {
 
     use std::fs;
     use std::sync::atomic::AtomicUsize;
-    use windows_sys::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
 
     /// A scratch folder that removes itself.
     struct Scratch(PathBuf);
@@ -2429,7 +2678,25 @@ mod tests {
             return;
         };
 
-        let out = trash(std::slice::from_ref(&shared));
+        // Asked the ordinary way, it is refused before Windows hears of it:
+        // how much the bin of a network place holds, if it has one, is not
+        // kept where Sift can read it.
+        assert_eq!(trash(std::slice::from_ref(&shared)), Err(TrashError::NoBin { path: shared.clone() }));
+        assert_eq!(fs::read(&local).expect("read"), b"must survive");
+        // And so is everything that was asked for with it.
+        let first = s.file("first.txt", b"1");
+        let last = s.file("last.txt", b"3");
+        let together = [first.clone(), shared.clone(), last.clone()];
+        assert_eq!(trash(&together), Err(TrashError::NoBin { path: shared.clone() }));
+        assert!(local.is_file() && first.is_file() && last.is_file(), "nothing was touched");
+
+        // Behind that check stands the listener. Handed to Windows all the
+        // same, as if the first check had been wrong about the place, the
+        // file is still not destroyed: Windows says it is not going to the
+        // bin, and is stopped there.
+        let _com = Apartment::enter();
+        let wide = |path: &PathBuf| recyclable(path).expect("a full path");
+        let out = hand_over(std::slice::from_ref(&shared), &[wide(&shared)]);
         assert!(local.is_file(), "the file is gone: {out:?}");
         assert_eq!(fs::read(&local).expect("read"), b"must survive");
         match out {
@@ -2441,9 +2708,7 @@ mod tests {
 
         // With something recyclable asked for first: that one goes, the one
         // without a bin stops everything after it, and nothing is destroyed.
-        let first = s.file("first.txt", b"1");
-        let last = s.file("last.txt", b"3");
-        let out = trash(&[first.clone(), shared, last.clone()]);
+        let out = hand_over(&together, &[wide(&first), wide(&shared), wide(&last)]);
         assert!(local.is_file(), "the file is gone: {out:?}");
         assert!(last.is_file(), "what came after the stop was not touched: {out:?}");
         match out {
@@ -2451,6 +2716,59 @@ mod tests {
                 assert_eq!(recycled, usize::from(is_gone(&first)), "the count is what actually went");
             }
             other => panic!("expected a stop, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn what_is_asked_for_must_fit_the_bin_all_of_it_together() {
+        const MB: u64 = 1024 * 1024;
+        let (big, small) = (Path::new(r"C:\w\big.iso"), Path::new(r"C:\w\small.txt"));
+        let too_large = |path: &Path, items: usize| Err(TrashError::TooLarge { path: path.to_path_buf(), items });
+        // Room to spare.
+        assert_eq!(fits(10 * MB, 3 * MB, 2, (big, 2 * MB)), Ok(()));
+        // One thing larger than the bin is named, however many came with it.
+        assert_eq!(fits(MB, 3 * MB + 10, 5, (big, 3 * MB)), too_large(big, 1));
+        // Each of them fits and all of them do not: that is said of them all.
+        assert_eq!(fits(MB, MB + MB / 5, 2, (small, MB * 3 / 5)), too_large(small, 2));
+        // As large as the bin is too large; a byte less is not.
+        assert_eq!(fits(MB, MB, 1, (big, MB)), too_large(big, 1));
+        assert_eq!(fits(MB, MB - 1, 1, (big, MB - 1)), Ok(()));
+        // A bin of no size holds nothing, not even an empty file.
+        assert_eq!(fits(0, 0, 1, (small, 0)), too_large(small, 1));
+    }
+
+    #[test]
+    fn a_folder_weighs_what_is_in_it_in_whole_clusters() {
+        let s = Scratch::new("weight");
+        s.file("album/empty.bin", b"");
+        s.file("album/one-byte.bin", b"x");
+        s.file("album/a-cluster.bin", &[0u8; 4096]);
+        s.file("album/and-a-byte.bin", &[0u8; 4097]);
+        s.file("album/inner/deep.bin", &[0u8; 10_000]);
+        let weigh = |rel: &str, cluster: u64| weight(&s.at(rel), cluster).expect("weigh");
+        // A file is its own size, rounded up to whole clusters.
+        assert_eq!(weigh("album/empty.bin", 4096), 0);
+        assert_eq!(weigh("album/one-byte.bin", 4096), 4096);
+        assert_eq!(weigh("album/a-cluster.bin", 4096), 4096);
+        assert_eq!(weigh("album/and-a-byte.bin", 4096), 8192);
+        // A folder is everything in it, and a cluster for each folder: two
+        // folders, then the four files that have anything in them, the last
+        // of which takes three clusters.
+        assert_eq!(weigh("album", 4096), 2 * 4096 + (4096 + 4096 + 8192 + 12_288));
+        assert_eq!(weigh("album", 1), 2 + (1 + 4096 + 4097 + 10_000));
+        // What is not there has no weight to give.
+        assert_eq!(weight(&s.at("nothing"), 4096).expect_err("missing").kind(), io::ErrorKind::NotFound);
+
+        // The drive this is on is found, and it has a name of its own.
+        let root = mounted_at(&s.at("album")).expect("the drive it is on");
+        let id = volume_id(&root).expect("a drive of this computer has a name");
+        assert!(id.starts_with('{') && id.ends_with('}'), "{id}");
+        assert!(cluster_of(&root) >= 512);
+        // And Windows has a size recorded for its bin. Without one, nothing
+        // on the drive could be deleted at all.
+        match bin_room(&root, &id) {
+            Some(room) => assert!(room > 0, "the bin of {id} has no size"),
+            None => assert!(!must_run(), "no size is recorded for the bin of {id}"),
         }
     }
 

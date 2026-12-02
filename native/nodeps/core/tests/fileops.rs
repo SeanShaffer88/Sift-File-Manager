@@ -304,6 +304,11 @@ fn a_delete_that_was_never_put_to_the_system_changes_nothing() {
         TrashError::WorkerGone,
         TrashError::Overloaded { in_flight: 16 },
         TrashError::UnsafePath { path: p("b.txt") },
+        // Settled before Windows is asked: no bin whose size can be read, and
+        // more than the bin can hold.
+        TrashError::NoBin { path: p("/w/b.txt") },
+        TrashError::TooLarge { path: p("/w/b.txt"), items: 1 },
+        TrashError::TooLarge { path: p("/w/b.txt"), items: 3 },
         TrashError::Os { code: 120 },
     ] {
         let id = delete_row(&mut h, 4);

@@ -1471,6 +1471,10 @@ impl App {
             }
             Err(e) => {
                 self.log.push(self.now_ms, "error", format!("delete: {e}"));
+                if let Some(path) = e.path() {
+                    // As above: the message names it briefly.
+                    self.log.push(self.now_ms, "error", format!("delete: {}", path.display()));
+                }
                 self.say(Level::Error, format!("Could not delete: {e}"));
                 // It was never put to the system, so nothing has changed and
                 // there is nothing to read again. A failure inside Sift is the
