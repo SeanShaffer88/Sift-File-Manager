@@ -24,13 +24,13 @@ snapshot to browse.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.4.0, the first
-with a right-click menu, and with a status bar that counts what is listed.
-1.3.0 was the first with file operations ([Changing files](#changing-files),
-below) and with the fix to the address bar; in it they are behind keys only.
-The Sift that 1.1.0 or 1.2.0 installs browses and opens files and changes
-nothing. `main` has two things since 1.4.0 that are not in a release:
-dragging, and *New folder* and *Paste* in the menu of every row.
+and 1.1.0 was given one afterwards. The latest release is 1.5.0, the first
+in which files can be dragged, and with *New folder* and *Paste* in the menu
+of every row. 1.4.0 was the first with a right-click menu, and with a status
+bar that counts what is listed. 1.3.0 was the first with file operations
+([Changing files](#changing-files), below) and with the fix to the address
+bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0 installs
+browses and opens files and changes nothing.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -96,7 +96,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.5.0, the number `main` carries: 516 on Linux and 561 on
+Counts are as of 1.5.0: 516 on Linux and 561 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -165,7 +165,7 @@ folder for *Open*, *Show in Explorer*, *Cut*, *Copy*, *Copy path*, *Rename*
 and *Delete to the Recycle Bin*. Right-click the empty part of the list for
 *New folder*, *Paste*, *Refresh*, *Select all*, *Show or hide hidden files*,
 and the folder's own *Show in Explorer* and *Copy path*. A list that fills
-the window has no empty part, so on `main` (not yet released) the menu of a
+the window has no empty part, so since 1.5.0 the menu of a
 row ends with *New folder* and *Paste into …*, which names the folder on
 screen: Explorer's *Paste* on a folder pastes into that folder, and Sift's
 pastes into the one on screen. A right-click on a
@@ -176,7 +176,7 @@ no key reaches the list under it, and if the rows under it change it closes.
 1.3.0 has no menu: in it the keys and the command palette (`Ctrl`+`K`) are
 the only way in.
 
-**By dragging** (on `main`, not yet released). Press on a file or a folder,
+**By dragging**, since 1.5.0. Press on a file or a folder,
 carry it over a folder, and let go: it is moved there. The folder can be a
 row of the list, a place in the sidebar, or a step of the address bar, and it
 lights up when it would take what is carried. A label at the pointer says
@@ -260,8 +260,9 @@ In rough order of how soon someone would notice:
   Recycle Bin of its drive. See [Changing files](#changing-files).
 - **A delete shows no progress and cannot be stopped.** Windows carries it out.
 - **Nothing can be dragged out of the window**, onto the desktop or into
-  Explorer. In 1.4.0 nothing can be dragged at all; on `main` it can inside
-  the window, and files can be dropped in from Explorer. The rest is first on
+  Explorer. Before 1.5.0 nothing can be dragged at all; since then it can
+  inside the window, and files can be dropped in from Explorer. The rest is
+  first on
   the [roadmap](../ROADMAP.md).
 - **The right-click menu has Sift's own commands only.** Explorer's entries
   are not in it: Open with, Send to, Properties, what other programs add.
@@ -270,7 +271,7 @@ In rough order of how soon someone would notice:
   `Shift`+`F10` opens one.
 - **In a folder that fills the window, most of the folder's own menu cannot
   be reached with the mouse.** It opens on the empty part of the list, and
-  such a folder has none. On `main` every row's menu has *New folder* and
+  such a folder has none. Since 1.5.0 every row's menu has *New folder* and
   *Paste*; in 1.4.0 it does not. *Select all*, *Show or hide hidden files*,
   and the folder's own *Show in Explorer* and *Copy path* are behind their
   keys or the command palette there.
