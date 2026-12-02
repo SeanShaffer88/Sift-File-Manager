@@ -8,8 +8,8 @@ plan and not a promise: nothing on it has a date.
 
 | | |
 |---|---|
-| Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Nobody had seen the menu on a screen when it was released, and no person has used a file operation yet. |
-| On `main`, not released | **1.4.1.** *New folder* and *Paste* in the menu of every row. In 1.4.0 they are only in the menu of the empty part of the list, and a folder that fills the window has no empty part. |
+| Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
+| On `main`, not released | **1.5.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. Nobody has dragged anything in a real window, and nothing can be dragged out of it. |
 | The release before | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
 | Before that | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
@@ -43,20 +43,44 @@ menu had not allowed for: the folder's own menu opens on the empty part of
 the list, and that folder has none. `main` now has *New folder* and *Paste*
 in the menu of every row (NATIVE.md, item 27).
 
-So the list stands, for whoever uses 1.4.0, with the menu added to it:
+After the pictures he said, in words, that clicking the menu's entries works,
+and that copy, paste and delete work. That is the first report of a person
+changing files with Sift, and it is ticked below as far as it goes. It does
+not say which way the paste was made, and it does not mention rename, a new
+folder, a move, or taking something back out of the Recycle Bin.
+
+`main` now has dragging as well (NATIVE.md, item 28), which nobody has done
+in a real window.
+
+So the list stands, for whoever uses what `main` has, with dragging added to
+it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
    - [x] a right-click on a row opens its menu at the pointer (seen once, on
          a folder, at 100% scale, on one machine)
-   - [ ] *Rename*, *Copy* and *Delete to the Recycle Bin* in that menu do
-         what they say
-   - [ ] *New folder* and *Paste* work from a menu: on `main`, at the end of
-         a row's menu; in 1.4.0, on the empty part of a list that has one
+   - [x] the menu's entries answer to a click, and copy, paste and delete
+         work (said of 1.4.0 by its author, in words. Which way the paste was
+         made is not said: 1.4.0 has it on `Ctrl`+`V`, in the palette, and in
+         the menu of the empty part of a list)
+   - [ ] *Rename* in that menu does what it says
+   - [ ] *New folder* and *Paste into …* at the end of a row's menu work
+   - [ ] a file dragged onto a folder in the list is moved into it: the
+         folder lights up, and a label at the pointer says *Move … to …*
+   - [ ] the same onto a place in the sidebar, and onto a step of the
+         address bar
+   - [ ] with `Ctrl` held it is a copy, and the label says so
+   - [ ] held at the bottom of a list longer than the window, a drag scrolls it
+   - [ ] `Esc` during a drag gives it up, and so does switching to another
+         window with `Alt`+`Tab`: nothing is moved
+   - [ ] dragging *Desktop* or *Pictures* is refused, and the label says why
+   - [ ] **files dragged from Explorer onto the window are copied into the
+         folder on screen.** This rests on the window toolkit and has been
+         seen by nobody (NATIVE.md, item 28)
    - [x] the status bar counts what is listed (seen once, in a folder with
          hidden items left out)
    - [ ] `F2` renames, `Esc` gives up, and a name that is taken is refused
    - [ ] `Ctrl`+`Shift`+`N` makes a folder and lets it be named
-   - [ ] `Del` sends to the Recycle Bin, and the item can be restored from there
+   - [ ] what was deleted can be restored from the Recycle Bin
    - [ ] `Ctrl`+`C` then `Ctrl`+`V` in the same folder makes `name - Copy`
    - [ ] **`Ctrl`+`V` works at all with files on the clipboard.** This is the
          one most likely not to (NATIVE.md, item 22). *Paste* in the palette
@@ -76,27 +100,35 @@ For the native shell. Each is its own piece of work, and the order is by what
 a person using it would miss first. The first person to use it expected a
 right-click menu and drag and drop before anything else: a file manager
 is used with the mouse, and 1.3.0 could be asked to change a file only by
-key. The menu came in 1.4.0. Drag and drop leads what is left.
+key. The menu came in 1.4.0, and dragging inside the window is on `main`.
+The rest of drag and drop leads what is left.
 
-1. **Drag and drop.** Inside the window first: onto a folder in the list, a
-   place in the sidebar, a step of the address bar. Then between Sift and
-   Explorer, in both directions.
-2. **Explorer's own entries in the right-click menu**: Open with, Send to,
+1. **Dragging out of Sift**, onto the desktop or into Explorer. And a drop
+   from Explorer that goes into the folder it was let go of over: today it
+   goes into the folder on screen, because the window toolkit says which
+   files arrived and not where. Both need Windows' own drag-and-drop
+   interfaces, written by hand, and neither can be tested without a window.
+2. **Windows' own folders, in every operation.** Desktop, Documents, Pictures
+   and the like are known to Windows by where they are. A drag does not move
+   them. Cut and paste still does, and so do rename and delete, as they have
+   since 1.3.0. Explorer does all of these by telling Windows as well. Sift
+   should do the same, or refuse.
+3. **Explorer's own entries in the right-click menu**: Open with, Send to,
    Properties, and what other programs add. The menu has Sift's commands
    only. The rest is the shell's `IContextMenu`, which is not written, and
    which cannot be tested without a window. With it: a menu on the sidebar
    and the address bar, and the Menu key. And a place for the folder's whole
    menu that is always on screen: in a list that fills the window, only
    *New folder* and *Paste* can be reached with the mouse.
-3. **Undo for rename, copy and move.** A delete can be taken back from the
+4. **Undo for rename, copy and move.** A delete can be taken back from the
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.
-4. **Names in every script.** Names outside Latin, Greek and Cyrillic are
+5. **Names in every script.** Names outside Latin, Greek and Cyrillic are
    drawn as empty boxes. The fix is the system's fonts as fallbacks, which
    needs no new dependency.
-5. **The time a frame takes, measured on a real device.** The 8 ms target is
+6. **The time a frame takes, measured on a real device.** The 8 ms target is
    not claimed for the native shell, because nothing measures the GPU's share.
-6. **Live refresh.** A folder another program changes is not read again
+7. **Live refresh.** A folder another program changes is not read again
    until `F5`.
 7. **Replacing, merging and deleting outright, when asked for.** All three are
    left out on purpose. Each needs a question put to the person, in a dialog

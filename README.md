@@ -19,8 +19,9 @@ On Windows there is also something to install: from 1.1.0 on, every
 which is a preview, and not the application described below, which runs from
 source as above. The native shell browses and opens files and, since 1.3.0,
 renames, copies, moves and deletes them: in 1.3.0 by key only, and since
-1.4.0 from a right-click menu as well. It has no drag and drop, and no
-person has used a file operation.
+1.4.0 from a right-click menu as well. On `main`, not yet released, files
+can be dragged inside the window and dropped into it from Explorer. Nothing
+can be dragged out of it.
 
 ![Sift](docs/shots/01-home.png)
 
@@ -391,8 +392,8 @@ For two releases nobody had. Then its author installed it at a Windows desktop,
 opened it and sent one screenshot, and the drive was missing from the address
 bar: a rounding error in a place every test had passed over. The fix is in
 1.3.0, and two more pictures, of 1.3.0, show the drive drawn; 1.1.0 and 1.2.0
-have the fault. Five pictures are all that anyone has reported, and nothing
-here measures the GPU. The
+have the fault. Five pictures and one sentence are all that anyone has
+reported, and nothing here measures the GPU. The
 layout is tested as geometry, not as pixels, and the 8 ms frame budget is
 **not** claimed for the native shell. Its window needs a graphics driver that
 offers Vulkan or OpenGL, which the CI runner's does not, so CI has never seen
@@ -400,11 +401,13 @@ the window open. File names outside Latin, Greek and Cyrillic are drawn as
 empty boxes.
 
 Since 1.3.0 it also changes files: rename, new folder, delete to the Recycle
-Bin, copy and move. **Nobody has used those.** The one person who has opened
-1.3.0 expected a right-click menu and drag and drop, and it has neither:
+Bin, copy and move. **One person has used them**, its author, who opened
+1.3.0 expecting a right-click menu and drag and drop and found neither:
 every file operation in it is behind a key. 1.4.0 has the menu. Two pictures
-of it show the menu open on a row and drawn as it was meant to be, and no
-entry of it chosen. The [roadmap](ROADMAP.md) begins with drag and drop. What
+of it show the menu open on a row and drawn as it was meant to be, and he has
+said since that its entries work, and that copy, paste and delete work.
+`main` has dragging, which nobody has done in a real window, and the
+[roadmap](ROADMAP.md) begins with what dragging still cannot do. What
 stands behind them is tests on a Windows machine, against the real Recycle Bin
 and the real clipboard, and one of those tests is the best argument here for
 writing them. It was written to ask a question and not to assert an answer:

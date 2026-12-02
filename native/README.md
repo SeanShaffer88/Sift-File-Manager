@@ -29,8 +29,8 @@ with a right-click menu, and with a status bar that counts what is listed.
 1.3.0 was the first with file operations ([Changing files](#changing-files),
 below) and with the fix to the address bar; in it they are behind keys only.
 The Sift that 1.1.0 or 1.2.0 installs browses and opens files and changes
-nothing. `main` has one change since 1.4.0 that is not in a release: *New
-folder* and *Paste* in the menu of every row.
+nothing. `main` has two things since 1.4.0 that are not in a release:
+dragging, and *New folder* and *Paste* in the menu of every row.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -86,17 +86,17 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 250 on Linux, 253 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 285 on Linux, 289 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
-| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 15 on Linux, 62 on Windows |
-| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 49 |
+| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 15 on Linux, 63 on Windows |
+| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 56 |
 | `.` (`sift-native`) | the command line, `--dump`, the window, and which backends it is given | core, fs, platform, render-egui, `eframe`; resgen to build | 14 |
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.4.1, the number `main` carries: 474 on Linux and 517 on
+Counts are as of 1.5.0, the number `main` carries: 516 on Linux and 561 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -176,6 +176,30 @@ no key reaches the list under it, and if the rows under it change it closes.
 1.3.0 has no menu: in it the keys and the command palette (`Ctrl`+`K`) are
 the only way in.
 
+**By dragging** (on `main`, not yet released). Press on a file or a folder,
+carry it over a folder, and let go: it is moved there. The folder can be a
+row of the list, a place in the sidebar, or a step of the address bar, and it
+lights up when it would take what is carried. A label at the pointer says
+what letting go would do: *Move 3 items to Documents*. Everything selected
+goes together. Within a drive it is a move and onto another drive a copy, as
+in Explorer; `Ctrl` makes it a copy and `Shift` a move. Held at the top or
+the bottom of the list, a drag scrolls it. `Esc` gives it up, and so does
+another mouse button or switching to another window. Files dragged from
+Explorer onto the window are copied into the folder on screen.
+
+- **A drag that ends within 150 ms of the press is taken for a slip**, and
+  moves nothing. There is no undo, and a file dropped into the next row by a
+  hand that moved during a click is not where anyone would look for it.
+- **A drag does not move the folders Windows keeps track of**: Desktop,
+  Documents, Downloads, Pictures, Music, Videos, the user's own folder,
+  AppData and the like, or a folder that holds one. Windows has an entry
+  saying where each is, and Sift would move the folder without changing it.
+  With `Ctrl` they are copied. Cut and paste, rename and delete do not check
+  this yet.
+- **Files from Explorer are always copied, and always into the folder on
+  screen**, wherever in the window they are let go of. Sift is told which
+  files arrived and not where.
+
 - **Nothing is replaced.** A taken name gets the next free one,
   `report (2).pdf`. A copy pasted beside its original is `report - Copy.pdf`.
   A rename onto a taken name is refused. There is no "replace" and no "merge":
@@ -235,9 +259,10 @@ In rough order of how soon someone would notice:
   and so no deleting on a network place, and none of anything larger than the
   Recycle Bin of its drive. See [Changing files](#changing-files).
 - **A delete shows no progress and cannot be stopped.** Windows carries it out.
-- **No drag and drop.** The first person to open Sift expected it, and a
-  right-click menu. The menu came in 1.4.0; drag and drop is first on the
-  [roadmap](../ROADMAP.md).
+- **Nothing can be dragged out of the window**, onto the desktop or into
+  Explorer. In 1.4.0 nothing can be dragged at all; on `main` it can inside
+  the window, and files can be dropped in from Explorer. The rest is first on
+  the [roadmap](../ROADMAP.md).
 - **The right-click menu has Sift's own commands only.** Explorer's entries
   are not in it: Open with, Send to, Properties, what other programs add.
   Those need the shell's `IContextMenu`, which is not written. There is no
@@ -306,8 +331,18 @@ with the real fonts. Then its author sent a picture of 1.4.0 with the menu
 open on a row, and it is drawn as it was meant to be. The same picture showed
 what no test had asked about: a list that fills the window has no empty part,
 so the folder's own menu could not be reached in it
-([NATIVE.md](../docs/NATIVE.md), item 27). **No entry of the menu has been
-reported chosen.**
+([NATIVE.md](../docs/NATIVE.md), item 27). He has since said that clicking
+its entries works, and that copy, paste and delete work.
+
+**Dragging: tested from the press to the request, and done by nobody.** When
+a press is still a click, what is carried, each place it can and cannot be
+put down, each way of giving it up, the list scrolling under it, and files
+arriving from another program: 32 tests in the core, and 7 more through the
+window toolkit's own input. 13 were checked by breaking the code they guard.
+The label and the lit folder were looked at in pictures drawn from the layout
+with the real fonts. **Nobody has dragged anything in a real window**, and
+that the toolkit hands over files dropped from Explorer was read in its
+source and not seen.
 
 **Not compiled here at all.** The window itself: `eframe`, the event loop and
 the GPU. `src/main.rs` is type-checked locally against a stand-in with the same
@@ -338,9 +373,10 @@ bar was counting what it did not list, which is fixed in 1.4.0 (item 25).
 Of 1.4.0 he sent two more, of the home folder with the right-click menu open
 and without. The menu and the new status line are as they were meant to be,
 and the list fills the window (item 27).
-Five pictures of two folders on one machine is all that is. Nothing in use
-has been reported on: no key, no opened file, no entry of the menu, no other
-display scale, and no file operation. The layout is
+Five pictures of two folders on one machine is all that is. In words he has
+added that the menu's entries work, and that copy, paste and delete work.
+Nothing else in use has been reported on: no key, no opened file, no rename,
+no drag, no other display scale. The layout is
 otherwise tested as geometry — what is drawn, where, and in which colour role —
 not as pixels, so treat the visual design as barely proven. The GPU's share of
 a frame is not measured at all; the harness cannot see it.

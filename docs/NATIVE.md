@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.4.1 on `main`, which is not a release; the latest release is
+**Version:** 1.5.0 on `main`, which is not a release; the latest release is
 1.4.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
@@ -56,11 +56,14 @@ The registry still has 40 commands, because the menu adds none. The count is
 472 on Linux and 515 on Windows. It was released before any person had seen
 the menu on a screen.
 
-1.4.1 is the number `main` carries now, and it is not released. It is one
-change, found when the author of Sift opened 1.4.0 and sent two pictures of
-it: New folder and Paste are in the menu of every row, because a list that
-fills the window has no empty part to right-click (item 27). The count is 474
-on Linux and 517 on Windows.
+1.5.0 is the number `main` carries now, and it is not released. It has
+dragging inside the window, and files dragged in from another program are
+copied into the folder on screen (item 28). It also has what the author of
+Sift found by opening 1.4.0 and sending two pictures of it: New folder and
+Paste are in the menu of every row, because a list that fills the window has
+no empty part to right-click (item 27). The registry still has 40 commands:
+a drag asks for the move or the copy that paste already asks for. The count
+is 516 on Linux and 561 on Windows.
 
 ## The rules it is built on
 
@@ -232,12 +235,18 @@ meant to be. They are also of a list that fills the window, in which the
 folder's own menu could not be reached (item 27). No entry of the menu was
 chosen in either.
 
+After them he said, in words, that clicking the menu's entries works, and
+that copy, paste and delete work. That is the first report of a person
+changing files with Sift.
+
 That is the weakest of the three sources and the only one that has looked. It
-is five pictures: one machine, one graphics card, one display scale, two
-folders, nothing in motion. Getting from the first folder to the second took a
-click or a key, and it worked, and so did one right-click. Nothing else in
-use has been reported, and no
-person has changed a file with Sift. Of the setup program the same person has said two things:
+is five pictures and one sentence: one machine, one graphics card, one
+display scale, two folders, nothing in motion. Getting from the first folder
+to the second took a click or a key, and it worked, and so did one
+right-click. Of the file operations, copy, paste and delete are said to
+work. Which way the paste was made is not said, and rename, a new folder, a
+move, and the way back out of the Recycle Bin have not been reported on.
+Nobody has dragged anything. Of the setup program the same person has said two things:
 that he installed Sift with it, and that Windows gave no warning first. These
 documents had said that Windows would warn. Nothing else about that run has
 been reported: not how the dialogs read, nor updating, nor removing.
@@ -751,6 +760,55 @@ Most of what follows was found by running something rather than by reading it.
     one and done the other. That was the reason item 26 gave for leaving
     Paste out of a row's menu, and it was a reason to say where, not a reason
     to leave it out. The rest of the folder's menu still needs an empty part.
+28. **Dragging, and what had to be decided before a press could be one.**
+    Letting go over a folder asks for the move or the copy that paste asks
+    for, so nothing about carrying it out is new. What is new is everything
+    before that, and each of these was a choice:
+    - *A press on a selected row waits for the button to come up.* A click on
+      one of several selected rows selects it alone, and a drag from it
+      carries all of them, and both begin with the same press. So the others
+      stay selected while the button is down. The same for `Ctrl` on a
+      selected row, which leaves the selection when the button comes up.
+    - *Losing the window is not a release.* The button's release goes to
+      whichever window took the keyboard. The adapter used to make one up, so
+      that a scrollbar being dragged would be let go of. A made-up release is
+      now a drop, of files, wherever the pointer happened to be. It is
+      reported as a cancel, and a cancel puts nothing down.
+    - *A drag that ends within 150 ms of the press is a slip.* A hand that
+      moves during a click can carry a file onto the next row, and if that
+      row is a folder the file is gone from the list. There is no undo.
+    - *The folders Windows keeps track of are not moved.* Desktop, Documents,
+      Pictures and the rest have entries that say where they are, and
+      Explorer changes the entry when it moves one. Sift would move only the
+      folder. The platform layer asks Windows which they are, and a drag does
+      not move one, or a folder that holds one. It still copies them. The
+      folder most people open first holds nearly all of them, and a drag is
+      the easiest way there is to move a folder without meaning to. Cut and
+      paste, rename and delete do not check yet.
+    - *What is lit is what a release would be given.* The folder under the
+      pointer is found in the finished hit map, after everything else is laid
+      out, and asked whether it would take what is carried. The same question
+      is asked again when the button comes up.
+    - *Held at the top or the bottom, a drag scrolls the list.* The first
+      folder anyone tried Sift on has most of its folders below the window.
+    - *Within a drive it moves and onto another it copies*, as in Explorer,
+      read from how the two paths are written. `Ctrl` and `Shift` decide
+      otherwise, and are read when the button comes up.
+
+    Files from another program are a different mechanism with the same end.
+    The window toolkit registers the window with Windows as somewhere to
+    drop files, unless told not to, and Sift had never told it anything: so
+    every version until this one showed the copy pointer over its window and
+    then did nothing with the files. That is from reading the toolkit's
+    source. It reports which files were let go of and not where, and it
+    answers "copy" to the program they came from, so they are copied, into
+    the folder on screen, wherever in the window they land.
+
+    Dragging out of the window is not done. It needs Windows' own
+    drag-and-drop interfaces, which the toolkit does not offer.
+
+    Nobody has dragged anything in a real window. It was looked at in
+    pictures (item 21).
 
 ## What is deliberately not done
 
@@ -785,8 +843,9 @@ The ones that shape what comes next:
   the publisher is unknown. It did not for the one person who has run it.
 - **A person using it.** One person has installed it, opened it three times,
   and sent five pictures, which found items 19, 25, 26 and 27. One of them
-  shows the right-click menu open. No file operation has been used by anyone,
-  by key or by menu. The layout
+  shows the right-click menu open. He has said that the menu's entries work
+  and that copy, paste and delete work, and nothing more than that about any
+  file operation. Nobody has dragged anything. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.
