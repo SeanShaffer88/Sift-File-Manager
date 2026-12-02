@@ -223,6 +223,28 @@ impl Column {
     }
 }
 
+impl Column {
+    /// The least width, in logical pixels, at which a column still shows what
+    /// it holds. For the size, the date and the kind that is the widest thing
+    /// they say with its padding and a little over: `1023 MB` is 47 wide at
+    /// 100%, `59 min ago` is 60 and `Folder` is 33. A share of a narrow window
+    /// comes to less, and then the layout makes it up from the tags and the
+    /// name ([`crate::layout::Metrics::column`]).
+    ///
+    /// The name can be shortened and still be read, and has an ellipsis to say
+    /// so. A size cut off at its left cannot: `118 MB` with its first digit
+    /// gone is `18 MB`, which looks like a size and is the wrong one.
+    pub fn min_width(self) -> f32 {
+        match self {
+            Column::Name => 96.0,
+            Column::Size => 60.0,
+            Column::Modified => 72.0,
+            Column::Kind => 48.0,
+            Column::Tags => 0.0,
+        }
+    }
+}
+
 /// How many tag chips a row shows before it says `+n`.
 pub const MAX_CHIPS: usize = 2;
 

@@ -101,12 +101,48 @@ impl Metrics {
         (Metrics::content_height(len) - f64::from(self.rows.h)).max(0.0)
     }
 
+    /// The width of each column, in the order of [`Column::ALL`].
+    ///
+    /// Each gets its share of the row. Where that share would be too narrow
+    /// for what the size, the date or the kind has to show, those three are
+    /// brought up to the least they need, and the difference comes out of the
+    /// tags first and then out of the name. In a window that is half a screen
+    /// wide the size's share is narrower than `118 MB`, which used to be drawn
+    /// with its first digit cut off.
+    fn column_widths(&self) -> [f32; 5] {
+        let inner_w = (self.rows.w - 2.0 * PAD).max(0.0);
+        let shares = Column::ALL.map(|c| inner_w * c.fraction());
+        let mut widths = shares;
+        let mut short = 0.0f32;
+        for (width, column) in widths.iter_mut().zip(Column::ALL) {
+            let least = column.min_width();
+            if matches!(column, Column::Size | Column::Modified | Column::Kind) && *width < least {
+                short += least - *width;
+                *width = least;
+            }
+        }
+        for giver in [Column::Tags, Column::Name] {
+            for (width, column) in widths.iter_mut().zip(Column::ALL) {
+                if column == giver {
+                    let give = (*width - column.min_width()).max(0.0).min(short);
+                    *width -= give;
+                    short -= give;
+                }
+            }
+        }
+        if short > 0.0 {
+            // Narrower than the least of everything put together, which no
+            // window Sift opens is. The shares stand, and things are cut.
+            return shares;
+        }
+        widths
+    }
+
     /// The horizontal extent of a column, spanning the rows area vertically.
     pub fn column(&self, col: Column) -> Rect {
-        let inner_w = (self.rows.w - 2.0 * PAD).max(0.0);
+        let widths = self.column_widths();
         let mut x = self.rows.x + PAD;
-        for c in Column::ALL {
-            let w = inner_w * c.fraction();
+        for (w, c) in widths.into_iter().zip(Column::ALL) {
             if c == col {
                 return Rect::new(x, self.rows.y, w, self.rows.h);
             }

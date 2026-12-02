@@ -756,6 +756,69 @@ fn a_trail_with_room_is_drawn_whole_at_every_display_scale() {
     assert!(wrong.is_empty(), "crumbs not drawn as they are named: {wrong:?}");
 }
 
+/// A folder whose rows hold the widest thing each narrow column has to show:
+/// four digits of megabytes, two of minutes, and the longest word for a kind.
+fn widest() -> MemFs {
+    let mut fs = MemFs::default();
+    fs.dirs.insert(
+        PathBuf::from("/w"),
+        vec![
+            Entry::dir("Folder with a long enough name to be shortened", Some(T0 - 59 * 60_000)),
+            Entry::file("film.mkv", Some(1023 * 1024 * 1024), Some(T0 - 11 * 30 * 86_400_000)),
+            Entry::file("bundle.zip", Some(123_456_789), Some(T0 - 23 * 3_600_000)),
+            Entry::file("photo.png", Some(1023 * 1024), Some(T0 - 29 * 86_400_000)),
+            Entry::file("small.rs", Some(1023), Some(T0 - 1_000)),
+        ],
+    );
+    fs
+}
+
+/// A size is drawn against the right of its column and clipped to it. With a
+/// share of a narrow window that was less than the number is wide, and what
+/// was cut off was its first digit: a file of 118 MB read `18 MB`, which looks
+/// like a size and is the wrong one. The window can be made 420 wide, and half
+/// of a laptop's screen is under 700.
+#[test]
+fn a_narrow_window_does_not_cut_into_a_size_a_date_or_a_kind() {
+    let cells = [
+        "\u{2014}", "1023 MB", "118 MB", "1023 KB", "1023 B", // sizes
+        "59 min ago", "11 mo ago", "23 h ago", "29 d ago", "just now", // dates
+        "Folder", "Image", "File", "Code", "Zip", // kinds
+    ];
+    let mut wrong = Vec::new();
+    for scale in SCALES {
+        for width in [420.0, 480.0, 559.0, 560.0, 620.0, 683.0, 760.0, 960.0, 1180.0] {
+            let mut rig = Rig::new(widest());
+            rig.ctx.set_pixels_per_point(scale);
+            rig.size = vec2(width, 400.0);
+            rig.frame(Vec::new());
+            let out = rig.frame(Vec::new());
+            let mut seen = 0;
+            for s in &out.shapes {
+                let Shape::Text(t) = &s.shape else { continue };
+                let text = t.galley.text();
+                if !cells.contains(&text) {
+                    continue;
+                }
+                seen += 1;
+                let ink = t.visual_bounding_rect();
+                if ink.left() < s.clip_rect.left() - 0.01 || ink.right() > s.clip_rect.right() + 0.01 {
+                    wrong.push(format!(
+                        "{text:?} at {width} wide, scale {scale}: ink {:.1}..{:.1}, room {:.1}..{:.1}",
+                        ink.left(),
+                        ink.right(),
+                        s.clip_rect.left(),
+                        s.clip_rect.right()
+                    ));
+                }
+            }
+            // Five rows of three cells each; fewer means this looked at nothing.
+            assert_eq!(seen, 15, "at {width} wide, scale {scale}: {:?}", texts(&out));
+        }
+    }
+    assert!(wrong.is_empty(), "cut off: {wrong:#?}");
+}
+
 #[test]
 fn frame_times_are_recorded_for_the_diagnostics_panel() {
     let mut rig = Rig::new(sample());
