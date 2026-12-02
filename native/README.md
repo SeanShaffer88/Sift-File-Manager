@@ -23,7 +23,8 @@ snapshot to browse.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards.
+and 1.1.0 was given one afterwards. The latest release is 1.2.0. What `main`
+has gained since, a fix to the address bar, is not in a release yet.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -38,9 +39,10 @@ apps, or with `uninstall.exe`. Without a person: `--quiet` installs,
 written and writes nothing. Exit codes are 0 done, 1 failed, 2 not understood,
 3 cancelled.
 
-**It is not code-signed**, so Windows will say it does not know the publisher
-and ask before running it. There is no choice of folder and no install for all
-users.
+**It is not code-signed**, so Windows may say it does not know the publisher
+and ask before running it: choose *More info*, then *Run anyway*. The one
+person who has reported installing it saw no such warning. There is no choice
+of folder and no install for all users.
 
 To build the setup program yourself, on Windows:
 `pwsh .github/scripts/build-installer.ps1` leaves it in
@@ -78,17 +80,18 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 160 on Linux, 163 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 164 on Linux, 167 on Windows |
 | `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 63 on Linux, 62 on Windows |
 | `platform` | shell verbs, clipboard, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 13 on Linux, 38 on Windows |
-| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 33 |
+| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 36 |
 | `.` (`sift-native`) | the command line, `--dump`, and the window | core, fs, platform, render-egui, `eframe`; resgen to build | 12 on Linux, 11 on Windows |
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.2.0, 319 on Linux and 344 on Windows, as CI ran them;
+Counts are as of 1.2.1, the number `main` carries: 326 on Linux and 351 on
+Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
 names that are not Unicode on one side; drive letters and shares, the hidden
@@ -206,13 +209,23 @@ shortcut, installs again to see that nothing is rewritten, tries to update and
 to remove while the program is held open, updates, and removes; then does it
 once more through the dialogs, read and answered through the interface a screen
 reader uses. What installing means is also tested on Linux, against a machine
-made of temporary folders. **No person has run it.**
+made of temporary folders. **One person has run it:** its author installed
+Sift with it at a Windows desktop, and says Windows gave no warning first.
+Nothing else about that run has been reported.
 
-**Not verified by anyone.** How it looks. No person has run this on a Windows
-desktop, and there is no display where it was written. The layout is tested as
-geometry — what is drawn, where, and in which colour role — not as pixels. Treat
-the visual design as unproven. The same goes for the GPU's share of a frame,
-which the harness cannot see.
+**Seen once.** How it looks. There is no display where it was written, and for
+two releases nobody had seen the window. The day 1.2.0 was released, its author
+installed it at a Windows desktop, opened it, and sent a screenshot: a home
+folder listed, drawn through Vulkan on an NVIDIA graphics card at 100% scale,
+and laid out as the layout says it should be, except that the drive was missing
+from the address bar. That was a rounding error every test had passed over. It
+is in 1.1.0 and 1.2.0; the fix is on `main` and not yet in a release
+([NATIVE.md](../docs/NATIVE.md), item 19). One picture of one folder on one
+machine is all that is. Nothing in motion has been watched by
+anyone: no key, no click, no opened file, no other display scale. The layout is
+otherwise tested as geometry — what is drawn, where, and in which colour role —
+not as pixels, so treat the visual design as barely proven. The GPU's share of
+a frame is not measured at all; the harness cannot see it.
 
 The toolchain used locally was an unofficial repackaging of Rust 1.100.1, run in
 a sandbox with no network and no access to this repository. Its results are a

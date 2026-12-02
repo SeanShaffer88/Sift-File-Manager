@@ -186,6 +186,13 @@ pub fn text_width(m: &mut dyn TextMeasure, text: &str, size: f32) -> f32 {
 
 /// `text` if it fits in `max_w`, otherwise as much of it as fits followed by an
 /// ellipsis. Borrowed when nothing had to be cut.
+///
+/// `max_w` is exact: text a millionth of a pixel wider than it is cut like any
+/// other. So `max_w` has to be room the layout really has, never a figure worked
+/// back from the width of `text` itself. In floating point `(w + pad) - pad` is
+/// not always `w`, and a label handed its own width that way is sometimes cut,
+/// and when it is short, dropped. Text that is to be drawn at its own width
+/// needs no fitting; and text given exactly [`text_width`] of room does fit.
 pub fn fit<'a>(m: &mut dyn TextMeasure, text: &'a str, size: f32, max_w: f32) -> Cow<'a, str> {
     const ELLIPSIS: char = '\u{2026}';
     if max_w <= 0.0 {
@@ -261,6 +268,47 @@ mod tests {
         assert_eq!(fit(&mut m, "ab cdefgh", 12.0, 24.0), "ab\u{2026}");
         // Multi-byte characters are cut on a boundary.
         assert_eq!(fit(&mut m, "日本語のファイル", 12.0, 30.0), "日本語の\u{2026}");
+    }
+
+    /// A different width for every character and none of them round: what a
+    /// font gives, and what `FixedMeasure` does not.
+    struct Uneven;
+
+    impl TextMeasure for Uneven {
+        fn advance(&mut self, ch: char, size: f32) -> f32 {
+            size * (300 + (ch as u32).wrapping_mul(37) % 500) as f32 / 1000.0
+        }
+    }
+
+    #[test]
+    fn text_given_exactly_its_own_width_fits_whatever_the_font() {
+        let mut m = Uneven;
+        for text in ["C:\\", "/", "w", "Users", "Program Files", "statement-of-work.md", "日本語のファイル"] {
+            for size in [10.5f32, 11.5, 12.0, 13.0, 14.0] {
+                let width = text_width(&mut m, text, size);
+                assert!(matches!(fit(&mut m, text, size, width), Cow::Borrowed(t) if t == text), "{text:?} at {size}");
+            }
+        }
+    }
+
+    /// The other half, and the reason `fit` must not be handed a width worked
+    /// back from the text: adding padding and taking it off again does not
+    /// always give the width back, and then the text no longer fits.
+    #[test]
+    fn a_width_worked_back_from_the_text_is_sometimes_a_hair_short() {
+        let mut m = Uneven;
+        let mut short = 0;
+        for letter in 'A'..='Z' {
+            let text = format!("{letter}:\\");
+            let width = text_width(&mut m, &text, 13.0);
+            let round_trip = (width + 16.0) - 16.0;
+            assert!((round_trip - width).abs() < 0.0001, "{text}: {width} came back as {round_trip}");
+            if round_trip < width {
+                short += 1;
+                assert_ne!(fit(&mut m, &text, 13.0, round_trip), text, "{text} is cut by a hair");
+            }
+        }
+        assert!(short > 0, "no drive lost a hair, so this test shows nothing");
     }
 
     #[test]
