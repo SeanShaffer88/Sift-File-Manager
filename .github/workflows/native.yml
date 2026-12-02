@@ -28,6 +28,23 @@ name: native
 #             length of the listing.
 #   checks    `unsafe` appears in exactly one file, the std-only lockfile names no
 #             registry, and the finished .exe really carries its icon and manifest.
+#   installer the setup program is built with the program inside it, and both
+#             need nothing from the machine but Windows itself.
+#   setup     Sift is installed on the runner with that setup program, what
+#             arrived is compared with what was sent, and it is removed again:
+#             unattended, and through its dialogs.
+#
+# This workflow is also how a release is made, and the only way one is. Every
+# release carries a setup program; the way to keep a rule like that is to leave
+# no other way to do it. Pushing a tag vX.Y.Z runs everything above on that
+# commit, and only if all of it passes does the last job create the release,
+# with the setup program this run built and installed already attached. A
+# release made by hand would have to remember; this one cannot forget.
+#
+# A release published before there was a setup program gets one by running this
+# workflow by hand with that release's tag (`installer_for`): the Windows job
+# builds a setup program around that release's own program, puts it through the
+# same checks, and the last job attaches it.
 #
 # Every checking step runs to the end even when an earlier one has failed, and a
 # final step turns the collected results into the job's verdict. A run costs
@@ -42,6 +59,8 @@ name: native
 on:
   push:
     branches: [main, 'arena/**']
+    # A tag is a release. The paths below do not apply to a tag: it always runs.
+    tags: ['v*']
     paths:
       - 'native/**'
       - 'assets/**'
@@ -52,6 +71,15 @@ on:
       - 'test/native-profile.test.mjs'
       - 'test/native-e2e.test.mjs'
       - 'test/icons.test.mjs'
+      # What goes into the setup program besides the program, and what a release
+      # is checked against: the version, the licences, the notes.
+      - 'package.json'
+      - 'LICENSE'
+      - 'tools/set-version.mjs'
+      - 'tools/third-party-notices.mjs'
+      - 'test/version.test.mjs'
+      - 'test/third-party-notices.test.mjs'
+      - 'docs/releases/**'
       # The check scripts are part of this workflow. Without them here, a commit that
       # changes only a check triggers nothing, so the change is never exercised —
       # which is how a broken check stays green.
@@ -66,16 +94,31 @@ on:
       - 'test/native-profile.test.mjs'
       - 'test/native-e2e.test.mjs'
       - 'test/icons.test.mjs'
+      - 'package.json'
+      - 'LICENSE'
+      - 'tools/set-version.mjs'
+      - 'tools/third-party-notices.mjs'
+      - 'test/version.test.mjs'
+      - 'test/third-party-notices.test.mjs'
+      - 'docs/releases/**'
       - '.github/scripts/**'
       - '.github/workflows/native.yml'
   workflow_dispatch:
+    inputs:
+      installer_for:
+        description: 'Give an earlier release its setup program: the tag of a release published without one, such as v1.1.0. Leave empty for an ordinary run.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 concurrency:
-  group: native-${{ github.ref }}
-  cancel-in-progress: true
+  # A request for an earlier release's setup program is its own run: it must not
+  # cancel, or be cancelled by, an ordinary run on the same branch.
+  group: native-${{ github.ref }}-${{ github.event.inputs.installer_for }}
+  # A release is never abandoned half-way to make room for another run.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   CARGO_TERM_COLOR: never
@@ -85,8 +128,9 @@ jobs:
     name: windows-latest
     runs-on: windows-latest
     # A dialog box on a machine with nobody at it would otherwise hold the job
-    # for six hours. Nothing here should come close to this.
-    timeout-minutes: 45
+    # for six hours. Nothing here should come close to this; the longest run is
+    # the one that also builds an earlier release from nothing.
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -143,6 +187,23 @@ jobs:
           # Each of the three is attempted whatever the others did; the step
           # fails at the end if any of them did.
           bad=""
+          # The committed lockfile must already describe this workspace exactly.
+          # When our own packages change — a new crate, a new version — it has
+          # to be edited where there is no registry to resolve against, and
+          # cargo's only word on a mistake is "needs to be updated". So a
+          # lockfile that does not match fails this step, and is then repaired
+          # for the rest of the run: our own packages only, nothing third-party
+          # moves. The repaired file is published with the log, to be committed
+          # byte for byte, and the run still says everything else it has to say.
+          if [ -n "$locked" ] && ! cargo metadata --format-version 1 --locked > /dev/null 2> "$RUNNER_TEMP/lock.err"; then
+            echo "FAIL: native/Cargo.lock does not describe this workspace:" | tee -a ../ci.log
+            tee -a ../ci.log < "$RUNNER_TEMP/lock.err"
+            echo "--- repairing it for this run: cargo update --workspace" | tee -a ../ci.log
+            cargo update --workspace 2>&1 | tee -a ../ci.log || true
+            git diff -- Cargo.lock | head -n 300 | tee -a ../ci.log
+            echo "The repaired file is beside this log as ci-<os>.Cargo.lock. Commit that." | tee -a ../ci.log
+            bad="$bad lockfile"
+          fi
           echo "=== outer: clippy, everything it has to say ===" | tee -a ../ci.log
           cargo clippy --workspace --all-targets $locked 2>&1 | tee -a ../ci.log || bad="$bad clippy-could-not-run"
           echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
@@ -243,7 +304,100 @@ jobs:
         # a check nobody can fix.
         run: |
           set -o pipefail
-          pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 2>&1 | tee -a ci.log
+          version="$(node -p "require('./package.json').version")"
+          pwsh -NoProfile -NonInteractive -File .github/scripts/check-pe-resources.ps1 -Version "$version" 2>&1 | tee -a ci.log
+
+      - name: Build the setup program
+        id: installer
+        continue-on-error: true
+        # On every run, not only for a release: a release must not be the first
+        # time any of this is tried. The setup program is built with the program
+        # inside it; then the finished files are read, because each thing below
+        # is a setting that can be lost without anything else noticing.
+        #
+        #   resources  the setup program has its icon, and the manifest that
+        #              gives it real dialogs and keeps Windows from elevating it.
+        #   imports    neither program needs the C runtime as a DLL, which a
+        #              clean Windows does not have.
+        #   0x800      the setup program's libraries are loaded from the Windows
+        #              system folder only. It is run from the downloads folder.
+        run: |
+          set -o pipefail
+          check() { pwsh -NoProfile -NonInteractive -File "$@" 2>&1 | tee -a ci.log; }
+          bad=""
+          echo "=== setup program: build ===" | tee -a ci.log
+          check .github/scripts/build-installer.ps1 || bad="$bad build"
+          setup="$(ls native/target/installer/Sift-Setup-*-x64.exe 2>/dev/null | head -n 1 || true)"
+          if [ -z "$setup" ]; then
+            echo "FAIL: no setup program was built" | tee -a ci.log
+            exit 1
+          fi
+          echo "=== setup program: resources ===" | tee -a ci.log
+          version="$(node -p "require('./package.json').version")"
+          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" -Version "$version" || bad="$bad resources"
+          echo "=== what the programs need from the machine ===" | tee -a ci.log
+          check .github/scripts/check-pe-imports.ps1 -Exe native/target/release/sift.exe || bad="$bad sift-imports"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -DependentLoadFlags 2048 || bad="$bad setup-imports"
+          # The notices travel back with the log: they are what a person would
+          # want to read, and they are only ever generated here.
+          mkdir -p ci-extra
+          cp native/target/installer/payload/THIRD-PARTY-NOTICES.txt ci-extra/ || true
+          if [ -n "$bad" ]; then echo "setup program failed:$bad" | tee -a ci.log; exit 1; fi
+
+      - name: Install Sift with it, and remove it again
+        id: setup
+        continue-on-error: true
+        # A dialog that nobody answers would otherwise hold the job until its
+        # own limit. The script gives each one a minute; this is the backstop.
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          echo "=== setup program: install, update, remove ===" | tee -a ci.log
+          pwsh -NoProfile -NonInteractive -File .github/scripts/check-installer.ps1 2>&1 | tee -a ci.log
+
+      - name: Check out the earlier release
+        if: github.event.inputs.installer_for != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.installer_for }}
+          path: earlier
+
+      - name: A setup program for the earlier release
+        id: earlier
+        if: github.event.inputs.installer_for != ''
+        continue-on-error: true
+        timeout-minutes: 30
+        # That release's own program, licence and version, inside this
+        # checkout's setup program, and through the same checks as above.
+        env:
+          INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
+        run: |
+          set -o pipefail
+          check() { pwsh -NoProfile -NonInteractive -File "$@" 2>&1 | tee -a ci.log; }
+          echo "=== setup program for $INSTALLER_FOR ===" | tee -a ci.log
+          if ! [[ "$INSTALLER_FOR" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "FAIL: '$INSTALLER_FOR' is not a release tag of the form v1.2.3" | tee -a ci.log
+            exit 1
+          fi
+          if [ ! -f earlier/native/Cargo.toml ]; then
+            echo "FAIL: $INSTALLER_FOR has no native program in it, so there is nothing for a setup program to install" | tee -a ci.log
+            exit 1
+          fi
+          out=native/target/installer-earlier
+          bad=""
+          check .github/scripts/build-installer.ps1 -ProgramFrom earlier -Out "$out" || bad="$bad build"
+          setup="$out/Sift-Setup-${INSTALLER_FOR#v}-x64.exe"
+          if [ ! -f "$setup" ]; then
+            echo "FAIL: $setup was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
+            exit 1
+          fi
+          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" -Version "${INSTALLER_FOR#v}" || bad="$bad resources"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$out/payload/sift.exe" || bad="$bad sift-imports"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -DependentLoadFlags 2048 || bad="$bad setup-imports"
+          mkdir -p ci-extra/earlier
+          cp "$out/payload/THIRD-PARTY-NOTICES.txt" ci-extra/earlier/ || true
+          check .github/scripts/check-installer.ps1 -Dir "$out" -Extra ci-extra/earlier || bad="$bad install"
+          if [ -n "$bad" ]; then echo "setup program for $INSTALLER_FOR failed:$bad" | tee -a ci.log; exit 1; fi
 
       - name: Collect the results
         # The steps above each ran to the end. This is where their results become
@@ -262,6 +416,13 @@ jobs:
           check bench     "${{ steps.bench.outcome }}"
           check boundary  "${{ steps.boundary.outcome }}"
           check resources "${{ steps.resources.outcome }}"
+          check installer "${{ steps.installer.outcome }}"
+          check setup     "${{ steps.setup.outcome }}"
+          # Only when it was asked for; otherwise it did not run, and that is
+          # not a failure.
+          if [ -n "${{ github.event.inputs.installer_for }}" ]; then
+            check earlier "${{ steps.earlier.outcome }}"
+          fi
           if [ -n "$failed" ]; then
             echo "FAILED:$failed" | tee -a ci.log
             echo "failed=$failed" >> "$GITHUB_OUTPUT"
@@ -277,6 +438,7 @@ jobs:
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
         run: bash .github/scripts/push-log.sh windows
 
       - name: Upload the binary
@@ -286,6 +448,24 @@ jobs:
         with:
           name: sift-native-windows
           path: native/target/release/sift.exe
+          if-no-files-found: error
+
+      - name: Upload the setup program
+        # The same file the steps above installed with. On a tag, this is what
+        # the release job attaches.
+        if: always() && steps.results.outputs.failed == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sift-setup-windows
+          path: native/target/installer/Sift-Setup-*-x64.exe
+          if-no-files-found: error
+
+      - name: Upload the earlier release's setup program
+        if: always() && steps.results.outputs.failed == '' && github.event.inputs.installer_for != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sift-setup-earlier
+          path: native/target/installer-earlier/Sift-Setup-*-x64.exe
           if-no-files-found: error
 
       - name: Verdict
@@ -348,6 +528,17 @@ jobs:
           if [ -f Cargo.lock ]; then locked="--locked"; else locked=""; fi
           echo "=== outer: lockfile ${locked:-NOT COMMITTED - resolving fresh} ===" | tee -a ../ci.log
           bad=""
+          # As on Windows: a lockfile that does not match fails the step, and is
+          # repaired so that the rest of the run can still be read.
+          if [ -n "$locked" ] && ! cargo metadata --format-version 1 --locked > /dev/null 2> "$RUNNER_TEMP/lock.err"; then
+            echo "FAIL: native/Cargo.lock does not describe this workspace:" | tee -a ../ci.log
+            tee -a ../ci.log < "$RUNNER_TEMP/lock.err"
+            echo "--- repairing it for this run: cargo update --workspace" | tee -a ../ci.log
+            cargo update --workspace 2>&1 | tee -a ../ci.log || true
+            git diff -- Cargo.lock | head -n 300 | tee -a ../ci.log
+            echo "The repaired file is beside this log as ci-<os>.Cargo.lock. Commit that." | tee -a ../ci.log
+            bad="$bad lockfile"
+          fi
           echo "=== outer: clippy, everything it has to say ===" | tee -a ../ci.log
           cargo clippy --workspace --all-targets $locked 2>&1 | tee -a ../ci.log || bad="$bad clippy-could-not-run"
           echo "=== outer: clippy, enforced ===" | tee -a ../ci.log
@@ -433,6 +624,7 @@ jobs:
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
         run: bash .github/scripts/push-log.sh linux
 
       - name: Verdict
@@ -450,6 +642,11 @@ jobs:
     # by the JavaScript side, and this is what fails if the two drift apart. The
     # icon test reads the native sources, so a refactor that stops the build
     # using the shared icon set fails here too.
+    #
+    # A release is also a contract, between the places its version is written
+    # and between the build and the licences it ships. Those are checked here
+    # too: the version is one number everywhere and has its release notes, and
+    # the rules the third-party notices are generated by still hold.
     name: snapshot contract
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -460,3 +657,51 @@ jobs:
           node-version: 22
       - name: The generator still produces the committed fixtures, and the icons are wired to one source
         run: node --no-warnings=ExperimentalWarning --test test/native-profile.test.mjs test/icons.test.mjs
+      - name: One version everywhere, with its notes, and the rules for the licences
+        run: node --no-warnings=ExperimentalWarning --test test/version.test.mjs test/third-party-notices.test.mjs
+
+  release:
+    # The last job, and the only place a release is made or added to.
+    #
+    # For a tag vX.Y.Z: creates the release with the setup program attached.
+    # For a request to give an earlier release its setup program: attaches it.
+    #
+    # It needs every other job, so nothing is published from a run in which
+    # anything failed. The file it publishes is the artifact the Windows job
+    # uploaded, which that job uploads only after installing with it.
+    name: release
+    needs: [windows, linux, contract]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.installer_for != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ github.event.inputs.installer_for != '' && 'sift-setup-earlier' || 'sift-setup-windows' }}
+          path: dist
+      - name: Publish
+        id: publish
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
+        run: |
+          set -o pipefail
+          bash .github/scripts/publish-release.sh dist 2>&1 | tee -a ci.log
+      - name: Publish the log
+        if: always()
+        env:
+          INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
+        run: bash .github/scripts/push-log.sh release
+      - name: Verdict
+        if: always()
+        run: |
+          if [ "${{ steps.publish.outcome }}" != "success" ]; then
+            echo "the release was not published: ${{ steps.publish.outcome }}"
+            exit 1
+          fi
+          echo "published"

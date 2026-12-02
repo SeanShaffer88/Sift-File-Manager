@@ -248,6 +248,38 @@ pub fn group_icon(images: &[(u16, u32, u32, usize, u16, u16)]) -> Vec<u8> {
     out
 }
 
+/// Everything one of Sift's executables carries, as a finished `.res` image:
+/// every image of the icon, the group that names them, the manifest, and the
+/// version block.
+///
+/// `sift.exe` and the setup program are both built from this, so the two cannot
+/// come to describe their resources differently.
+///
+/// Each image becomes an `RT_ICON` numbered from 1, and the group lists the same
+/// numbers in the same order. They are built in one loop rather than from two
+/// parallel lists: a group that names a number with no image behind it shows a
+/// blank icon.
+///
+/// # Errors
+/// The `.ico` could not be read.
+pub fn executable(ico: &[u8], manifest: &[u8], version: &VersionInfo<'_>) -> Result<Vec<u8>, ico::IcoError> {
+    let images = ico::parse(ico)?;
+    let mut group_entries = Vec::with_capacity(images.len());
+    let mut records = Vec::with_capacity(images.len() + 3);
+    for (i, image) in images.iter().enumerate() {
+        // An .ico's own count of images is 16 bits, so there are never more.
+        let id = u16::try_from(i + 1).unwrap_or(u16::MAX);
+        group_entries.push((id, image.width, image.height, image.data.len(), 1, image.bits));
+        records.push(Resource::new(RT_ICON, Name::Id(id), image.data));
+    }
+    let group = group_icon(&group_entries);
+    let version = version_info(version);
+    records.push(Resource::new(RT_GROUP_ICON, Name::Id(MAIN_ICON_GROUP_ID), &group));
+    records.push(Resource::new(RT_MANIFEST, Name::Id(MANIFEST_ID), manifest));
+    records.push(Resource::new(RT_VERSION, Name::Id(VERSION_ID), &version));
+    Ok(write(&records))
+}
+
 /// A dimension is a single byte, and 256 is spelled 0.
 fn clamp_dim(v: u32) -> u8 {
     if v >= 256 {

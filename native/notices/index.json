@@ -1,0 +1,51 @@
+{
+  "about": "Licence texts for what is published without one. tools/third-party-notices.mjs reads this; README.md beside it says how to add to it.",
+  "texts": [
+    {
+      "dir": "egui-0.31.1",
+      "from": "https://github.com/emilk/egui/tree/0.31.1 (LICENSE-MIT and LICENSE-APACHE)",
+      "why": "Each package's manifest lists ../LICENSE-MIT and ../LICENSE-APACHE to be included, but a file outside the package's own folder is not published with it. The licence files are in the repository only.",
+      "packages": [
+        "ecolor 0.31.1",
+        "eframe 0.31.1",
+        "egui 0.31.1",
+        "egui-wgpu 0.31.1",
+        "egui-winit 0.31.1",
+        "egui_glow 0.31.1",
+        "emath 0.31.1",
+        "epaint 0.31.1",
+        "epaint_default_fonts 0.31.1"
+      ]
+    },
+    {
+      "dir": "clipboard-win-5.4.3",
+      "from": "https://github.com/DoumanAsh/clipboard-win/blob/ed27008ae5d1f10cfbb266de039f0fb35fd05a56/LICENSE",
+      "why": "Published with no licence file. The repository has no tags; this is the commit that made version 5.4.3.",
+      "packages": [
+        "clipboard-win 5.4.3"
+      ]
+    },
+    {
+      "dir": "rust",
+      "from": "https://github.com/rust-lang/rust/tree/1.100.1 (COPYRIGHT, LICENSE-MIT and LICENSE-APACHE)",
+      "why": "The standard library is built into every Rust program and is in no lockfile. A toolchain installed by rustup carries the project's licence only as HTML; these are the same three files as plain text.",
+      "packages": [
+        "rust-std"
+      ]
+    }
+  ],
+  "standard": [
+    {
+      "licence": "Apache-2.0",
+      "file": "standard/Apache-2.0.txt",
+      "from": "https://github.com/rust-lang/cfg-if/blob/1.0.0/LICENSE-APACHE",
+      "why": "The Apache License 2.0 has one text, the same for every project, and it asks for a copy of itself and nothing project-specific. A package that offers Apache-2.0 and is published with no licence file is credited under it with this text. This copy is the one most packages in this build carry, so it is not printed twice."
+    },
+    {
+      "licence": "CC0-1.0",
+      "file": "standard/CC0-1.0.txt",
+      "from": "https://github.com/spdx/license-list-data/blob/v3.29.0/text/CC0-1.0.txt",
+      "why": "CC0 is a dedication to the public domain with one legal text. hexf-parse 0.2.1 names it in its manifest and was published with no licence file; its repository had none at that version either."
+    }
+  ]
+}

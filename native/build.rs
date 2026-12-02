@@ -25,7 +25,7 @@
 //! generic application icon everywhere, and Windows treats the window as DPI-unaware
 //! so it bitmap-stretches on a scaled display.
 
-use resgen::{Name, Resource, VersionInfo};
+use resgen::VersionInfo;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -69,27 +69,13 @@ fn write_resources() -> Result<PathBuf, String> {
 
     // ---- inputs -----------------------------------------------------------
     let ico = fs::read(ICON).map_err(|e| format!("{ICON}: {e}"))?;
-    let images = resgen::ico::parse(&ico).map_err(|e| format!("{ICON}: {e}"))?;
     let manifest = fs::read(MANIFEST).map_err(|e| format!("{MANIFEST}: {e}"))?;
 
     // ---- records ----------------------------------------------------------
-    // Each image becomes an RT_ICON with ids from 1, and the group lists the same ids
-    // in the same order. A group that names an id with no image shows a blank icon,
-    // so the two are built from one loop rather than two parallel lists.
-    let mut group_entries = Vec::with_capacity(images.len());
-    let mut records = Vec::with_capacity(images.len() + 3);
-    for (i, image) in images.iter().enumerate() {
-        let id = u16::try_from(i + 1).map_err(|_| "more than 65535 icon images")?;
-        group_entries.push((id, image.width, image.height, image.data.len(), 1, image.bits));
-        records.push(Resource::new(resgen::RT_ICON, Name::Id(id), image.data));
-    }
-
-    let group = resgen::group_icon(&group_entries);
-    records.push(Resource::new(resgen::RT_GROUP_ICON, Name::Id(resgen::MAIN_ICON_GROUP_ID), &group));
-    records.push(Resource::new(resgen::RT_MANIFEST, Name::Id(resgen::MANIFEST_ID), &manifest));
-
+    // The icon's images, the group that names them, the manifest and the
+    // version block, in the one arrangement the setup program is built from too.
     let numbers = version_tuple(&env::var("CARGO_PKG_VERSION").unwrap_or_default());
-    let version = resgen::version_info(&VersionInfo {
+    let version = VersionInfo {
         file_description: "Sift",
         product_name: "Sift File Manager",
         company: "Sean Shaffer",
@@ -98,12 +84,12 @@ fn write_resources() -> Result<PathBuf, String> {
         product_version: numbers,
         original_filename: "sift.exe",
         internal_name: "sift",
-    });
-    records.push(Resource::new(resgen::RT_VERSION, Name::Id(resgen::VERSION_ID), &version));
+    };
+    let image = resgen::executable(&ico, &manifest, &version).map_err(|e| format!("{ICON}: {e}"))?;
 
     // ---- output -----------------------------------------------------------
     let path = out_dir.join("sift.res");
-    fs::write(&path, resgen::write(&records)).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    fs::write(&path, image).map_err(|e| format!("writing {}: {e}", path.display()))?;
     Ok(path)
 }
 

@@ -5,11 +5,12 @@
 #   platform      sift-platform     Win32 (windows-sys); the only crate with `unsafe`
 #   render-egui   sift-render-egui  Scene -> egui shapes, egui input -> core input
 #   bench         sift-bench        the headless frame-cost harness
+#   setup         sift-setup        the setup program: installs and removes Sift
 #
-# Everything else — the application itself, the file-system workers and the
-# resource writer — lives in `nodeps/`, a separate workspace with no third-party
-# dependencies at all. It is excluded here so that its own lockfile, which lists
-# no registry packages, stays the proof of that.
+# Everything else — the application itself, the file-system workers, the
+# resource writer and what installing means — lives in `nodeps/`, a separate
+# workspace with no third-party dependencies at all. It is excluded here so that
+# its own lockfile, which lists no registry packages, stays the proof of that.
 #
 # `native/` is its own workspace so that a root-level `cargo` invocation cannot
 # pull the JS project into a Rust build graph.
@@ -19,12 +20,12 @@
 # member, which silently overrides `exclude` and makes the crates in `nodeps/`
 # look for their inherited settings here instead of in their own workspace.
 [workspace]
-members = ["platform", "render-egui", "bench"]
+members = ["platform", "render-egui", "bench", "setup"]
 exclude = ["nodeps"]
 resolver = "2"
 
 [workspace.package]
-version = "0.2.0"
+version = "1.2.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Sean Shaffer <SeanShaffer88@proton.me>"]
@@ -62,7 +63,14 @@ sift-fs = { path = "nodeps/fs" }
 sift-platform = { path = "platform" }
 sift-render-egui = { path = "render-egui" }
 egui = { workspace = true }
-# The window and the GPU surface. wgpu draws through D3D12 on Windows.
+# The window and the GPU surface. On Windows wgpu draws through Vulkan, or
+# through OpenGL where there is no Vulkan — and not through Direct3D 12, though
+# this comment said so until 1.2.0. eframe's `wgpu` feature brings wgpu
+# without that back end; switching it on means naming wgpu here, as a fourth
+# third-party crate, and has not been done. The price is that a machine whose
+# graphics driver offers neither Vulkan nor OpenGL cannot open the window, where
+# Direct3D would have fallen back to Windows' own software renderer. CI's
+# Windows runner is such a machine, which is how this was found.
 # `default-features = false` also switches off winit's X11/Wayland support, so
 # those are named explicitly; without them the Linux job fails with "The platform
 # you're compiling for is not supported by winit".

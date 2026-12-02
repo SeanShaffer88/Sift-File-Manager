@@ -13,6 +13,12 @@ npm run bench      # the three non-DOM budgets, headless; the other two are in-a
 No dependencies. Node 22 built-ins only (`node:sqlite`, `worker_threads`,
 `node:http`), a hand-written renderer, and SQLite in WAL mode.
 
+On Windows there is also something to install: from 1.1.0 on, every
+[release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
+`Sift-Setup-<version>-x64.exe`. It installs the [native shell](#a-native-shell-and-how-it-can-be-verified),
+which is a preview — it browses and opens files and does not yet manage them —
+and not the application described below, which runs from source as above.
+
 ![Sift](docs/shots/01-home.png)
 
 ---
@@ -364,9 +370,24 @@ it, and uploads it. Because GitHub's log API is unreachable from the sandbox,
 each job pushes its output to a `ci-log-windows` / `ci-log-linux` ref, so the
 compiler's own words can be read back over git.
 
+**It installs, and a release is not made without its setup program.** The
+setup program is written here too: one crate that decides what installing means
+and cannot touch the machine, the Win32 crate that can, and one that joins them
+and carries the files. It installs for the person running it, without
+administrator rights, and removes what it installed. On every push the Windows
+job builds it and then uses it on the runner: installs, compares every file and
+registry value with what should be there, updates, is refused while the program
+is open, removes, and repeats all of it through the dialogs, which a script
+reads and answers. A release is published by that workflow, from a tag, as its
+last job, after all of that has passed. Nothing is attached by hand, so there
+is no step to forget. The setup program is not code-signed, and Windows will
+say so.
+
 What that does **not** establish: nobody has run this on a Windows desktop, and
 nothing here measures the GPU. The layout is tested as geometry, not as pixels,
-and the 8 ms frame budget is **not** claimed for the native shell. It also does
+and the 8 ms frame budget is **not** claimed for the native shell. Its window
+needs a graphics driver that offers Vulkan or OpenGL, which the CI runner's
+does not, so CI has never seen the window open. It also does
 not yet copy, move or delete anything, and file names outside Latin, Greek and
 Cyrillic are drawn as empty boxes. [NATIVE.md](docs/NATIVE.md) has the rules it
 is built on, how each one is checked, the measurements and their limits, and
@@ -452,20 +473,30 @@ tools/bench-cli.mjs      the five benchmarks, headless
 assets/                  app icon: source, PNG ladder, sift.ico (see assets/README.md)
 tools/make-icons.sh      regenerates the whole icon set from the source artwork
 tools/native-profile.mjs engine → tags-and-colours snapshot for the native shell
+tools/set-version.mjs    the one version number: writes it everywhere, or checks it
+tools/third-party-notices.mjs  the licences of what the native shell is built from
 
 native/                  the native Windows shell, in Rust (see native/README.md)
   nodeps/                standard library only, no unsafe — its own workspace
     core/                the application: state, commands, layout, the driver
     fs/                  directory scanning on worker threads
     resgen/              .res writer for the icon, manifest and version
-  platform/              Win32: shell verbs, clipboard, drives (the only unsafe)
+    install/             what installing, updating and removing mean
+  platform/              Win32: shell verbs, clipboard, drives, registry, dialogs
+                         (the only unsafe)
   render-egui/           draws the scene with egui; translates its input
+  setup/                 the setup program: Sift-Setup-<version>-x64.exe
   bench/                 what a key press and a frame cost, headless
+  notices/               licence texts for packages published without one
   src/main.rs            the window
   build.rs               writes the resource table the linker embeds
-.github/workflows/       native.yml — the compiler of record for native/
+.github/workflows/       native.yml — the compiler of record for native/, and
+                         what publishes a release
+.github/scripts/         what its steps run: the boundary checks, building the
+                         setup program, installing with it, publishing
 
 docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md · NATIVE.md
+docs/releases/           the notes of each release; CI publishes them with it
 ```
 
 ## Keyboard

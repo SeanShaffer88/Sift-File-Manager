@@ -6,8 +6,9 @@
 //! number is wrong, so "it built" proves nothing; these assert the structure.
 
 use resgen::{
-    group_icon, version_info, write, Name, Resource, VersionInfo, LANGUAGE_EN_US,
-    MAIN_ICON_GROUP_ID, MANIFEST_ID, ORDINAL_SENTINEL, RT_ICON, RT_MANIFEST, RT_VERSION, VERSION_ID,
+    executable, group_icon, version_info, write, Name, Resource, VersionInfo, LANGUAGE_EN_US,
+    MAIN_ICON_GROUP_ID, MANIFEST_ID, ORDINAL_SENTINEL, RT_GROUP_ICON, RT_ICON, RT_MANIFEST, RT_VERSION,
+    VERSION_ID,
 };
 
 /// Split a `.res` image into (data_length, header_length, header, data, padded) so the
@@ -231,7 +232,7 @@ fn the_version_block_is_walkable_and_reports_the_version_it_was_given() {
     };
     let block = version_info(&info);
 
-    // wLength, wValueLength, wType, then the key "VS_VERSIONINFO" in UTF-16.
+    // wLength, wValueLength, wType, then the key "VS_VERSION_INFO" in UTF-16.
     let w_length = u16::from_le_bytes([block[0], block[1]]) as usize;
     let w_value_length = u16::from_le_bytes([block[2], block[3]]);
     let w_type = u16::from_le_bytes([block[4], block[5]]);
@@ -242,15 +243,19 @@ fn the_version_block_is_walkable_and_reports_the_version_it_was_given() {
     );
     assert_eq!(w_type, 0, "the root block is binary, not text");
 
-    let key: Vec<u16> = (0..14)
+    // The key is the name Windows looks the block up by, and it is not the
+    // structure's name: VS_VERSION_INFO, where the structure is VS_VERSIONINFO.
+    // In release 1.1.0 this test held the wrong one in place, and the program
+    // carried a version block that Windows could not read.
+    let key: Vec<u16> = (0..15)
         .map(|i| u16::from_le_bytes([block[6 + i * 2], block[7 + i * 2]]))
         .collect();
-    assert_eq!(String::from_utf16(&key).unwrap(), "VS_VERSIONINFO");
+    assert_eq!(String::from_utf16(&key).unwrap(), "VS_VERSION_INFO");
+    assert_eq!(&block[36..38], &[0, 0], "the key ends with a null");
 
-    // VS_FIXEDFILEINFO starts at 36: the 6-byte header plus the key and its terminator
-    // (14 + 1 units = 30 bytes). Pinned because shifting it by two is exactly the bug
-    // that made link.exe report LNK1136 rather than anything useful.
-    let fixed_at = 36;
+    // VS_FIXEDFILEINFO starts at 40: the 6-byte header, the key and its terminator
+    // (15 + 1 units = 32 bytes), and two bytes to reach a 32-bit boundary.
+    let fixed_at = 40;
     let signature = u32::from_le_bytes(block[fixed_at..fixed_at + 4].try_into().unwrap());
     assert_eq!(signature, 0xFEEF_04BD, "VS_FFI_SIGNATURE");
     let struc = u32::from_le_bytes(block[fixed_at + 4..fixed_at + 8].try_into().unwrap());
@@ -319,6 +324,12 @@ fn an_empty_list_still_produces_the_null_entry() {
 /// comparison meaningful: the two have to agree on the framing, the id encoding and
 /// every `wLength` in the version tree. A change here is fine; a *silent* change is
 /// the bug, because the resource still loads and the icon quietly goes blank.
+///
+/// What it cannot catch is a mistake the two implementations share. Both once
+/// wrote the root key as the structure's name, and agreed with each other
+/// perfectly. The file was regenerated when that was put right, and only that
+/// changed in it. Whether Windows can read the result is not a question for a
+/// test that compares this code with more code; CI asks Windows.
 #[test]
 fn output_matches_the_checked_in_expectation() {
     let data = b"sift-golden\r\n";
@@ -378,4 +389,103 @@ fn ordinals_use_the_0xffff_sentinel_not_a_string() {
     assert_eq!(&bytes[42..44], &RT_MANIFEST.to_le_bytes());
     assert_eq!(&bytes[44..46], &ORDINAL_SENTINEL.to_le_bytes());
     assert_eq!(&bytes[46..48], &1u16.to_le_bytes());
+}
+
+/// An `.ico` holding `(width, height, payload)` images, 32 bits each.
+fn ico(images: &[(u32, u32, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&u16::try_from(images.len()).unwrap().to_le_bytes());
+    let mut offset = 6 + 16 * images.len();
+    let mut body = Vec::new();
+    for &(w, h, data) in images {
+        out.push(if w >= 256 { 0 } else { w as u8 });
+        out.push(if h >= 256 { 0 } else { h as u8 });
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
+        out.extend_from_slice(&u32::try_from(offset).unwrap().to_le_bytes());
+        body.extend_from_slice(data);
+        offset += data.len();
+    }
+    out.extend_from_slice(&body);
+    out
+}
+
+/// What both of Sift's executables are built from. The group must name exactly
+/// the images that are there, by the numbers they were given: a group that
+/// points at a number with nothing behind it is a blank icon, and nothing says
+/// so until someone looks at the file in Explorer.
+#[test]
+fn an_executables_resources_are_its_images_then_group_manifest_and_version() {
+    let file = ico(&[(16, 16, &[0xAA; 5]), (32, 48, &[0xBB; 8]), (256, 256, &[0xCC; 3])]);
+    let manifest = b"<assembly/>";
+    let version = VersionInfo {
+        file_description: "Sift Setup",
+        product_name: "Sift File Manager",
+        company: "Sean Shaffer",
+        copyright: "Copyright (C) 2026 Sean Shaffer",
+        file_version: (1, 2, 3, 0),
+        product_version: (1, 2, 3, 0),
+        original_filename: "Sift-Setup.exe",
+        internal_name: "sift-setup",
+    };
+    let bytes = executable(&file, manifest, &version).expect("a readable icon");
+    let all = records(&bytes);
+
+    let kinds: Vec<(TName, TName)> = all.iter().map(Record::type_and_name).collect();
+    let id = |type_id: u16, name: u16| (TName::Id(type_id), TName::Id(name));
+    assert_eq!(
+        kinds,
+        [
+            id(RT_ICON, 1),
+            id(RT_ICON, 2),
+            id(RT_ICON, 3),
+            id(RT_GROUP_ICON, MAIN_ICON_GROUP_ID),
+            id(RT_MANIFEST, MANIFEST_ID),
+            id(RT_VERSION, VERSION_ID),
+        ]
+    );
+    // Each image's bytes, untouched, under its number.
+    assert_eq!(all[0].data, [0xAA; 5]);
+    assert_eq!(all[1].data, [0xBB; 8]);
+    assert_eq!(all[2].data, [0xCC; 3]);
+    // The group is the one a caller would have built from the same images.
+    let group = group_icon(&[(1, 16, 16, 5, 1, 32), (2, 32, 48, 8, 1, 32), (3, 256, 256, 3, 1, 32)]);
+    assert_eq!(all[3].data, group);
+    assert_eq!(all[4].data, manifest);
+    assert_eq!(all[5].data, version_info(&version));
+    for record in &all {
+        assert_eq!(record.fixed().2, LANGUAGE_EN_US);
+    }
+
+    // And it is exactly what writing those records one by one produces, which
+    // is how sift.exe's were written before this function existed.
+    let by_hand = write(&[
+        Resource::new(RT_ICON, Name::Id(1), &[0xAA; 5]),
+        Resource::new(RT_ICON, Name::Id(2), &[0xBB; 8]),
+        Resource::new(RT_ICON, Name::Id(3), &[0xCC; 3]),
+        Resource::new(RT_GROUP_ICON, Name::Id(MAIN_ICON_GROUP_ID), &group),
+        Resource::new(RT_MANIFEST, Name::Id(MANIFEST_ID), manifest),
+        Resource::new(RT_VERSION, Name::Id(VERSION_ID), &version_info(&version)),
+    ]);
+    assert_eq!(bytes, by_hand);
+}
+
+#[test]
+fn an_icon_that_cannot_be_read_is_an_error_not_an_executable_without_one() {
+    let version = VersionInfo {
+        file_description: "x",
+        product_name: "x",
+        company: "x",
+        copyright: "x",
+        file_version: (0, 0, 0, 0),
+        product_version: (0, 0, 0, 0),
+        original_filename: "x",
+        internal_name: "x",
+    };
+    assert!(executable(b"not an icon", b"<assembly/>", &version).is_err());
+    assert!(executable(&[], b"<assembly/>", &version).is_err());
 }

@@ -1,8 +1,10 @@
 # The native shell
 
-**Version:** 0.2.0.
+**Version:** 1.2.0. Inside release 1.1.0 the native shell called itself 0.2.0;
+since 1.2.0 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
-that browses the real file system and shows the engine's tags and folder colours.
+that browses the real file system and shows the engine's tags and folder colours;
+and, since 1.2.0, the setup program that installs it.
 
 [native/README.md](../native/README.md) says how to run it and what is in each
 crate. This document is the reasoning: the rules it is built on, how each claim
@@ -27,6 +29,10 @@ empty boxes, and nobody could have known without a display.
 | Disk and shell work | on the window's thread | never on the window's thread |
 | `unsafe` | a convention | a compile error outside one file |
 | Rust tests | 38 | 244 on Linux, 256 on Windows |
+
+1.2.0 leaves the shell as it was and adds the way it arrives: a setup program,
+and releases that CI makes with the setup program in them. With its crates the
+count is 319 on Linux and 344 on Windows.
 
 ## The rules it is built on
 
@@ -68,7 +74,7 @@ A rule nobody checks is a preference. These are checked on every push.
 CI runs `cargo test --offline --locked` there with `CARGO_HOME` pointing at an
 empty directory. With no registry index and no cached crate, there is nothing a
 third-party dependency could be resolved from, so adding one fails the build
-rather than passing review. Its committed lockfile lists three packages and no
+rather than passing review. Its committed lockfile lists four packages and no
 source.
 
 **Three third-party crates outside it.** `eframe`, `egui` and `windows-sys`.
@@ -90,7 +96,23 @@ in each case.
 **The executable really carries its resources.** The build script turns a
 resource failure into a warning so the program still builds. That makes a green
 build compatible with an `.exe` that has no icon, so `check-pe-resources.ps1`
-reads the finished executable and checks the icon group against the `.ico`.
+reads the finished executable and checks the icon group against the `.ico`. It
+also asks Windows to read the version back, because a version block can be in
+the file and unreadable (item 15).
+
+**Nothing to install first.** `check-pe-imports.ps1` reads the import tables of
+`sift.exe` and of the setup program and fails if either names a C runtime DLL.
+The setup program must also carry the mark that makes Windows load its DLLs
+from the system folder only, since a setup program is run from a downloads
+folder that anything may have written to.
+
+**One version number.** `tools/set-version.mjs` writes it to the five places
+that hold it; `test/version.test.mjs` fails if they disagree, or if the version
+has no notes in `docs/releases/`.
+
+**A release has its setup program.** Releases are published by the workflow,
+as the last job of a run in which the setup program was built and Sift was
+installed with it. See below.
 
 ## How it is verified
 
@@ -101,10 +123,12 @@ There are two sources of evidence, and they are not equally strong.
 workspace with nothing to resolve from; clippy with warnings as errors on both
 workspaces; every test; the real binary listing a real folder; the path from the
 engine's database to a tagged row; and the cost harness. The Windows job also
-makes the release build, reads the finished `sift.exe` for its resources, and
-runs the boundary checks. Each job pushes its log to a `ci-log-<os>` ref, because
-GitHub's log API is unreachable from where this was written and a red mark with
-no text is not a feedback loop.
+makes the release build, reads the finished `sift.exe` for its resources, runs
+the boundary checks, builds the setup program, and installs, updates and removes
+Sift with it on the runner. Each job pushes its log to a `ci-log-<os>` ref,
+because GitHub's log API is unreachable from where this was written and a red
+mark with no text is not a feedback loop. Pictures of the dialogs travel on the
+same ref.
 
 **A local toolchain, treated as untrusted.** crates.io and the official Rust
 distribution are unreachable from the development sandbox. What was reachable
@@ -127,7 +151,11 @@ claim below about Windows, clippy or the real window comes from CI.
 | egui adapter | run against real egui | run |
 | Win32 module | type-checked for Windows | run on Windows |
 | Addresses with drives and shares (`D:`, `\\server\share`) | type-checked for Windows | run on Windows |
-| The window (`eframe`) | type-checked against a stand-in | built and linked |
+| The window (`eframe`) | type-checked against a stand-in | built and linked; it cannot open on the runner (item 16) |
+| What installing means (`sift-install`) | run, against a machine made of temporary folders | run |
+| The registry, the shortcut, the dialogs | type-checked for Windows | run on Windows |
+| The setup program, start to finish | — | run on Windows: installed, updated, refused, removed |
+| The scripts CI runs (PowerShell) | parsed for syntax only | run |
 | clippy | not available | run, warnings are errors |
 | Opening a file, revealing one in Explorer | — | not run: both open windows |
 | How it looks | — | — |
@@ -149,6 +177,70 @@ several were checked by breaking the code they guard and confirming they notice:
 | `unsafe` added outside the Win32 module | the compiler, in seven places |
 | A typed address, the start folder, or a sidebar place kept as written | an application test for each, through the address bar and the sidebar |
 | A path whose text hides a doubled separator left alone | the tag test: one tag shown where there are three |
+
+## The setup program
+
+Since 1.2.0 every release carries `Sift-Setup-<version>-x64.exe`. No installer
+toolkit makes it. It is the same division as the shell, applied to installing:
+
+| Crate | What it is | What it can touch |
+|---|---|---|
+| `nodeps/install` | what installing, updating and removing *mean*: which files, which registry values, in what order, and what to put back when a step fails | nothing. It asks for everything through ports, and its tests run it against a machine made of temporary folders |
+| `platform`, the `desktop` module | the current user's registry key, the known folders, the Start menu shortcut, the dialog | the machine; and it does not know what a setup is |
+| `setup` | joins the two, and carries the files inside itself | only what the other two let it |
+
+It adds no third-party crate, and `unsafe` stays in the one module it was in.
+
+What it does is kept small on purpose. It installs for the person running it,
+without administrator rights, into `%LOCALAPPDATA%\Programs\Sift`: the program,
+its licence, the licences of what it is built from, and an uninstaller. It adds
+a Start menu shortcut and an entry in Windows' list of installed apps. There is
+no choice of folder and no install for all users, because each is a second path
+through the code that CI would have to walk as well. Run again, it updates or
+repairs, and does not rewrite a file that is already right. Removal deletes the
+files it installed, by name, and the folder only if that leaves it empty.
+
+**What CI does with it, on every push.** The Windows job builds the program,
+writes the notices, builds the setup program around them, and then uses it on
+the runner, which is a real Windows machine with a real registry:
+
+- a dry run, which must name every place it would write and write nothing;
+- a quiet install, after which every file is compared byte for byte with what
+  went in, every registry value is read back, and the shortcut is resolved by
+  the shell;
+- the same install again, which must rewrite nothing;
+- an update and a removal while the program is held open, which must both be
+  refused, say why, and leave everything as it was;
+- an update to a made-up next version and back;
+- removal by the command Windows itself would run from Installed apps;
+- and then all of it once more through the dialogs, which a script reads and
+  answers through UI Automation, the interface a screen reader uses. A picture
+  of each dialog is saved beside the log.
+
+**How a release is made.** Pushing a tag `vX.Y.Z` runs the whole workflow. The
+last job needs every other job, checks that the tag is the version in
+`package.json`, creates the release as a draft from `docs/releases/X.Y.Z.md`
+with the setup program attached, checks what GitHub now holds against what was
+built, and only then publishes it. That is the only way a release is made
+here: nothing is attached by hand, so there is no step to forget. (GitHub will
+still let anyone with the rights publish a release by hand. Nothing in a
+repository can prevent that.) A release published before any of this existed
+gets a setup program by running the workflow by hand with `installer_for` set
+to its tag: that builds the earlier release's own program and wraps the current
+setup program around it. 1.1.0 got its setup program that way. 1.0.0 has no
+native program to wrap.
+
+**Third-party notices.** `tools/third-party-notices.mjs` asks cargo which
+packages it compiled for the release build and writes each one's licence, as
+its authors published it, into `THIRD-PARTY-NOTICES.txt`; the standard library
+is credited from the toolchain. A package published without a licence text
+stops the build until someone has fetched the text and recorded where from, in
+`native/notices/` (item 18).
+
+**What it does not have.** It is not code-signed, so Windows warns before
+running it; that needs a certificate this project does not have. And no person
+has run it at a desktop: a script answering dialogs is evidence that they work,
+not that they are clear.
 
 ## Measured
 
@@ -334,6 +426,66 @@ Most of what follows was found by running something rather than by reading it.
     was slow and which half of the frame, on every run, so the logs will say
     whether it is always the first.
 
+15. **A version that was there and could not be read.** The first time CI
+    installed Sift and asked Windows what it had installed, the answers were
+    blank: no version, no description, no publisher. The version resource was
+    in the file; the linker had accepted it and nothing had ever asked for it
+    back. Its outermost block is a structure called `VS_VERSIONINFO`, and the key
+    that block has to carry is spelled `VS_VERSION_INFO`, with one more
+    underscore; Windows looks the block up by that key. With the structure's
+    name written there, the linker took it, the file carried it, and Windows
+    read none of it. The unit test asserted the wrong spelling and the golden
+    file contained it, so both agreed with the code. The `sift.exe` of 1.1.0
+    was built that way. What found it was not a better test of the bytes but
+    asking the system the bytes are for, and the resource check now does that
+    for every executable it is given.
+16. **A window the test machine cannot open.** CI also started the installed
+    program, for the record, and it ended at once: `Failed to create wgpu
+    adapter, no suitable adapter found`. The manifest's comment said wgpu draws
+    through Direct3D 12 on Windows, which Windows can also provide in software
+    on a machine with no graphics card. It does not: eframe's `wgpu` feature
+    brings wgpu with its Vulkan and OpenGL back ends and without its Direct3D
+    one, which a program gets by naming wgpu itself. The lockfile says the same
+    to anyone who asks it: the two packages only that back end needs are not in
+    it. So the window needs a graphics driver that offers Vulkan or OpenGL. The
+    driver of any real graphics card does; Windows' basic display driver and
+    many virtual machines do not. Two things follow. Started from the Start
+    menu on such a machine, the program used to do nothing at all, because a
+    windowed program's messages have nowhere to go; it now says why in a
+    dialog, and CI starts it through its shortcut to see that it does. And the
+    comment, and the README's table, said something nobody had checked. Adding
+    Direct3D means a fourth third-party crate named in a manifest, and has not
+    been done.
+17. **A dialog that is not shown without its picture.** The dialogs use the
+    program's own icon. A task dialog told to show an icon that is not among
+    the program's resources does not go without one; the call fails, with
+    "the specified resource type cannot be found in the image file". The setup
+    program has the icon and was fine. The test program that shows the same
+    dialogs has only a manifest, and failed. A program built without its
+    resources should still be able to ask its question, so the dialog now
+    checks for the icon first and leaves the picture out if it is not there.
+18. **Licences that are not in the box.** The licences Sift's dependencies are
+    under ask for their text to travel with every copy, so the notices are
+    written from the licence files inside each package. Of the 154 packages
+    the program is built from, twenty are published with no licence file at
+    all. Eight are egui's: each manifest lists `../LICENSE-MIT`, and a file
+    outside a package's own folder is not published with it. One more has its
+    file in its repository only. For those nine the files are kept in
+    `native/notices/`, each with where it came from, tied to the package's
+    version so that an update makes someone look again. Ten offer Apache-2.0,
+    whose text names no one and is the same for every project, and are credited
+    under that text. The last names CC0 in its manifest and had no file
+    anywhere at the version used; the `LICENSE` now in its repository is a
+    different licence, added later, and copying it would have credited the
+    package under terms it was not published under. It is credited under the
+    CC0 text. A package under MIT or BSD alone, published without its file,
+    would stop the build: those texts open with the authors' own copyright
+    line, which nobody else can supply. The list itself was also wrong at
+    first, in the generous direction: the dependency graph cargo describes is
+    drawn without regard to which features are switched on, and named 171
+    packages, seventeen of which nothing compiled. The list is now what cargo
+    compiled.
+
 ## What is deliberately not done
 
 [native/README.md](../native/README.md) has the list a user would care about.
@@ -352,8 +504,13 @@ The ones that shape what comes next:
   is the folder Up goes to, which beside a symbolic link is not the folder the
   kernel would pick. A typed address keeps the capitalisation it was typed
   with, and `~` and `%VARIABLES%` are not expanded.
+- **Direct3D.** The window is drawn through Vulkan or OpenGL (item 16). A
+  machine that offers neither cannot open it.
+- **Code signing.** Windows warns before running the setup program, and says
+  the publisher is unknown.
 - **A person at a Windows desktop.** Nobody has looked at this. The layout is
-  tested as geometry, not as pixels.
+  tested as geometry, not as pixels, and the setup program's dialogs have been
+  read by a script, not by a person.
 
 ## The icon
 
@@ -369,7 +526,8 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 ## Next, in order
 
 1. System fonts as fallbacks, so names in any script are legible.
-2. Someone running it on Windows, and whatever that turns up.
+2. Someone running it on Windows — the setup program first — and whatever that
+   turns up.
 3. Frame instrumentation on a real device, so the 8 ms target can be claimed or
    withdrawn with evidence — and a profiler on the slow runs described in
    item 14, so that their cause is known rather than supposed.

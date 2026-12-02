@@ -3,7 +3,7 @@
 //! The structure is nested length-prefixed blocks, every one of them 32-bit aligned:
 //!
 //! ```text
-//! VS_VERSIONINFO      (key "VS_VERSIONINFO", wValueLength = 52, binary payload)
+//! VS_VERSIONINFO      (key "VS_VERSION_INFO", wValueLength = 52, binary payload)
 //! ├─ VS_FIXEDFILEINFO     52 bytes, the version numbers Explorer sorts by
 //! ├─ StringFileInfo        key "StringFileInfo", wValueLength = 0
 //! │  └─ "040904B0"         language + code page, wValueLength = 0
@@ -21,6 +21,15 @@
 //! * `wLength` covers the block, its key and its padding. It is not the payload
 //!   length, and a block whose `wLength` disagrees with its contents makes every
 //!   block after it garbage.
+//!
+//! And one that was wrong here, in release 1.1.0: the structure is called
+//! `VS_VERSIONINFO` and the key it must carry is spelled `VS_VERSION_INFO`, with
+//! one more underscore. Windows finds the block by that key. With the
+//! structure's name written there instead, everything else about the block was
+//! right, the linker accepted it, the resource was in the finished program — and
+//! Windows read none of it: no version, no description, no publisher in the
+//! file's properties. Nothing failed, because nothing asked Windows. CI now
+//! does (`.github/scripts/check-pe-resources.ps1`).
 
 // The padding and string helpers exist for this structure only, so they live here
 // rather than in the crate root where they would look shared and invite reuse.
@@ -128,8 +137,11 @@ pub fn version_info(info: &VersionInfo<'_>) -> Vec<u8> {
 
     // The root's wValueLength is the byte length of VS_FIXEDFILEINFO, not of the
     // whole block: everything after it is children, not value.
-    block("VS_VERSIONINFO", 52, &payload, false)
+    block(ROOT_KEY, 52, &payload, false)
 }
+
+/// The key of the root block. Not the structure's name: see the top of this file.
+pub const ROOT_KEY: &str = "VS_VERSION_INFO";
 
 /// One `wLength`/`wValueLength`/`wType`/key/payload record.
 ///
@@ -143,10 +155,9 @@ fn block(key: &str, value_len: u16, payload: &[u8], text: bool) -> Vec<u8> {
     push_wide(&mut head, key);
     // The payload is aligned relative to the block's own start, and the 6-byte
     // prefix means that is *not* the same as aligning the key in isolation. Keys whose
-    // length lands the header off a 4-byte boundary need the padding (`040904B0` does:
-    // 6 + 18 = 24 after padding, 22 without), and getting it wrong shifts VS_FIXEDFILEINFO
-    // away from the offset the linker checks it at — which surfaces as LNK1136,
-    // "invalid or corrupt file", with no hint about which structure is misplaced.
+    // length lands the header off a 4-byte boundary need the padding: the root's does
+    // (6 + 32 = 38, so VS_FIXEDFILEINFO starts at 40), and so does `040904B0`
+    // (6 + 18 = 24 after padding, 22 without).
     align4(&mut head);
 
     let mut out = head;
