@@ -20,6 +20,31 @@ Tags and colours live in the engine's database. `node tools/native-profile.mjs
 loads it. The shell does not need the engine running, and does not need a
 snapshot to browse.
 
+## Installing it
+
+Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files.
+It installs the shell for the person running it, without administrator rights:
+
+| | |
+|---|---|
+| Files | `sift.exe`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt` and `uninstall.exe`, in `%LOCALAPPDATA%\Programs\Sift` |
+| Start menu | a shortcut, `Sift` |
+| Installed apps | an entry, `Sift`, under the current user's registry key |
+
+Run it again to update or repair. Remove Sift from Settings, Apps, Installed
+apps, or with `uninstall.exe`. Without a person: `--quiet` installs,
+`--uninstall --quiet` removes, and `--dry-run` prints every place that would be
+written and writes nothing. Exit codes are 0 done, 1 failed, 2 not understood,
+3 cancelled.
+
+**It is not code-signed**, so Windows will say it does not know the publisher
+and ask before running it. There is no choice of folder and no install for all
+users.
+
+To build the setup program yourself, on Windows:
+`pwsh .github/scripts/build-installer.ps1` leaves it in
+`native\target\installer\`. That is the script CI runs.
+
 ## How it is put together
 
 ```
@@ -32,8 +57,11 @@ snapshot to browse.
 │ sift-fs      std::fs behind a port, on   │      │                    with `unsafe`         │
 │              worker threads              │◀─────│ sift-native        main.rs: the window   │
 │ sift-resgen  writes the .res the linker  │      │ sift-bench         the cost harness      │
-│              embeds (icon, manifest)     │      └──────────────────────────────────────────┘
-└─────────────────────────────────────────┘
+│              embeds (icon, manifest,     │      │                                          │
+│              version)                    │      │                                          │
+│ sift-install what installing, updating   │◀─────│ sift-setup         the setup program:    │
+│              and removing mean           │      │                    carries the files     │
+└─────────────────────────────────────────┘      └──────────────────────────────────────────┘
 ```
 
 The inner workspace is the application. It has no file system, no clock, no
@@ -51,25 +79,28 @@ data — a list of *effects* to perform and a *scene* to draw.
 |---|---|---|---|
 | `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 160 on Linux, 163 on Windows |
 | `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
-| `nodeps/resgen` | the Windows `.res` format | std | 17 |
-| `platform` | shell verbs, clipboard, drives and known folders | core, `windows-sys` | 9 on Linux, 20 on Windows |
+| `nodeps/resgen` | the Windows `.res` format | std | 19 |
+| `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 63 on Linux, 62 on Windows |
+| `platform` | shell verbs, clipboard, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 13 on Linux, 38 on Windows |
 | `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 33 |
-| `.` (`sift-native`) | the command line, `--dump`, and the window | all of the above, `eframe` | 11 on Linux, 10 on Windows |
+| `.` (`sift-native`) | the command line, `--dump`, and the window | core, fs, platform, render-egui, `eframe`; resgen to build | 12 on Linux, 11 on Windows |
+| `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 0.2.0, 244 on Linux and 256 on Windows, as CI ran them;
+Counts are as of 1.2.0, 319 on Linux and 344 on Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
 names that are not Unicode on one side; drive letters and shares, the hidden
-attribute, the real shell and the clipboard on the other.
+attribute, the real shell, the clipboard, the registry and the dialogs on the
+other.
 
 ### What "standard library only" means, and how it is held
 
 `native/nodeps` is its own workspace. CI builds and tests it with an **empty
 cargo home and no network** (`CARGO_HOME=<empty dir> cargo test --offline
 --locked`): there is no registry index and no cached crate to resolve from, so a
-third-party dependency added to any of the three crates fails the build. Its
-committed `Cargo.lock` lists three packages and names no registry.
+third-party dependency added to any of the four crates fails the build. Its
+committed `Cargo.lock` lists four packages and names no registry.
 
 ### Third-party code
 
@@ -117,6 +148,11 @@ table, so there is no second way for anything to behave.
 
 In rough order of how soon someone would notice:
 
+- **The window needs a graphics driver that offers Vulkan or OpenGL.** The
+  driver that comes with a graphics card does. Windows' basic display driver,
+  many virtual machines and some remote sessions do not, and there the window
+  cannot open; Sift says so and stops. It does not draw through Direct3D, which
+  would have worked on those machines.
 - **File names outside Latin, Greek and Cyrillic are drawn as empty boxes.** The
   fonts bundled with egui have no glyphs for Chinese, Japanese, Korean, Hebrew,
   Arabic, Thai or Devanagari, and only some emoji (measured: none of the sample
@@ -159,7 +195,17 @@ in Explorer are **not** exercised anywhere, because both open windows.
 
 **Not compiled here at all.** The window itself: `eframe`, the event loop and
 the GPU. `src/main.rs` is type-checked locally against a stand-in with the same
-signatures; the real thing is built only by CI.
+signatures; the real thing is built only by CI. CI cannot open it either: the
+runner's graphics driver offers neither Vulkan nor OpenGL.
+
+**The setup program: run by CI, on a real Windows machine, by a script.** On
+every push the Windows job installs Sift with it, compares every installed file
+byte for byte with what went in, reads back the registry values and the
+shortcut, installs again to see that nothing is rewritten, tries to update and
+to remove while the program is held open, updates, and removes; then does it
+once more through the dialogs, read and answered through the interface a screen
+reader uses. What installing means is also tested on Linux, against a machine
+made of temporary folders. **No person has run it.**
 
 **Not verified by anyone.** How it looks. No person has run this on a Windows
 desktop, and there is no display where it was written. The layout is tested as
