@@ -1,7 +1,8 @@
 # The native shell
 
-**Version:** 1.2.1. Inside release 1.1.0 the native shell called itself 0.2.0;
-since 1.2.0 everything in the repository carries one number.
+**Version:** 1.2.1 on `main`, which is not a release; the latest release is
+1.2.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system and shows the engine's tags and folder colours;
 and, since 1.2.0, the setup program that installs it.
@@ -34,8 +35,11 @@ empty boxes, and nobody could have known without a display.
 and releases that CI makes with the setup program in them. With its crates the
 count was 319 on Linux and 344 on Windows.
 
-1.2.1 is one fix, to the first thing a person saw when one finally looked
-(item 19), and the tests that would have seen it: 326 on Linux, 351 on Windows.
+1.2.1 is the number `main` has carried since. So far it is one fix, to the
+first thing a person saw when one finally looked (item 19), and the tests that
+would have seen it: 326 on Linux, 351 on Windows. It has not been released, on
+purpose: one fix is not a release, and the next one waits until there is
+substantially more in it. Until then the latest release, 1.2.0, has the fault.
 
 ## The rules it is built on
 
@@ -164,9 +168,9 @@ claim below about Windows, clippy or the real window comes from CI.
 | How it looks | — | — |
 
 **One desktop, once.** For two releases nobody had seen the window: there is no
-display where this is written, and the CI runner cannot open it. On 2 December
-2026 its author ran it at a Windows desktop and sent a screenshot. It shows a
-home folder listed, the places and the drives in the sidebar, hidden items left
+display where this is written, and the CI runner cannot open it. The day 1.2.0
+was released, its author installed it at a Windows desktop with the setup
+program, opened it, and sent a screenshot. It shows a home folder listed, the places and the drives in the sidebar, hidden items left
 out and counted in the status bar, all drawn through Vulkan on an NVIDIA
 graphics card at 100% scale, and laid out as the layout says it should be,
 with one exception: the drive was missing from the address bar. Every test had
@@ -175,7 +179,10 @@ passed over that (item 19).
 That is the weakest of the three sources and the only one that has looked. It
 is one picture: one machine, one graphics card, one display scale, one folder,
 nothing in motion. No key press, click, opened file or revealed folder has been
-watched by anyone, and nobody has reported on running the setup program.
+watched by anyone. Of the setup program the same person has said two things:
+that he installed Sift with it, and that Windows gave no warning first. These
+documents had said that Windows would warn. Nothing else about that run has
+been reported: not how the dialogs read, nor updating, nor removing.
 
 **Tests that were made to fail.** A test that cannot fail proves nothing, so
 several were checked by breaking the code they guard and confirming they notice:
@@ -196,6 +203,7 @@ several were checked by breaking the code they guard and confirming they notice:
 | A path whose text hides a doubled separator left alone | the tag test: one tag shown where there are three |
 | A crumb with room fitted to its own width less padding again (item 19) | the core's address-bar test under a font of uneven widths; and the adapter's, with the real fonts: 25 of 130 drive roots drawn blank, `C:\` at 100% among them, and `Desktop` drawn `Deskt…` |
 | No crumb fitted at all, even one the bar cuts short | the test that a long name is shortened inside its region |
+| A crumb's label drawn 12 px further right, across the edge of its region | the adapter's three address-bar tests: the label is there, and its ink leaves its region |
 
 ## The setup program
 
@@ -247,7 +255,9 @@ repository can prevent that.) A release published before any of this existed
 gets a setup program by running the workflow by hand with `installer_for` set
 to its tag: that builds the earlier release's own program and wraps the current
 setup program around it. 1.1.0 got its setup program that way. 1.0.0 has no
-native program to wrap.
+native program to wrap. `docs/releases/` also holds the notes for the version
+`main` carries, before there is a release for them to go on; `1.2.1.md` is
+that now.
 
 **Third-party notices.** `tools/third-party-notices.mjs` asks cargo which
 packages it compiled for the release build and writes each one's licence, as
@@ -256,10 +266,13 @@ is credited from the toolchain. A package published without a licence text
 stops the build until someone has fetched the text and recorded where from, in
 `native/notices/` (item 18).
 
-**What it does not have.** It is not code-signed, so Windows warns before
-running it; that needs a certificate this project does not have. And no person
-has run it at a desktop: a script answering dialogs is evidence that they work,
-not that they are clear.
+**What it does not have.** It is not code-signed; that needs a certificate
+this project does not have. So Windows may warn before running it. It shows
+that warning for a file it has marked as downloaded, while its reputation check
+is switched on. The one person who has run the setup program saw no warning,
+and why not has not been looked into. That person, its author, has not said
+how the dialogs read: a script answering them is evidence that they work, not
+that they are clear.
 
 ## Measured
 
@@ -552,12 +565,13 @@ The ones that shape what comes next:
   with, and `~` and `%VARIABLES%` are not expanded.
 - **Direct3D.** The window is drawn through Vulkan or OpenGL (item 16). A
   machine that offers neither cannot open it.
-- **Code signing.** Windows warns before running the setup program, and says
-  the publisher is unknown.
-- **A person using it.** One person has opened it, once, and sent a picture,
-  which found item 19. Nobody has reported on using it. The layout is otherwise
-  tested as geometry, not as pixels, and the setup program's dialogs have been
-  read by a script; no report from a person who has been through them exists.
+- **Code signing.** Windows may warn before running the setup program, and say
+  the publisher is unknown. It did not for the one person who has run it.
+- **A person using it.** One person has installed it, opened it once, and sent
+  a picture, which found item 19. Nobody has reported on using it. The layout
+  is otherwise tested as geometry, not as pixels. The setup program's dialogs
+  have been read by a script, and passed through by that one person, who has
+  not said how they read.
 
 ## The icon
 
@@ -582,3 +596,6 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 4. The shell's context menu.
 5. File operations through the engine's undo ledger.
 6. An accessibility tree.
+
+A release is not on this list. `main` is one fix ahead of 1.2.0, and the next
+release waits until there is substantially more in it than that.

@@ -380,23 +380,24 @@ registry value with what should be there, updates, is refused while the program
 is open, removes, and repeats all of it through the dialogs, which a script
 reads and answers. A release is published by that workflow, from a tag, as its
 last job, after all of that has passed. Nothing is attached by hand, so there
-is no step to forget. The setup program is not code-signed, and Windows will
-say so.
+is no step to forget. The setup program is not code-signed, so Windows may
+warn before running it.
 
 What that does **not** establish: that it is right when a person looks at it.
-For two releases nobody had. Then its author opened it at a Windows desktop and
-sent one screenshot, and the drive was missing from the address bar: a rounding
-error in a place every test had passed over, fixed in 1.2.1. Nobody has
-reported on using it, and nothing here measures the GPU. The layout is tested
-as geometry, not as pixels, and the 8 ms frame budget is **not** claimed for
-the native shell. Its window needs a graphics driver that offers Vulkan or
-OpenGL, which the CI runner's does not, so CI has never seen the window open.
-It also does
-not yet copy, move or delete anything, and file names outside Latin, Greek and
-Cyrillic are drawn as empty boxes. [NATIVE.md](docs/NATIVE.md) has the rules it
-is built on, how each one is checked, the measurements and their limits, and
-what was found along the way; [native/README.md](native/README.md) has how to
-run it and the full list of what is missing.
+For two releases nobody had. Then its author installed it at a Windows desktop,
+opened it and sent one screenshot, and the drive was missing from the address
+bar: a rounding error in a place every test had passed over. The fix is on
+`main` and not yet in a release, so the latest release, 1.2.0, still has the
+fault. Nobody has reported on using it, and nothing here measures the GPU. The
+layout is tested as geometry, not as pixels, and the 8 ms frame budget is
+**not** claimed for the native shell. Its window needs a graphics driver that
+offers Vulkan or OpenGL, which the CI runner's does not, so CI has never seen
+the window open. It also does not yet copy, move or delete anything, and file
+names outside Latin, Greek and Cyrillic are drawn as empty boxes.
+[NATIVE.md](docs/NATIVE.md) has the rules it is built on, how each one is
+checked, the measurements and their limits, and what was found along the way;
+[native/README.md](native/README.md) has how to run it and the full list of
+what is missing.
 
 ## Honest limits
 
@@ -500,7 +501,8 @@ native/                  the native Windows shell, in Rust (see native/README.md
                          setup program, installing with it, publishing
 
 docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md · NATIVE.md
-docs/releases/           the notes of each release; CI publishes them with it
+docs/releases/           the notes of each release, and of the version on main;
+                         CI publishes them with it
 ```
 
 ## Keyboard
