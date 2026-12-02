@@ -9,6 +9,7 @@ plan and not a promise: nothing on it has a date.
 | | |
 |---|---|
 | Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Nobody had seen the menu on a screen when it was released, and no person has used a file operation yet. |
+| On `main`, not released | **1.4.1.** *New folder* and *Paste* in the menu of every row. In 1.4.0 they are only in the menu of the empty part of the list, and a folder that fills the window has no empty part. |
 | The release before | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
 | Before that | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
@@ -33,13 +34,26 @@ everything on the list below was behind a key. 1.4.0 has the menu
 (NATIVE.md, item 26), and was released before anybody had seen it on a
 screen. [What comes next](#next-in-order) begins with drag and drop.
 
+Then he installed 1.4.0, and sent two more pictures: a home folder, and the
+same folder with the menu open on one of its rows. The menu is drawn as it
+was meant to be, at the pointer, with the row selected. The status bar counts
+what is listed. Both are ticked below. No entry of the menu was chosen in
+either picture. And the list in both fills the window, which is what 1.4.0's
+menu had not allowed for: the folder's own menu opens on the empty part of
+the list, and that folder has none. `main` now has *New folder* and *Paste*
+in the menu of every row (NATIVE.md, item 27).
+
 So the list stands, for whoever uses 1.4.0, with the menu added to it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
-   - [ ] a right-click on a file opens a menu at the pointer, and *Rename*,
-         *Copy* and *Delete to the Recycle Bin* in it do what they say
-   - [ ] a right-click on the empty part of the list offers *New folder* and
-         *Paste*, and they work
+   - [x] a right-click on a row opens its menu at the pointer (seen once, on
+         a folder, at 100% scale, on one machine)
+   - [ ] *Rename*, *Copy* and *Delete to the Recycle Bin* in that menu do
+         what they say
+   - [ ] *New folder* and *Paste* work from a menu: on `main`, at the end of
+         a row's menu; in 1.4.0, on the empty part of a list that has one
+   - [x] the status bar counts what is listed (seen once, in a folder with
+         hidden items left out)
    - [ ] `F2` renames, `Esc` gives up, and a name that is taken is refused
    - [ ] `Ctrl`+`Shift`+`N` makes a folder and lets it be named
    - [ ] `Del` sends to the Recycle Bin, and the item can be restored from there
@@ -71,7 +85,9 @@ key. The menu came in 1.4.0. Drag and drop leads what is left.
    Properties, and what other programs add. The menu has Sift's commands
    only. The rest is the shell's `IContextMenu`, which is not written, and
    which cannot be tested without a window. With it: a menu on the sidebar
-   and the address bar, and the Menu key.
+   and the address bar, and the Menu key. And a place for the folder's whole
+   menu that is always on screen: in a list that fills the window, only
+   *New folder* and *Paste* can be reached with the mouse.
 3. **Undo for rename, copy and move.** A delete can be taken back from the
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.
@@ -110,7 +126,7 @@ Things that a decision above rests on and nobody has established.
   Sift assumes so, which is why what is deleted together must fit together.
 - Why Windows gave no warning before running the unsigned setup program.
 - How the window looks at other display scales and on other graphics cards.
-  Three pictures exist, of two folders on one machine.
+  Five pictures exist, of two folders on one machine.
 
 ## Rules the list has to keep
 

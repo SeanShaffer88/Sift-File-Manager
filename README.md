@@ -391,7 +391,7 @@ For two releases nobody had. Then its author installed it at a Windows desktop,
 opened it and sent one screenshot, and the drive was missing from the address
 bar: a rounding error in a place every test had passed over. The fix is in
 1.3.0, and two more pictures, of 1.3.0, show the drive drawn; 1.1.0 and 1.2.0
-have the fault. Three pictures are all that anyone has reported, and nothing
+have the fault. Five pictures are all that anyone has reported, and nothing
 here measures the GPU. The
 layout is tested as geometry, not as pixels, and the 8 ms frame budget is
 **not** claimed for the native shell. Its window needs a graphics driver that
@@ -402,9 +402,9 @@ empty boxes.
 Since 1.3.0 it also changes files: rename, new folder, delete to the Recycle
 Bin, copy and move. **Nobody has used those.** The one person who has opened
 1.3.0 expected a right-click menu and drag and drop, and it has neither:
-every file operation in it is behind a key. 1.4.0 has the menu, which
-nobody had seen on a screen when it was released, and the
-[roadmap](ROADMAP.md) begins with drag and drop. What
+every file operation in it is behind a key. 1.4.0 has the menu. Two pictures
+of it show the menu open on a row and drawn as it was meant to be, and no
+entry of it chosen. The [roadmap](ROADMAP.md) begins with drag and drop. What
 stands behind them is tests on a Windows machine, against the real Recycle Bin
 and the real clipboard, and one of those tests is the best argument here for
 writing them. It was written to ask a question and not to assert an answer:

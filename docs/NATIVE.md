@@ -1,6 +1,7 @@
 # The native shell
 
-**Version:** 1.4.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.4.1 on `main`, which is not a release; the latest release is
+1.4.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -54,6 +55,12 @@ counts what is listed (item 25), and there is a right-click menu (item 26).
 The registry still has 40 commands, because the menu adds none. The count is
 472 on Linux and 515 on Windows. It was released before any person had seen
 the menu on a screen.
+
+1.4.1 is the number `main` carries now, and it is not released. It is one
+change, found when the author of Sift opened 1.4.0 and sent two pictures of
+it: New folder and Paste are in the menu of every row, because a list that
+fills the window has no empty part to right-click (item 27). The count is 474
+on Linux and 517 on Windows.
 
 ## The rules it is built on
 
@@ -202,7 +209,7 @@ claim below about Windows, clippy or the real window comes from CI.
 | A file operation used by a person | — | — |
 | How it looks | pictures drawn from the layout with the real fonts (item 21) | — |
 
-**One desktop, twice.** For two releases nobody had seen the window: there is no
+**One desktop, three times.** For two releases nobody had seen the window: there is no
 display where this is written, and the CI runner cannot open it. The day 1.2.0
 was released, its author installed it at a Windows desktop with the setup
 program, opened it, and sent a screenshot. It shows a home folder listed, the places and the drives in the sidebar, hidden items left
@@ -218,10 +225,18 @@ seen. The status bar was counting what it did not list (item 25). And no file
 operation was tried: what he expected was a right-click menu and drag and
 drop, as File Explorer has them, and Sift had neither.
 
+He opened 1.4.0 too, and sent two more: the home folder again, and the same
+with the right-click menu open on a row. They are the first sight of the menu
+and of the status bar that counts what is listed, and both are as they were
+meant to be. They are also of a list that fills the window, in which the
+folder's own menu could not be reached (item 27). No entry of the menu was
+chosen in either.
+
 That is the weakest of the three sources and the only one that has looked. It
-is three pictures: one machine, one graphics card, one display scale, two
+is five pictures: one machine, one graphics card, one display scale, two
 folders, nothing in motion. Getting from the first folder to the second took a
-click or a key, and it worked. Nothing else in use has been reported, and no
+click or a key, and it worked, and so did one right-click. Nothing else in
+use has been reported, and no
 person has changed a file with Sift. Of the setup program the same person has said two things:
 that he installed Sift with it, and that Windows gave no warning first. These
 documents had said that Windows would warn. Nothing else about that run has
@@ -720,7 +735,22 @@ Most of what follows was found by running something rather than by reading it.
       below or to the right it goes above or to the left, as a menu on
       Windows does. Moved back under the pointer instead, which is what it
       did at first, it left the pointer over an entry nobody had chosen.
-    Nobody has seen it on a screen. It was looked at in pictures (item 21).
+    It was released before anybody had seen it on a screen, having been
+    looked at in pictures (item 21). The first sight of it found item 27.
+27. **An empty part of the list that was not there.** The folder's own menu,
+    with New folder and Paste in it, opened on the empty part of the list,
+    and the notes for 1.4.0 said to right-click there. The first picture of
+    1.4.0 was of a home folder whose rows fill the window from the column
+    headers to the status bar. It has no empty part, so nothing with the
+    mouse could make a folder in it, or paste. Every test of the menu had
+    used a folder of six rows. The menu of a row now ends with New folder and
+    Paste, because a row is the one thing a full list always has. On a row,
+    Paste names the folder it pastes into: "Paste into Downloads". Explorer's
+    Paste on a folder pastes into the folder that was right-clicked, Sift's
+    pastes into the folder on screen, and a bare "Paste" would have read as
+    one and done the other. That was the reason item 26 gave for leaving
+    Paste out of a row's menu, and it was a reason to say where, not a reason
+    to leave it out. The rest of the folder's menu still needs an empty part.
 
 ## What is deliberately not done
 
@@ -753,10 +783,10 @@ The ones that shape what comes next:
   machine that offers neither cannot open it.
 - **Code signing.** Windows may warn before running the setup program, and say
   the publisher is unknown. It did not for the one person who has run it.
-- **A person using it.** One person has installed it, opened it twice, and
-  sent three pictures, which found items 19, 25 and 26. No file operation has
-  been used by anyone: he expected a right-click menu, and in 1.3.0 they are
-  behind keys. Nobody has seen the menu that came of it. The layout
+- **A person using it.** One person has installed it, opened it three times,
+  and sent five pictures, which found items 19, 25, 26 and 27. One of them
+  shows the right-click menu open. No file operation has been used by anyone,
+  by key or by menu. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.

@@ -29,7 +29,8 @@ with a right-click menu, and with a status bar that counts what is listed.
 1.3.0 was the first with file operations ([Changing files](#changing-files),
 below) and with the fix to the address bar; in it they are behind keys only.
 The Sift that 1.1.0 or 1.2.0 installs browses and opens files and changes
-nothing.
+nothing. `main` has one change since 1.4.0 that is not in a release: *New
+folder* and *Paste* in the menu of every row.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -85,7 +86,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 248 on Linux, 251 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 250 on Linux, 253 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
@@ -95,7 +96,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.4.0: 472 on Linux and 515 on
+Counts are as of 1.4.1, the number `main` carries: 474 on Linux and 517 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -163,7 +164,11 @@ they are built to rules under which a mistake costs little.
 folder for *Open*, *Show in Explorer*, *Cut*, *Copy*, *Copy path*, *Rename*
 and *Delete to the Recycle Bin*. Right-click the empty part of the list for
 *New folder*, *Paste*, *Refresh*, *Select all*, *Show or hide hidden files*,
-and the folder's own *Show in Explorer* and *Copy path*. A right-click on a
+and the folder's own *Show in Explorer* and *Copy path*. A list that fills
+the window has no empty part, so on `main` (not yet released) the menu of a
+row ends with *New folder* and *Paste into …*, which names the folder on
+screen: Explorer's *Paste* on a folder pastes into that folder, and Sift's
+pastes into the one on screen. A right-click on a
 row that is not selected selects it, and one inside a selection is about all
 of it, as in Explorer. Each entry is the command its key runs, with the key
 beside it, and one that cannot be chosen now is greyed. While the menu is open
@@ -238,6 +243,12 @@ In rough order of how soon someone would notice:
   Those need the shell's `IContextMenu`, which is not written. There is no
   menu on the sidebar or the address bar, and neither the Menu key nor
   `Shift`+`F10` opens one.
+- **In a folder that fills the window, most of the folder's own menu cannot
+  be reached with the mouse.** It opens on the empty part of the list, and
+  such a folder has none. On `main` every row's menu has *New folder* and
+  *Paste*; in 1.4.0 it does not. *Select all*, *Show or hide hidden files*,
+  and the folder's own *Show in Explorer* and *Copy path* are behind their
+  keys or the command palette there.
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
 - **No live refresh.** A folder that changes on disk is not re-read until `F5`.
@@ -284,14 +295,19 @@ source (item 22). These tests use the clipboard and the Recycle Bin of whoever
 runs them: afterwards the clipboard has changed, and there are a few small
 files named `sift-…` in the bin.
 
-**The right-click menu: tested from the click to the request, and seen by
-nobody.** What a right-click selects, what each entry asks for, that no key
+**The right-click menu: tested from the click to the request, and seen
+once.** What a right-click selects, what each entry asks for, that no key
 reaches the list under an open menu, that a greyed entry does nothing, that a
 folder arriving under an open menu closes it, and that the menu is whole
 inside the narrowest window: each is a test in the core, and one more goes
 through the window toolkit's own input. Five were checked by breaking the
 code they guard. How it looks was checked in pictures drawn from the layout
-with the real fonts. **Nobody has seen it on a screen or clicked it.**
+with the real fonts. Then its author sent a picture of 1.4.0 with the menu
+open on a row, and it is drawn as it was meant to be. The same picture showed
+what no test had asked about: a list that fills the window has no empty part,
+so the folder's own menu could not be reached in it
+([NATIVE.md](../docs/NATIVE.md), item 27). **No entry of the menu has been
+reported chosen.**
 
 **Not compiled here at all.** The window itself: `eframe`, the event loop and
 the GPU. `src/main.rs` is type-checked locally against a stand-in with the same
@@ -309,7 +325,7 @@ made of temporary folders. **One person has run it:** its author installed
 Sift with it at a Windows desktop, and says Windows gave no warning first.
 Nothing else about that run has been reported.
 
-**Seen twice.** How it looks. There is no display where it was written, and for
+**Seen three times.** How it looks. There is no display where it was written, and for
 two releases nobody had seen the window. The day 1.2.0 was released, its author
 installed it at a Windows desktop, opened it, and sent a screenshot: a home
 folder listed, drawn through Vulkan on an NVIDIA graphics card at 100% scale,
@@ -319,9 +335,12 @@ is in 1.1.0 and 1.2.0, and fixed in 1.3.0 ([NATIVE.md](../docs/NATIVE.md),
 item 19). The day 1.3.0 was released its author sent two more pictures, of a
 home folder and the root of a drive. The drive is drawn in both. The status
 bar was counting what it did not list, which is fixed in 1.4.0 (item 25).
-Three pictures of two folders on one machine is all that is. Nothing in use
-has been reported on: no key, no opened file, no other display scale, and no
-file operation, because what was expected was a right-click menu. The layout is
+Of 1.4.0 he sent two more, of the home folder with the right-click menu open
+and without. The menu and the new status line are as they were meant to be,
+and the list fills the window (item 27).
+Five pictures of two folders on one machine is all that is. Nothing in use
+has been reported on: no key, no opened file, no entry of the menu, no other
+display scale, and no file operation. The layout is
 otherwise tested as geometry — what is drawn, where, and in which colour role —
 not as pixels, so treat the visual design as barely proven. The GPU's share of
 a frame is not measured at all; the harness cannot see it.
