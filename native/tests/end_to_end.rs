@@ -30,9 +30,15 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(tag: &str) -> Scratch {
+        Scratch::in_folder(&std::env::temp_dir(), tag)
+    }
+
+    /// A scratch folder somewhere other than the temporary folder: on
+    /// another drive, say.
+    fn in_folder(parent: &Path, tag: &str) -> Scratch {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("sift-e2e-{tag}-{}-{n}", std::process::id()));
+        let dir = parent.join(format!("sift-e2e-{tag}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create scratch folder");
         Scratch(dir)
@@ -267,6 +273,15 @@ fn off_windows_the_clipboard_and_the_recycle_bin_are_refused_and_nothing_is_touc
     assert_eq!(s.listing(), ["a.txt"]);
 }
 
+/// There is one clipboard, and tests run side by side. Each test that uses
+/// the real one holds this for as long as it does.
+#[cfg(windows)]
+fn the_clipboard() -> std::sync::MutexGuard<'static, ()> {
+    static THE_CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // A test that failed while holding it has not broken the clipboard.
+    THE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The whole round with the real clipboard and the real Recycle Bin. It puts
 /// one small file, `a.txt`, in the Recycle Bin of whoever runs it.
 #[cfg(windows)]
@@ -274,6 +289,7 @@ fn off_windows_the_clipboard_and_the_recycle_bin_are_refused_and_nothing_is_touc
 fn files_are_copied_moved_and_recycled_through_the_real_clipboard_and_bin() {
     use sift_platform::{Native, System};
 
+    let _alone = the_clipboard();
     let s = Scratch::new("round");
     s.file("a.txt", "alpha");
     fs::create_dir(s.at("sub")).expect("mkdir");
@@ -327,4 +343,87 @@ fn files_are_copied_moved_and_recycled_through_the_real_clipboard_and_bin() {
     assert_eq!(app.wait_for_status("Moved a.txt to the Recycle Bin"), Level::Info);
     assert_eq!(s.listing(), ["sub/", "sub/a - Copy.txt"]);
     assert_eq!(app.names(), ["sub"]);
+}
+
+/// A folder on a drive other than the one the temporary folder is on.
+/// GitHub's Windows machines have one, and say where in `RUNNER_TEMP`; most
+/// other machines do not.
+#[cfg(windows)]
+fn another_drive() -> Option<PathBuf> {
+    use std::path::Component;
+    let here = std::env::temp_dir();
+    let Some(Component::Prefix(home)) = here.components().next() else { return None };
+    let there = PathBuf::from(std::env::var_os("RUNNER_TEMP")?);
+    let Some(Component::Prefix(other)) = there.components().next() else { return None };
+    let same = home.as_os_str().to_string_lossy().eq_ignore_ascii_case(&other.as_os_str().to_string_lossy());
+    (!same && there.is_dir()).then_some(there)
+}
+
+/// A move between two real drives, from one window to another. It is the one
+/// operation that takes originals away after copying them, so it is the one
+/// that could lose something: Windows refuses the rename, Sift copies, checks
+/// each copy, and only then removes.
+#[cfg(windows)]
+#[test]
+fn a_move_to_another_drive_arrives_whole_and_only_then_leaves() {
+    use sift_platform::{Native, System};
+
+    let Some(elsewhere) = another_drive() else {
+        // One drive is not a pass, only an absence; on a build machine it is
+        // said by failing.
+        assert!(std::env::var_os("CI").is_none(), "no second drive was found through RUNNER_TEMP, so this did not run");
+        eprintln!("SKIPPED: there is no second drive to move to");
+        return;
+    };
+    let _alone = the_clipboard();
+    let near = Scratch::new("near");
+    let far = Scratch::in_folder(&elsewhere, "far");
+    near.file("a.txt", "alpha");
+    fs::create_dir_all(near.at("album/inner")).expect("mkdir");
+    near.file("album/one.txt", "1");
+    near.file("album/inner/two.txt", "22");
+    near.file("stays.txt", "not asked for");
+    // The name is taken where it is going. Nothing is replaced.
+    far.file("a.txt", "already here");
+    let written = fs::metadata(near.at("a.txt")).and_then(|m| m.modified()).expect("the modified time");
+
+    // Cut the folder and the file in one window.
+    let mut from = Session::open(&near.0);
+    assert_eq!(from.names(), ["album", "a.txt", "stays.txt"]);
+    from.select("album");
+    from.key(Mods { shift: true, ..Mods::NONE }, Key::Down);
+    from.run(Command::Cut);
+    assert_eq!(from.wait_for_status("2 items cut. Paste with Ctrl+V."), Level::Info);
+
+    // Paste them in another, which is looking at the other drive.
+    let mut to = Session::open(&far.0);
+    to.run(Command::Paste);
+    to.wait_for_row("album");
+    assert_eq!(to.status(), Some((Level::Info, "Moved 2 items \u{00B7} 1 renamed to keep both".to_string())));
+
+    // Everything arrived, under a name of its own where the name was taken.
+    assert_eq!(
+        far.listing(),
+        ["a (2).txt", "a.txt", "album/", "album/inner/", "album/inner/two.txt", "album/one.txt"]
+    );
+    assert_eq!(far.read("a.txt"), "already here", "what was there is as it was");
+    assert_eq!(far.read("a (2).txt"), "alpha");
+    assert_eq!(far.read("album/one.txt"), "1");
+    assert_eq!(far.read("album/inner/two.txt"), "22");
+    // With the time it was last written, to within what any file system keeps.
+    let arrived = fs::metadata(far.at("a (2).txt")).and_then(|m| m.modified()).expect("the modified time");
+    let apart = arrived.duration_since(written).or_else(|_| written.duration_since(arrived)).expect("two times");
+    assert!(apart <= Duration::from_secs(2), "the copy's modified time is {apart:?} from the original's");
+
+    // And only what was moved has left.
+    assert_eq!(near.listing(), ["stays.txt"]);
+    assert_eq!(near.read("stays.txt"), "not asked for");
+
+    // The clipboard lets go of what is no longer where it said.
+    let started = Instant::now();
+    while Native.clipboard_get_files().map(|f| f.paths.len()) != Ok(0) {
+        assert!(started.elapsed() < WAIT, "the clipboard still lists what was moved");
+        to.driver.pump();
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
