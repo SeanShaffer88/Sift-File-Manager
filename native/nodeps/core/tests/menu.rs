@@ -255,7 +255,7 @@ fn a_long_folder_name_is_cut_short_in_the_entry_that_names_it() {
     assert_eq!(label.chars().count(), "Paste into ".len() + 24);
     // And it is drawn whole: the menu is as wide as it needs.
     let texts = h.frame();
-    assert!(texts.iter().any(|t| *t == label), "{label:?} is missing from {texts:?}");
+    assert!(texts.contains(&label), "{label:?} is missing from {texts:?}");
 
     // A name that fits is given whole.
     let mut h = Harness::start(sample_fs(), "/w/Docs");
