@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in Sift does not do what it should.
+title: "A short sentence saying what is wrong"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A report is often worth more than a patch here.
+
+        If this is about the **native shell on Windows** and you have a screenshot, the other form asks better questions.
+        If it is a **security problem**, please do not report it here: write to the address in `package.json`.
+  - type: dropdown
+    id: which
+    attributes:
+      label: Which Sift
+      options:
+        - The web app (npm start, in a browser)
+        - The native shell (installed on Windows)
+        - Both, or not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`npm start` prints it, `package.json` has it, and the setup program's file name has it. If you are on `main` between releases, the commit as well."
+      placeholder: "1.6.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system, and browser if it is the web app
+      placeholder: "Windows 11 23H2, or Ubuntu 24.04 with Firefox 133"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, what you expected, what happened
+      description: Three sentences are enough. A screenshot helps for anything on a screen; you can drag one in here.
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: The end of `npm test`
+      description: "For the web app. The lines beginning `# tests`, `# pass` and `# fail`, and any test that failed. Leave empty if you did not run it."
+      render: text
+  - type: textarea
+    id: bench
+    attributes:
+      label: "`npm run bench`, if this is about speed"
+      description: "Its output, or the row that is wrong, and the machine it ran on: processor, memory, kind of disk. A number without a machine is not a measurement."
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: What the terminal printed, what `SIFT_ROOT` points at, whether it happens every time.

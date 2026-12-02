@@ -1,0 +1,69 @@
+name: Native shell report
+description: You ran the Windows preview. Say what happened, whether it worked or not.
+title: "Native shell X.Y.Z: "
+labels: ["native-shell"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the most useful thing anyone can send. The native shell has been used by one person, and no test has ever seen its window on a screen.
+
+        **"It all worked" is a report.** Nobody has sent that one yet.
+
+        Please use files that do not matter. There is no undo in the native shell.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The number in the setup program's file name.
+      placeholder: "1.6.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and display scale
+      description: "Settings, System, About for the version. Settings, System, Display for the scale."
+      placeholder: "Windows 11 23H2, 125%"
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics
+      description: "Optional. The card, or \"integrated\". The window needs Vulkan or OpenGL, and it has opened on one machine."
+      placeholder: "integrated Intel"
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: A screenshot
+      description: |
+        Drag one in. One picture of the window is enough, and it has found faults that every test had passed over.
+        The folder names in it will be visible: open a folder you do not mind showing, or crop.
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What you tried
+      description: Tick what you did. Say below what happened for each one.
+      options:
+        - label: It installed, and Windows did or did not warn first
+        - label: It opened and listed a folder
+        - label: Right-clicked a file or a folder
+        - label: Renamed something (F2), or made a new folder
+        - label: Copied or moved something with Ctrl+C, Ctrl+X, Ctrl+V
+        - label: Deleted something, and found it in the Recycle Bin
+        - label: Dragged a file onto a folder in the list
+        - label: Dragged a file onto a place in the sidebar, or a step of the address bar
+        - label: Dragged with Ctrl held, for a copy
+        - label: Dragged files in from Explorer
+        - label: Opened a folder with names in Chinese, Japanese, Korean, Arabic or another script
+        - label: Removed it again from Installed apps
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: For anything that went wrong, or went differently from Explorer, what you did and what you saw. For the rest, "worked" will do.
+    validations:
+      required: true
