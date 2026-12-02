@@ -14,6 +14,7 @@
     "seed": "node --no-warnings=ExperimentalWarning tools/mkfixture.mjs",
     "bench": "node --no-warnings=ExperimentalWarning tools/bench-cli.mjs",
     "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\"",
+    "measure:floor": "node --no-warnings=ExperimentalWarning tools/measure-floor.mjs",
     "icons": "bash tools/make-icons.sh"
   },
   "license": "MIT"

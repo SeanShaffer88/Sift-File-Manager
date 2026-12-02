@@ -10,6 +10,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { encoderId } from './embed.mjs';
 
 export const SCHEMA_VERSION = 3;
 export const EMBED_DIM = 384;
@@ -168,6 +169,21 @@ export function openDb(file) {
   } else if (Number(v.value) !== SCHEMA_VERSION) {
     // Migrations are additive in this build; rebuild-from-source is the fallback.
     db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(SCHEMA_VERSION));
+  }
+  // The stored vectors belong to one encoder. An index opened under a
+  // different one is emptied and rebuilt from source — vectors from two
+  // encoders are not comparable, and mixing them would be quiet corruption.
+  // The index is a cache, so the rebuild costs time, not data.
+  const wantEncoder = encoderId();
+  const ev = db.prepare("SELECT value FROM meta WHERE key='encoder_id'").get();
+  if (!ev) {
+    db.prepare("INSERT INTO meta(key,value) VALUES('encoder_id',?)").run(wantEncoder);
+  } else if (ev.value !== wantEncoder) {
+    db.exec('DELETE FROM chunk_fts');
+    db.exec('DELETE FROM vec');
+    db.exec('DELETE FROM chunk');
+    db.exec('DELETE FROM file_index');
+    db.prepare("UPDATE meta SET value=? WHERE key='encoder_id'").run(wantEncoder);
   }
   return db;
 }
