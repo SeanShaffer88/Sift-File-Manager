@@ -141,6 +141,16 @@ impl Selection {
         self.lead = None;
     }
 
+    /// Right-click on a row that is already selected: the selection stays as it
+    /// is, and the row becomes the one the keyboard drives. A command about one
+    /// item, such as rename or open, is then about the row that was pointed at
+    /// and not about whichever row was clicked last.
+    pub fn focus(&mut self, i: usize) {
+        if self.contains(i) {
+            self.lead = Some(i);
+        }
+    }
+
     /// Plain click: exactly one row, and it becomes the anchor.
     pub fn select_only(&mut self, i: usize) {
         if i >= self.bits.len() {
@@ -291,6 +301,21 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focusing_a_selected_row_moves_the_lead_and_nothing_else() {
+        let mut s = Selection::new(10);
+        s.select_only(3);
+        s.toggle(5);
+        s.toggle(7);
+        assert_eq!(s.lead(), Some(7));
+        s.focus(3);
+        assert_eq!(s.action_targets(), vec![3, 5, 7], "the selection is as it was");
+        assert_eq!(s.lead(), Some(3));
+        s.focus(4);
+        assert_eq!(s.lead(), Some(3), "a row that is not selected is not focused this way");
+        assert_eq!(s.count(), 3);
+    }
 
     #[test]
     fn plain_click_replaces_the_selection() {

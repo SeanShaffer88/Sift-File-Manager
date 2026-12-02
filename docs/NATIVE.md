@@ -1,8 +1,7 @@
 # The native shell
 
-**Version:** 1.3.0, the latest release. Inside release 1.1.0 the native shell
-called itself 0.2.0; since 1.2.0 everything in the repository carries one
-number.
+**Version:** 1.4.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
 the Recycle Bin, copy and move, since 1.3.0), and shows the
@@ -48,6 +47,13 @@ with the rules they keep (rule 10) and what running them on Windows for the
 first time turned up (items 20 to 24). The registry has 40 commands. The count
 is 443 on Linux and 486 on Windows. It was released before any person had used
 a file operation, and [ROADMAP.md](../ROADMAP.md) begins with that.
+
+1.4.0 is the release after that, and the latest. It is what came of the
+author of Sift opening 1.3.0 and sending two pictures of it: the status bar
+counts what is listed (item 25), and there is a right-click menu (item 26).
+The registry still has 40 commands, because the menu adds none. The count is
+472 on Linux and 515 on Windows. It was released before any person had seen
+the menu on a screen.
 
 ## The rules it is built on
 
@@ -196,7 +202,7 @@ claim below about Windows, clippy or the real window comes from CI.
 | A file operation used by a person | — | — |
 | How it looks | pictures drawn from the layout with the real fonts (item 21) | — |
 
-**One desktop, once.** For two releases nobody had seen the window: there is no
+**One desktop, twice.** For two releases nobody had seen the window: there is no
 display where this is written, and the CI runner cannot open it. The day 1.2.0
 was released, its author installed it at a Windows desktop with the setup
 program, opened it, and sent a screenshot. It shows a home folder listed, the places and the drives in the sidebar, hidden items left
@@ -205,10 +211,18 @@ graphics card at 100% scale, and laid out as the layout says it should be,
 with one exception: the drive was missing from the address bar. Every test had
 passed over that (item 19).
 
+The day 1.3.0 was released he opened that as well, and sent two pictures: a
+home folder, and the root of a drive. The drive is drawn in the address bar in
+both, as the first step of a path and on its own, so the fix has now been
+seen. The status bar was counting what it did not list (item 25). And no file
+operation was tried: what he expected was a right-click menu and drag and
+drop, as File Explorer has them, and Sift had neither.
+
 That is the weakest of the three sources and the only one that has looked. It
-is one picture: one machine, one graphics card, one display scale, one folder,
-nothing in motion. No key press, click, opened file or revealed folder has been
-watched by anyone. Of the setup program the same person has said two things:
+is three pictures: one machine, one graphics card, one display scale, two
+folders, nothing in motion. Getting from the first folder to the second took a
+click or a key, and it worked. Nothing else in use has been reported, and no
+person has changed a file with Sift. Of the setup program the same person has said two things:
 that he installed Sift with it, and that Windows gave no warning first. These
 documents had said that Windows would warn. Nothing else about that run has
 been reported: not how the dialogs read, nor updating, nor removing.
@@ -664,6 +678,49 @@ Most of what follows was found by running something rather than by reading it.
     over, all of it in tests. And one test returned quietly when it found no
     second drive, so its passing said nothing; on a build machine it now fails
     instead.
+25. **A count of what was not there.** The status bar counted the folders, the
+    files and the bytes of everything in the folder, and then said how many
+    of those were hidden. At the root of a system drive it read
+    `29 folders · 16 files · 9.5 GB · 35 hidden`, above a list of nine folders
+    and one file of 942 KB. Every number was right, and the tests said so:
+    each compared the line with the sum over the folder, which is what the
+    line was. None asked whether a person who reads the list and then the
+    line under it finds that they agree. It was seen in the second pictures
+    anyone sent. The counts are now of the rows listed. They are made in the
+    pass that chooses the rows, so those of a large folder still come from
+    the worker that orders it, and installing an order costs the thread that
+    draws nothing more. A filter is said to match out of what is not hidden,
+    because it does not look among what is.
+26. **A file manager that could be asked only by key.** 1.3.0 put every file
+    operation behind a key or the command palette, and its notes said so. The
+    first person to open it expected what File Explorer offers, which is to
+    right-click files and folders and to drag and drop them. It offered
+    neither, and he tried no file operation at all. No test could have found
+    this: every command worked, by the only road there was to it. The menu that followed
+    adds no operation. Each entry is a command that was there, run the way
+    its key runs it. What is new, and tested, is everything around that:
+    - *What a right-click selects is what Explorer's selects.* A row that is
+      not selected becomes the selection. A row inside a selection leaves it
+      as it is, and becomes the one a rename or an open is about. The empty
+      part of the list selects nothing, and its menu is about the folder.
+    - *Paste is in the folder's menu and not in a row's.* Explorer's Paste on
+      a folder means "into this folder", and Sift's pastes into the folder on
+      screen. Offered on a row it would have read as one and done the other.
+    - *No key reaches the list under an open menu.* The menu has the keyboard
+      until it closes, so `Del` pressed at a menu is never a delete.
+    - *A menu is never about rows other than the ones it opened on.* A folder
+      asked for, a folder arriving, another order or another window size
+      closes it. The second of those was missed at first: a menu opened while
+      a folder was on its way stayed open when the folder arrived, over rows
+      it had not been opened on. A list left out of date by a file operation
+      waits for the menu, as it already waited for a name being typed.
+    - *Whether an entry can be chosen is asked when it is drawn and when it is
+      clicked*, not kept from when the menu opened.
+    - *A corner of the menu stays at the pointer.* Where there is no room
+      below or to the right it goes above or to the left, as a menu on
+      Windows does. Moved back under the pointer instead, which is what it
+      did at first, it left the pointer over an entry nobody had chosen.
+    Nobody has seen it on a screen. It was looked at in pictures (item 21).
 
 ## What is deliberately not done
 
@@ -680,11 +737,14 @@ The ones that shape what comes next:
   put to the person, in a dialog the shell does not have yet. Until then Sift
   also does not delete on a network place, or anything larger than the Recycle
   Bin of its drive (item 23).
+- **Drag and drop.** The first person to use Sift expected it, and a
+  right-click menu, before anything else. The menu is written (item 26).
+  Drag and drop leads the roadmap.
 - **The real context menu** (`IContextMenu` and `TrackPopupMenuEx`). It is the
   strongest reason to be native at all: the menu belongs to the shell's own
   handlers.
 - **Accessibility.** A drawn interface exposes nothing to a screen reader.
-- **Writing metadata**, live refresh, the other layouts, drag and drop.
+- **Writing metadata**, live refresh, the other layouts.
 - **Asking the disk what an address means.** An address is tidied as text: `..`
   is the folder Up goes to, which beside a symbolic link is not the folder the
   kernel would pick. A typed address keeps the capitalisation it was typed
@@ -693,9 +753,10 @@ The ones that shape what comes next:
   machine that offers neither cannot open it.
 - **Code signing.** Windows may warn before running the setup program, and say
   the publisher is unknown. It did not for the one person who has run it.
-- **A person using it.** One person has installed it, opened it once, and sent
-  a picture, which found item 19. Nobody has reported on using it, and no file
-  operation had been used by anyone when 1.3.0 was released. The layout
+- **A person using it.** One person has installed it, opened it twice, and
+  sent three pictures, which found items 19, 25 and 26. No file operation has
+  been used by anyone: he expected a right-click menu, and in 1.3.0 they are
+  behind keys. Nobody has seen the menu that came of it. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.
@@ -715,4 +776,6 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 
 [ROADMAP.md](../ROADMAP.md) is the one list of what comes next, in order. It
 begins with what 1.3.0 was released without: a person using the file
-operations on Windows.
+operations on Windows. The first person to open 1.3.0 expected a
+right-click menu and drag and drop and found neither. The menu came in
+1.4.0; drag and drop is next on the list.

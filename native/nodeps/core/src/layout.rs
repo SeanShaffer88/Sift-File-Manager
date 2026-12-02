@@ -194,6 +194,7 @@ pub fn build<'a>(
     frame: &Frame<'a>,
 ) -> (Scene<'a>, HitMap) {
     let palette_open = matches!(app.mode, Mode::Palette(_));
+    let menu_open = matches!(app.mode, Mode::Menu(_));
     let mut p = Painter {
         app,
         t: theme,
@@ -201,8 +202,9 @@ pub fn build<'a>(
         m: app.metrics(),
         scene: Scene::default(),
         hits: HitMap::default(),
-        // While the palette is up, nothing beneath it reacts to the pointer.
-        pointer: if palette_open { None } else { app.pointer },
+        // While the palette or a menu is up, nothing beneath it reacts to the
+        // pointer.
+        pointer: if palette_open || menu_open { None } else { app.pointer },
         caret_on: app.now_ms.div_euclid(CARET_BLINK_MS) & 1 == 0,
     };
     p.scene.rect(p.m.window, theme.surface);
@@ -218,6 +220,9 @@ pub fn build<'a>(
     if palette_open {
         p.pointer = app.pointer;
         p.palette();
+    }
+    if menu_open {
+        p.menu();
     }
     (p.scene, p.hits)
 }
@@ -866,6 +871,85 @@ impl<'a> Painter<'a, '_> {
             y += LINE_H;
             let color = if rec.kind == "error" { t.error } else { t.text_faint };
             self.scene.text(Point::new(inner.x, y), rec.line.as_str(), 11.0, color, Align::Left, inner);
+        }
+    }
+
+    /// The right-click menu: a panel with its corner at the pointer, a row for
+    /// each entry, and beside each the key that does the same.
+    fn menu(&mut self) {
+        const ENTRY_H: f32 = 26.0;
+        const RULE_H: f32 = 9.0;
+        // Between the panel's edge and its entries, and between an entry's edge
+        // and its text.
+        const EDGE: f32 = 4.0;
+        const INSET: f32 = 12.0;
+        const SIZE: f32 = 12.5;
+        const KEY_SIZE: f32 = 11.5;
+        // Between the widest title and the widest key.
+        const GAP: f32 = 28.0;
+
+        let (app, t, m) = (self.app, self.t, self.m);
+        let Mode::Menu(menu) = &app.mode else {
+            return;
+        };
+        // As wide as its widest title and its widest key side by side, so no
+        // title is cut short for the sake of a key on another row.
+        let (mut titles, mut keys): (f32, f32) = (0.0, 0.0);
+        for item in &menu.items {
+            titles = titles.max(text_width(self.tm, item.command.spec().title, SIZE));
+            keys = keys.max(text_width(self.tm, &item.chord, KEY_SIZE));
+        }
+        let wanted = titles + if keys > 0.0 { GAP + keys } else { 0.0 } + 2.0 * (EDGE + INSET);
+        let w = wanted.max(168.0).min((m.window.w - 8.0).max(0.0));
+        let rules = menu.items.iter().skip(1).filter(|item| item.rule_above).count();
+        let h = menu.items.len() as f32 * ENTRY_H + rules as f32 * RULE_H + 2.0 * EDGE;
+
+        // Below and to the right of the pointer where there is room. Where
+        // there is not, above it or to its left, as a menu on Windows goes:
+        // a corner of it stays at the pointer, so the pointer is never left
+        // over an entry it did not choose. Only in a window too small for
+        // either is it then moved back inside, under the pointer, because an
+        // entry that is off the window cannot be chosen at all.
+        let (px, py) = (menu.at.0 as f32, menu.at.1 as f32);
+        let x = if px + w <= m.window.right() - 4.0 { px } else { px - w };
+        let y = if py + h <= m.window.bottom() - 4.0 { py } else { py - h };
+        let x = x.min(m.window.right() - 4.0 - w).max(4.0);
+        let y = y.min(m.window.bottom() - 4.0 - h).max(4.0);
+        let panel = Rect::new(x, y, w, h);
+        if panel.is_empty() {
+            return;
+        }
+        self.scene.rounded(panel, t.overlay, 6.0);
+        self.scene.outline(panel, t.border);
+        self.hits.push(panel, Hit::MenuPanel);
+
+        let mut top = y + EDGE;
+        for (k, item) in menu.items.iter().enumerate() {
+            if item.rule_above && k > 0 {
+                let rule = Rect::new(x + EDGE + 4.0, top + (RULE_H - 1.0) * 0.5, w - 2.0 * (EDGE + 4.0), 1.0);
+                self.scene.rect(rule, t.border);
+                top += RULE_H;
+            }
+            let r = Rect::new(x + EDGE, top, w - 2.0 * EDGE, ENTRY_H);
+            top += ENTRY_H;
+            let can = app.can(item.command);
+            if can && menu.highlight == Some(k) {
+                self.scene.rounded(r, t.selected, 4.0);
+            }
+            let cy = r.center_y();
+            let color = if can { t.text } else { t.text_faint };
+            self.scene.text(Point::new(r.x + INSET, cy), item.command.spec().title, SIZE, color, Align::Left, r);
+            if !item.chord.is_empty() {
+                self.scene.text(
+                    Point::new(r.right() - INSET, cy),
+                    item.chord.as_str(),
+                    KEY_SIZE,
+                    t.text_faint,
+                    Align::Right,
+                    r,
+                );
+            }
+            self.hits.push(r, Hit::MenuItem(k));
         }
     }
 

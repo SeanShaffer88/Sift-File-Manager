@@ -16,7 +16,7 @@ use sift_core::ports::{ClipboardError, ScanError, ShellError, ShellVerb};
 use sift_core::scene::{DrawCmd, FixedMeasure, Hit, TextMeasure};
 use sift_core::state::{Config, Effect, Event, Level, Load, Mode, Place, INLINE_ORDER_LIMIT};
 use sift_core::theme::Theme;
-use sift_core::view::{Model, Sort, SortKey};
+use sift_core::view::{Listed, Model, Sort, SortKey};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use support::{sample_fs, FakeFs, Harness, T0};
@@ -62,7 +62,7 @@ fn the_snapshot_describes_the_state_in_stable_text() {
          history: back 0 forward 0\n\
          scroll: 0\n\
          status: none\n\
-         summary: 3 folders \u{00B7} 4 files \u{00B7} 6.3 KB \u{00B7} 1 hidden\n",
+         summary: 2 folders \u{00B7} 4 files \u{00B7} 6.3 KB \u{00B7} 1 hidden\n",
         Path::new("/w").display()
     );
     assert_eq!(h.app.snapshot(), expected);
@@ -295,7 +295,7 @@ fn click_ctrl_click_and_shift_click_follow_explorers_rules() {
     assert_eq!(h.selected(), v(&["a2.rs"]));
     h.click_with(Hit::Row(4), CTRL);
     assert_eq!(h.selected(), v(&["a2.rs", "b.txt"]));
-    assert_eq!(h.app.snapshot().lines().last(), Some("summary: 3 folders \u{00B7} 4 files \u{00B7} 6.3 KB \u{00B7} 1 hidden | 2 selected \u{00B7} 4.3 KB"));
+    assert_eq!(h.app.snapshot().lines().last(), Some("summary: 2 folders \u{00B7} 4 files \u{00B7} 6.3 KB \u{00B7} 1 hidden | 2 selected \u{00B7} 4.3 KB"));
 
     // Shift extends from the anchor (the last row added) and drops the rest.
     h.click_with(Hit::Row(5), Mods::SHIFT);
@@ -333,13 +333,14 @@ fn end_with_nothing_focused_goes_to_the_last_row() {
 }
 
 #[test]
-fn a_right_click_focuses_the_row_without_pretending_to_open_a_menu() {
+fn a_right_click_selects_the_row_and_opens_its_menu() {
+    // What the menu offers and does is in tests/menu.rs.
     let mut h = at_w();
     let r = h.hits.rect_of(Hit::Row(3)).expect("row on screen");
     h.button(PointerButton::Secondary, Point::new(r.center_x(), r.center_y()));
     assert_eq!(h.selected(), v(&["a10.rs"]));
     assert!(h.outbox.is_empty());
-    assert_eq!(h.app.mode(), &Mode::Browse);
+    assert!(matches!(h.app.mode(), Mode::Menu(_)), "{:?}", h.app.mode());
 }
 
 // ---- sorting and filtering ------------------------------------------------------
@@ -368,7 +369,7 @@ fn the_filter_narrows_as_you_type_and_its_keys_edit_text_rather_than_navigate() 
     assert!(matches!(h.app.mode(), Mode::Filter(_)));
     h.text("rs");
     assert_eq!(h.names(), v(&["a2.rs", "a10.rs"]));
-    assert!(h.app.snapshot().contains("2 of 7 match"));
+    assert!(h.app.snapshot().contains("2 of 6 match"), "of the six that are not hidden");
 
     // Backspace edits the filter. In the list it would have gone up a level.
     h.press(Key::Backspace);
@@ -440,6 +441,79 @@ fn hidden_entries_appear_on_request_and_an_all_hidden_folder_explains_itself() {
     let mut h = Harness::start(fs, "/h");
     let texts = h.frame();
     assert!(texts.iter().any(|t| t == "Everything in this folder is hidden"), "{texts:?}");
+}
+
+/// What the status bar says of the folder: the last line of the snapshot.
+fn summary(h: &Harness) -> String {
+    let snapshot = h.app.snapshot();
+    snapshot.lines().last().unwrap_or_default().trim_start_matches("summary: ").to_string()
+}
+
+#[test]
+fn the_status_bar_counts_what_is_listed_and_says_how_much_is_left_out() {
+    // The root of a system drive, which is where this was seen: most of what is
+    // there is hidden, and nearly all the bytes are in one hidden file. The
+    // status bar used to count all of it, over a list of three rows.
+    let fs = FakeFs::default();
+    fs.dir(
+        "/c",
+        vec![
+            Entry::dir("Users", None),
+            Entry::dir("Windows", None),
+            Entry::dir("Recovery", None).with_hidden(true),
+            Entry::file("tool.exe", Some(964_608), None),
+            Entry::file("pagefile.sys", Some(9_000_000_000), None).with_hidden(true),
+        ],
+    );
+    let mut h = Harness::start(fs, "/c");
+    assert_eq!(h.names(), v(&["Users", "Windows", "tool.exe"]));
+    assert_eq!(summary(&h), "2 folders \u{00B7} 1 file \u{00B7} 942 KB \u{00B7} 2 hidden");
+
+    // Shown, they are counted, and nothing is said to be hidden.
+    h.key(CTRL, Key::Char('H'));
+    assert_eq!(h.names().len(), 5);
+    assert_eq!(summary(&h), "3 folders \u{00B7} 2 files \u{00B7} 8.4 GB");
+    h.key(CTRL, Key::Char('H'));
+    assert_eq!(summary(&h), "2 folders \u{00B7} 1 file \u{00B7} 942 KB \u{00B7} 2 hidden");
+
+    // A filter narrows the counts with the list. It looks among what is not
+    // hidden and says so: `pagefile.sys` has an `s` in it and is not a match.
+    h.key(CTRL, Key::Char('F'));
+    h.text("s");
+    assert_eq!(h.names(), v(&["Users", "Windows"]));
+    assert_eq!(
+        summary(&h),
+        "2 folders \u{00B7} 0 files \u{00B7} 0 B \u{00B7} 2 of 3 match \u{00B7} 2 hidden"
+    );
+}
+
+#[test]
+fn a_large_folder_gets_its_counts_from_the_worker_that_orders_it() {
+    let n = INLINE_ORDER_LIMIT + 1;
+    let fs = FakeFs::default();
+    let mut entries: Vec<Entry> =
+        (0..n).map(|i| Entry::file(&format!("f{i:05}.txt"), Some(1024), None)).collect();
+    entries.push(Entry::file("swap.sys", Some(5_000_000_000), None).with_hidden(true));
+    fs.dir("/big", entries);
+    let mut h = Harness::start(fs, "/big");
+    assert_eq!(summary(&h), format!("0 folders \u{00B7} {n} files \u{00B7} 4.9 MB \u{00B7} 1 hidden"));
+
+    // Ten names begin `f0000`. The folder is too large to be ordered on the
+    // thread that draws, so the counts have to come back with the order.
+    h.key(CTRL, Key::Char('F'));
+    h.accept_input(InputEvent::Text("f0000".to_string()));
+    assert!(matches!(h.queue.as_slice(), [Effect::Reorder { .. }]), "{:?}", h.queue.len());
+    let answer = h.perform_next();
+    assert!(
+        matches!(answer, Event::Reordered { listed: Listed { dirs: 0, files: 10, bytes: 10_240 }, .. }),
+        "the worker counts what it lists"
+    );
+    h.deliver(answer);
+    assert_eq!(h.names().len(), 10);
+    assert_eq!(
+        summary(&h),
+        format!("0 folders \u{00B7} 10 files \u{00B7} 10 KB \u{00B7} 10 of {n} match \u{00B7} 1 hidden")
+    );
 }
 
 #[test]
@@ -981,7 +1055,7 @@ fn a_frame_shows_the_chrome_the_rows_and_the_status_line() {
     for expected in [
         "PLACES", "Workspace", "Name", "Size", "Modified", "Type", "Tags", "Docs", "notes.md",
         "2.0 KB", "Folder", "Code", "Filter", "Ctrl+F",
-        "3 folders \u{00B7} 4 files \u{00B7} 6.3 KB \u{00B7} 1 hidden",
+        "2 folders \u{00B7} 4 files \u{00B7} 6.3 KB \u{00B7} 1 hidden",
     ] {
         assert!(texts.iter().any(|t| t == expected), "{expected:?} is missing from {texts:?}");
     }

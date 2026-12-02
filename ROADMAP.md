@@ -8,20 +8,38 @@ plan and not a promise: nothing on it has a date.
 
 | | |
 |---|---|
-| Latest release | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. A setup program installs it. No person had used the file operations when it was released. |
-| The release before | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
+| Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Nobody had seen the menu on a screen when it was released, and no person has used a file operation yet. |
+| The release before | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
+| Before that | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
 
-## What 1.3.0 has not had
+## What 1.4.0 has not had
+
+What 1.3.0 had not had: a person using it to change a file.
 
 1.3.0 is the first version that changes files, and it was released before any
 person had used it. Tests stand behind it, on a real Windows machine, against
 the real Recycle Bin and clipboard. One of them found Windows destroying a
 file that every other test called safe ([NATIVE.md](docs/NATIVE.md), item 23).
-Tests find what somebody thought to ask, so this comes before everything else
-on the list:
+Tests find what somebody thought to ask.
+
+**What has happened since.** Its author installed 1.3.0, opened it, and sent
+two pictures: a home folder, and the root of a drive. The address bar draws
+the drive in both, which is ticked below. The status bar was counting things
+it did not list, which is fixed in 1.4.0 ([NATIVE.md](docs/NATIVE.md), item
+25). And no file operation was tried. What was expected is what File
+Explorer offers, a right-click menu and drag and drop, and 1.3.0 has neither:
+everything on the list below was behind a key. 1.4.0 has the menu
+(NATIVE.md, item 26), and was released before anybody had seen it on a
+screen. [What comes next](#next-in-order) begins with drag and drop.
+
+So the list stands, for whoever uses 1.4.0, with the menu added to it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
+   - [ ] a right-click on a file opens a menu at the pointer, and *Rename*,
+         *Copy* and *Delete to the Recycle Bin* in it do what they say
+   - [ ] a right-click on the empty part of the list offers *New folder* and
+         *Paste*, and they work
    - [ ] `F2` renames, `Esc` gives up, and a name that is taken is refused
    - [ ] `Ctrl`+`Shift`+`N` makes a folder and lets it be named
    - [ ] `Del` sends to the Recycle Bin, and the item can be restored from there
@@ -33,32 +51,42 @@ on the list:
    - [ ] `Ctrl`+`X` then `Ctrl`+`V` onto another drive moves everything and
          loses nothing
    - [ ] a large copy shows its progress, and **Stop** stops it
-   - [ ] the address bar shows `C:\`
+   - [x] the address bar shows `C:\` (seen in two folders, at 100% scale, on
+         one machine)
    - [ ] in a narrow window the sizes are whole
 2. **What that turns up is fixed**, in a release of its own.
 
 ## Next, in order
 
 For the native shell. Each is its own piece of work, and the order is by what
-a person using it would miss first.
+a person using it would miss first. The first person to use it expected a
+right-click menu and drag and drop before anything else: a file manager
+is used with the mouse, and 1.3.0 could be asked to change a file only by
+key. The menu came in 1.4.0. Drag and drop leads what is left.
 
-1. **Undo for rename, copy and move.** A delete can be taken back from the
+1. **Drag and drop.** Inside the window first: onto a folder in the list, a
+   place in the sidebar, a step of the address bar. Then between Sift and
+   Explorer, in both directions.
+2. **Explorer's own entries in the right-click menu**: Open with, Send to,
+   Properties, and what other programs add. The menu has Sift's commands
+   only. The rest is the shell's `IContextMenu`, which is not written, and
+   which cannot be tested without a window. With it: a menu on the sidebar
+   and the address bar, and the Menu key.
+3. **Undo for rename, copy and move.** A delete can be taken back from the
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.
-2. **Names in every script.** Names outside Latin, Greek and Cyrillic are
+4. **Names in every script.** Names outside Latin, Greek and Cyrillic are
    drawn as empty boxes. The fix is the system's fonts as fallbacks, which
    needs no new dependency.
-3. **The time a frame takes, measured on a real device.** The 8 ms target is
+5. **The time a frame takes, measured on a real device.** The 8 ms target is
    not claimed for the native shell, because nothing measures the GPU's share.
-4. **The right-click menu**, the shell's own, with other programs' entries.
-5. **Live refresh.** A folder another program changes is not read again
+6. **Live refresh.** A folder another program changes is not read again
    until `F5`.
-6. **Replacing, merging and deleting outright, when asked for.** All three are
+7. **Replacing, merging and deleting outright, when asked for.** All three are
    left out on purpose. Each needs a question put to the person, in a dialog
    the shell does not have yet. This is also what would let Sift delete on a
    network place, and delete what is larger than the Recycle Bin.
-7. **Progress for a delete**, and a way to stop one.
-8. **Drag and drop.**
+8. **Progress for a delete**, and a way to stop one.
 9. **A screen reader can read it.** The interface is drawn, not built from
    controls, and exposes nothing. This is not a small gap.
 10. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
@@ -82,7 +110,7 @@ Things that a decision above rests on and nobody has established.
   Sift assumes so, which is why what is deleted together must fit together.
 - Why Windows gave no warning before running the unsigned setup program.
 - How the window looks at other display scales and on other graphics cards.
-  One picture exists, of one folder on one machine.
+  Three pictures exist, of two folders on one machine.
 
 ## Rules the list has to keep
 
