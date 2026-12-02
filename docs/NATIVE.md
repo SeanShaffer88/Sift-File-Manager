@@ -227,8 +227,8 @@ still let anyone with the rights publish a release by hand. Nothing in a
 repository can prevent that.) A release published before any of this existed
 gets a setup program by running the workflow by hand with `installer_for` set
 to its tag: that builds the earlier release's own program and wraps the current
-setup program around it. That path has been written and not yet run. 1.0.0 has
-no native program to wrap.
+setup program around it. 1.1.0 got its setup program that way. 1.0.0 has no
+native program to wrap.
 
 **Third-party notices.** `tools/third-party-notices.mjs` asks cargo which
 packages it compiled for the release build and writes each one's licence, as

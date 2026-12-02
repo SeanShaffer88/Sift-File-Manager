@@ -22,7 +22,8 @@ snapshot to browse.
 
 ## Installing it
 
-Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files.
+Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
+and 1.1.0 was given one afterwards.
 It installs the shell for the person running it, without administrator rights:
 
 | | |

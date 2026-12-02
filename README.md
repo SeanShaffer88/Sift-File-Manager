@@ -13,7 +13,7 @@ npm run bench      # the three non-DOM budgets, headless; the other two are in-a
 No dependencies. Node 22 built-ins only (`node:sqlite`, `worker_threads`,
 `node:http`), a hand-written renderer, and SQLite in WAL mode.
 
-On Windows there is also something to install: from 1.2.0 on, every
+On Windows there is also something to install: from 1.1.0 on, every
 [release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
 `Sift-Setup-<version>-x64.exe`. It installs the [native shell](#a-native-shell-and-how-it-can-be-verified),
 which is a preview — it browses and opens files and does not yet manage them —
