@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { collect, htmlToText, permitted, readSupplements, render, report, shipped, tidy } from '../tools/third-party-notices.mjs';
+import { collect, compiledPackages, htmlToText, permitted, readSupplements, render, report, shipped, tidy, wrap } from '../tools/third-party-notices.mjs';
 
 const MIT = (who) => `Copyright (c) ${who}\n\nPermission is hereby granted, free of charge...`;
 const APACHE = '                                 Apache License\n                           Version 2.0, January 2004';
@@ -420,7 +420,7 @@ test('the standard library is credited from the toolchain that built the program
   assert.match(model.std.texts[3].text, /^Copyright notices for The Rust Standard Library\n=+\n\nhashbrown-0\.15\.2\n\nCopyright \(c\) 2016 Amanieu$/);
   assert.ok(!model.std.texts.some((t) => t.text.includes('not the standard library')));
   const text = render(model, { version: '1.2.3', target: 'x86_64-pc-windows-msvc' }).replace(/\r\n/g, '\n');
-  assert.match(text, /3 packages, and the Rust standard library\.\n/);
+  assert.match(flowed(text), / 3 packages, and the Rust standard library\. Some of them only take part in building the program /);
   assert.match(text, /\nThe Rust standard library 1\.99\.0 \(abc 2026-01-01\)\n {4}licence: {2}MIT OR Apache-2\.0\n {4}source: {3}https:\/\/github\.com\/rust-lang\/rust\n {4}texts: {4}1, 2, 3, 4\n {4}The toolchain carries its licence as a web page\. The plain text here was taken\n {4}from https:\/\/example\.org\/rust\/tree\/1\.99\.0\n {4}The last of its texts is the Rust project's own account/);
   assert.match(report(model, 1), /the Rust standard library \(1\.99\.0 \(abc 2026-01-01\)\): texts from native\/notices; and its COPYRIGHT-library\.html/);
 
@@ -428,6 +428,64 @@ test('the standard library is credited from the toolchain that built the program
   model = collect({ metadata: graph(), rust: { version: '1.99.0', docs: '/nowhere' }, io: disk(FILES) });
   assert.equal(model.problems.length, 1);
   assert.match(model.problems[0], /Rust toolchain has no licence texts/);
+});
+
+// A paragraph's line breaks are layout. What it says is tested without them.
+const flowed = (text) => text.replace(/\r\n/g, '\n').replace(/\n(?!\n)/g, ' ');
+
+test('a paragraph is broken into lines between words, and never inside one', () => {
+  assert.deepEqual(wrap('one two three', 7), ['one two', 'three']);
+  assert.deepEqual(wrap('one two three', 8), ['one two', 'three']);
+  assert.deepEqual(wrap('one two three', 13), ['one two three']);
+  assert.deepEqual(wrap('  one \n two  ', 80), ['one two'], 'the spacing it came with is not kept');
+  assert.deepEqual(wrap('a https://example.org/a/very/long/address b', 10), ['a', 'https://example.org/a/very/long/address', 'b']);
+  assert.deepEqual(wrap('', 10), []);
+});
+
+test('with the record of what cargo compiled, the list is exactly that', () => {
+  // What `cargo build --message-format=json` prints: an object a line, among
+  // other lines. A package's build script and the package are two artifacts.
+  const output = [
+    '{"reason":"compiler-artifact","package_id":"gen@0.1.0","target":{"kind":["lib"]},"fresh":true}',
+    '{"reason":"build-script-executed","package_id":"never-compiled@1.0.0"}',
+    '{"reason":"compiler-artifact","package_id":"toolkit@0.3.0","target":{"kind":["custom-build"]}}',
+    '{"reason":"compiler-artifact","package_id":"toolkit@0.3.0","target":{"kind":["lib"]}}',
+    '{"reason":"compiler-message","package_id":"shared@2.0.0","message":{}}',
+    '{"reason":"compiler-artifact","package_id":"app@1.0.0","target":{"kind":["bin"]}}',
+    '   Compiling something that is not JSON',
+    '{"reason":"compiler-artifact" this line was cut short',
+    '{"reason":"build-finished","success":true}',
+    '',
+  ].join('\n');
+  const only = compiledPackages(output);
+  assert.deepEqual([...only].sort(), ['app@1.0.0', 'gen@0.1.0', 'toolkit@0.3.0']);
+  assert.equal(compiledPackages('').size, 0);
+  // Windows line endings do not hide a line.
+  assert.equal(compiledPackages(output.replace(/\n/g, '\r\n')).size, 3);
+
+  // `shared` is in the graph and was not compiled: it is not listed. Nor is
+  // anything of ours, compiled or not.
+  const model = collect({ metadata: graph(), only, io: disk(FILES) });
+  assert.deepEqual(model.problems, []);
+  assert.deepEqual(model.packages.map((p) => p.name), ['gen', 'toolkit']);
+  assert.equal(model.exact, true);
+  assert.equal(report(model, 1).split('\n')[1], '  listed: the packages cargo compiled for the release build');
+  const exact = render(model, { version: '1.0.0', target: 'x86_64-pc-windows-msvc' }).replace(/\r\n/g, '\n');
+  assert.match(flowed(exact), / from the build's own record of the packages it compiled for x86_64-pc-windows-msvc: 2 packages\. /);
+  // Without the record, the file says what its list is: possibly too long.
+  const reached = collect({ metadata: graph(), io: disk(FILES) });
+  assert.equal(reached.exact, false);
+  assert.equal(report(reached, 1).split('\n')[1], '  listed: every package the dependency graph can reach, compiled or not');
+  const loose = render(reached, { version: '1.0.0' }).replace(/\r\n/g, '\n');
+  assert.match(flowed(loose), / from the list of packages the build can draw on, which may name more than it used: 3 packages\. /);
+  // No line of that paragraph is wider than the rules of the file.
+  for (const line of exact.split('\n').slice(0, 20)) assert.ok(line.length <= 78, line);
+
+  // The two answers come from one cargo. If they stop naming packages the
+  // same way, the list would come up short without a word; so it is said.
+  const stranger = collect({ metadata: graph(), only: new Set(['gen@0.1.0', 'registry+https://example#gen@0.1.0']), io: disk(FILES) });
+  assert.equal(stranger.problems.length, 1);
+  assert.match(stranger.problems[0], /^cargo compiled 1 package\(s\) that its own description of the build does not name/);
 });
 
 test('a text shared by several packages is printed once, with every package it is for', () => {
@@ -443,7 +501,7 @@ test('a text shared by several packages is printed once, with every package it i
   assert.ok(plain.includes('Copyright (c) 2020 Toolkit Authors'));
   // Each package says which texts are its own.
   assert.match(plain, /\nshared 2\.0\.0\n {4}licence: {2}MIT OR Apache-2\.0\n {4}source: {3}https:\/\/example\.org\/shared\n {4}texts: {4}2, 3\n/);
-  assert.match(plain, /3 packages\.\n/);
+  assert.match(flowed(plain), / 3 packages\. Some of them only take part in building the program and leave nothing in it; /);
   // What only tests use is nowhere in it.
   assert.ok(!plain.includes('harness') && !plain.includes('test-only terms'));
   // Rendering twice gives the same bytes.
@@ -491,21 +549,27 @@ test('every kept licence text is named in the index, and every package named is 
       assert.ok(locked.has(name), `${name} is not in native/Cargo.lock`);
     }
   }
+  // Only a licence whose text is the same for everyone, with no author's name
+  // in it, can have a standard text. MIT, BSD, ISC and Zlib each open with a
+  // copyright line that only the package can supply, and must never be here.
+  const sameForEveryone = {
+    'Apache-2.0': [/Apache License\s+Version 2\.0, January 2004/, /END OF TERMS AND CONDITIONS/],
+    'CC0-1.0': [/CC0 1\.0 Universal/, /Statement of Purpose/, /Public License Fallback/],
+  };
   for (const entry of index.standard) {
     assert.equal(path.dirname(entry.file), 'standard', `${entry.file}: standard texts live in standard/`);
     dirs.add('standard');
     assert.match(entry.from, /^https:\/\//);
-    // Only a licence whose text names no one can have a standard text.
-    assert.equal(entry.licence, 'Apache-2.0');
+    assert.ok(entry.licence in sameForEveryone, `${entry.licence} is not a licence with one text for every project`);
     const text = fs.readFileSync(path.join(NOTICES, entry.file), 'utf8');
-    assert.match(text, /Apache License\s+Version 2\.0, January 2004/);
-    assert.match(text, /END OF TERMS AND CONDITIONS/);
+    for (const part of sameForEveryone[entry.licence]) assert.match(text, part, entry.licence);
+    assert.ok(!/^\s*Copyright \(c\) \d{4}/im.test(text), `${entry.file} names a copyright holder`);
   }
   const onDisk = fs.readdirSync(NOTICES).filter((f) => fs.statSync(path.join(NOTICES, f)).isDirectory());
   assert.deepEqual(onDisk.sort(), [...dirs].sort(), 'a folder here that the index does not name is never used');
   // And the generator reads it the same way.
   const supplements = readSupplements(NOTICES);
   assert.deepEqual([...supplements.byPackage.keys()].sort(), [...seen].sort());
-  assert.deepEqual(supplements.standard.map((s) => s.licence), ['Apache-2.0']);
+  assert.deepEqual(supplements.standard.map((s) => s.licence), ['Apache-2.0', 'CC0-1.0']);
   assert.ok(supplements.byPackage.has('rust-std'), 'the standard library has texts to fall back on');
 });

@@ -7,9 +7,11 @@
 #   1. sift.exe, the release build.
 #   2. A folder holding what gets installed: sift.exe, Sift's licence, and the
 #      licences of everything else that is in the program
-#      (tools/third-party-notices.mjs writes that one from the build's own
-#      dependency list).
-#   3. The setup program, built with that folder inside it.
+#      (tools/third-party-notices.mjs writes that one from cargo's own record
+#      of the packages it compiled in step 1).
+#   3. The setup program, built with that folder inside it. It is made of
+#      Sift's own crates and of windows-sys, which step 1 compiled too, so the
+#      notices written for the program cover it as well.
 #
 # The version is the one in package.json, which the rest of the repository is
 # checked against (test/version.test.mjs).
@@ -49,12 +51,22 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') {
 }
 Write-Host ("=== setup: Sift {0}, program from {1} ===" -f $version, $source)
 
-# ---- 1. the program ----------------------------------------------------------
+# ---- 1. the program, and 2. what gets installed --------------------------------
+if (Test-Path -LiteralPath $Out) { Remove-Item -Recurse -Force -LiteralPath $Out }
+$payload = Join-Path $Out "payload"
+New-Item -ItemType Directory -Force -Path $payload | Out-Null
+$program = Join-Path $source "native\target\release\sift.exe"
+$notices = Join-Path $payload "THIRD-PARTY-NOTICES.txt"
+
 Push-Location (Join-Path $source "native")
 try {
     if ($ProgramFrom) {
         # An earlier release has no native/.cargo/config.toml, so the one thing
         # that file asks for is asked for here. See check-pe-imports.ps1.
+        #
+        # It stays set until the notices are written. They are made by asking
+        # cargo what it compiled, and cargo asked under different flags would
+        # answer by compiling everything again.
         $env:RUSTFLAGS = "-C target-feature=+crt-static"
     }
     Write-Host "--- cargo build --release --locked (sift.exe)"
@@ -63,38 +75,37 @@ try {
         Write-Host ("FAIL: sift.exe did not build (cargo exited {0})" -f $LASTEXITCODE)
         exit 1
     }
+    if (-not (Test-Path -LiteralPath $program)) {
+        Write-Host ("FAIL: the build finished and {0} is not there" -f $program)
+        exit 1
+    }
+    Copy-Item -LiteralPath $program -Destination (Join-Path $payload "sift.exe")
+    Copy-Item -LiteralPath (Join-Path $source "LICENSE") -Destination (Join-Path $payload "LICENSE.txt")
+
+    Write-Host "--- third-party notices"
+    node (Join-Path $repo "tools\third-party-notices.mjs") `
+        --manifest-path (Join-Path $source "native\Cargo.toml") `
+        --compiled `
+        --target $target `
+        --version $version `
+        --out $notices
+    if ($LASTEXITCODE -ne 0) {
+        # The file is written either way, so the build carries on and what it
+        # found can be read; the problems above are what has to be settled.
+        $problems.Add("the third-party notices are incomplete: see the PROBLEM lines above")
+    }
 } finally {
     Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
     Pop-Location
 }
-$program = Join-Path $source "native\target\release\sift.exe"
-if (-not (Test-Path -LiteralPath $program)) {
-    Write-Host ("FAIL: the build finished and {0} is not there" -f $program)
-    exit 1
-}
-
-# ---- 2. what gets installed ----------------------------------------------------
-if (Test-Path -LiteralPath $Out) { Remove-Item -Recurse -Force -LiteralPath $Out }
-$payload = Join-Path $Out "payload"
-New-Item -ItemType Directory -Force -Path $payload | Out-Null
-Copy-Item -LiteralPath $program -Destination (Join-Path $payload "sift.exe")
-Copy-Item -LiteralPath (Join-Path $source "LICENSE") -Destination (Join-Path $payload "LICENSE.txt")
-
-Write-Host "--- third-party notices"
-$notices = Join-Path $payload "THIRD-PARTY-NOTICES.txt"
-node (Join-Path $repo "tools\third-party-notices.mjs") `
-    --manifest-path (Join-Path $source "native\Cargo.toml") `
-    --target $target `
-    --version $version `
-    --out $notices
-if ($LASTEXITCODE -ne 0) {
-    # The file is written either way, so the build carries on and what it found
-    # can be read; the problems above are what has to be settled.
-    $problems.Add("the third-party notices are incomplete: see the PROBLEM lines above")
-}
 if (-not (Test-Path -LiteralPath $notices)) {
     Write-Host "FAIL: no third-party notices were written, and Sift is not handed out without them"
     exit 1
+}
+# Asking cargo what it compiled must not have changed what it compiled: the
+# program in the payload is the one that is still in the build folder.
+if ((Sha256 $program) -ne (Sha256 (Join-Path $payload "sift.exe"))) {
+    $problems.Add("writing the notices made cargo build sift.exe again, differently: the notices describe a build that is not the one being handed out")
 }
 
 # ---- 3. the setup program ------------------------------------------------------

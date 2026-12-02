@@ -11,15 +11,18 @@
 // does, so the setup program installs this file beside sift.exe.
 //
 // It is generated, at build time, from the build's own answer to "what is in
-// this": `cargo metadata` for the lockfile and the target being built. A list
-// kept by hand would be right on the day it was written.
+// this". A list kept by hand would be right on the day it was written.
 //
 // What it does, and where it stops:
 //
-//   * Walks the dependency graph from every package of the workspace, leaving
-//     out what only tests use. Build-time packages stay in: over-crediting is
-//     harmless and the alternative is deciding, per package, what "contains"
-//     means.
+//   * With --compiled, asks cargo which packages it compiled for the release
+//     build, and lists exactly those. (The build has already happened; asking
+//     again costs nothing and returns the same record.) Without it, walks the
+//     dependency graph `cargo metadata` describes, leaving out what only tests
+//     use; that graph is drawn without regard to which features are switched
+//     on, so it names more than is built. Either way build-time packages stay
+//     in: over-crediting is harmless and the alternative is deciding, per
+//     package, what "contains" means.
 //   * Takes each package's licence files as they were published. A text shared
 //     by many packages is printed once, with the packages it applies to.
 //   * Some packages are published without their licence text — all of egui's
@@ -237,6 +240,25 @@ export function shipped(metadata) {
   return seen;
 }
 
+// The packages cargo compiled, from what `cargo build --message-format=json`
+// prints: one JSON object a line, of which those about a compiled crate name
+// the package it belongs to. A build script and the crate it is for are two
+// artifacts of one package.
+export function compiledPackages(output) {
+  const ids = new Set();
+  for (const line of String(output).split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (message.reason === 'compiler-artifact' && typeof message.package_id === 'string') ids.add(message.package_id);
+  }
+  return ids;
+}
+
 const byName = (a, b) => a.localeCompare(b, 'en');
 
 // The licence files in one folder, by name.
@@ -346,10 +368,22 @@ function standardLibrary(rust, supplements, io, problems) {
 
 // Everything the notices file says, as data. `problems` is what a person has to
 // settle before this may be shipped; the caller decides what to do about them.
-export function collect({ metadata, supplements = NOTHING_KEPT, rust = null, io = realIo }) {
-  const ids = shipped(metadata);
+//
+// `only`, if given, is the set of packages cargo compiled: the list is then
+// exactly those. Otherwise it is everything the dependency graph can reach.
+export function collect({ metadata, supplements = NOTHING_KEPT, rust = null, only = null, io = realIo }) {
+  const ids = only ?? shipped(metadata);
   const problems = [];
   const packages = [];
+  if (only) {
+    // The two answers come from the same cargo and name packages the same way.
+    // If they ever stop agreeing, the list would quietly come up short.
+    const described = new Set(metadata.packages.map((pkg) => pkg.id));
+    const unknown = [...only].filter((id) => !described.has(id));
+    if (unknown.length > 0) {
+      problems.push(`cargo compiled ${unknown.length} package(s) that its own description of the build does not name, the first being ${unknown[0]}`);
+    }
+  }
   const root = path.resolve(metadata.workspace_root);
   for (const pkg of metadata.packages) {
     if (!ids.has(pkg.id)) continue;
@@ -428,7 +462,7 @@ export function collect({ metadata, supplements = NOTHING_KEPT, rust = null, io 
     problems.push('the dependency graph has no third-party package in it, which cannot be right for a program with a window');
   }
   const std = rust ? standardLibrary(rust, supplements, io, problems) : null;
-  return { packages, std, problems };
+  return { packages, std, problems, exact: only !== null };
 }
 
 // --------------------------------------------------------------------- render
@@ -437,7 +471,24 @@ const RULE = '='.repeat(78);
 const THIN = '-'.repeat(78);
 
 // The file. `eol` is the line ending it is written with.
-export function render({ packages, std }, { version, target, eol = '\r\n' }) {
+// A paragraph as lines no wider than the rules above and below it. A word
+// longer than a line gets a line to itself; nothing is ever cut.
+export function wrap(paragraph, width = RULE.length) {
+  const lines = [];
+  let line = '';
+  for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+export function render({ packages, std, exact = false }, { version, target, eol = '\r\n' }) {
   const entries = std ? [std, ...packages] : [...packages];
   // Each distinct text once, in the order it is first needed.
   const texts = [];
@@ -467,10 +518,17 @@ export function render({ packages, std }, { version, target, eol = '\r\n' }) {
   out.push('written by other people, which stays under its own licences. This file lists');
   out.push('that software and reproduces each licence as its authors published it.');
   out.push('');
-  out.push("It was written when this copy was built, from the build's own list of what");
-  out.push(`went into it${target ? ` for ${target}` : ''}: ${packages.length} packages${std ? ', and the Rust standard library' : ''}.`);
-  out.push('The fonts in the window come with the package epaint_default_fonts; their');
-  out.push('licences are the texts listed under it.');
+  const built = target ? ` for ${target}` : '';
+  const from = exact
+    ? `from the build's own record of the packages it compiled${built}`
+    : `from the list of packages the build can draw on${built}, which may name more than it used`;
+  out.push(
+    ...wrap(
+      `It was written when this copy was built, ${from}: ${packages.length} packages${std ? ', and the Rust standard library' : ''}. ` +
+        'Some of them only take part in building the program and leave nothing in it; they are listed all the same. ' +
+        'The fonts in the window come with the package epaint_default_fonts; their licences are the texts listed under it.'
+    )
+  );
   out.push('');
   out.push('A licence shared by several packages is printed once. The numbers after each');
   out.push('package say which of the texts below are its own.');
@@ -525,7 +583,7 @@ export function render({ packages, std }, { version, target, eol = '\r\n' }) {
 }
 
 // What to print about a run: the counts, and anything to be settled.
-export function report({ packages, std, problems }, bytes) {
+export function report({ packages, std, problems, exact = false }, bytes) {
   const lines = [];
   const kinds = new Map();
   for (const p of packages) {
@@ -534,6 +592,7 @@ export function report({ packages, std, problems }, bytes) {
   }
   const distinct = new Set(packages.concat(std ? [std] : []).flatMap((p) => p.texts.map((t) => t.text))).size;
   lines.push(`third-party notices: ${packages.length} packages, ${distinct} distinct licence texts, ${bytes} bytes`);
+  lines.push(exact ? '  listed: the packages cargo compiled for the release build' : '  listed: every package the dependency graph can reach, compiled or not');
   for (const [licence, n] of [...kinds].sort((a, b) => b[1] - a[1] || byName(a[0], b[0]))) {
     lines.push(`  ${String(n).padStart(4)}  ${licence}`);
   }
@@ -562,43 +621,59 @@ function options(argv) {
     '--supplements': 'supplements',
     '--sysroot': 'sysroot',
   };
-  const opts = { supplements: path.join(REPO, 'native', 'notices') };
+  const opts = { supplements: path.join(REPO, 'native', 'notices'), compiled: false };
   for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--compiled') {
+      opts.compiled = true;
+      continue;
+    }
     const key = names[argv[i]];
     if (!key) throw new Error(`unknown option ${argv[i]}`);
     if (i + 1 >= argv.length) throw new Error(`${argv[i]} needs a value`);
     opts[key] = argv[++i];
   }
   if (!opts.manifest && !opts.metadata) throw new Error('--manifest-path is required');
+  if (opts.compiled && !opts.manifest) throw new Error('--compiled asks cargo, and needs --manifest-path');
   if (!opts.out) throw new Error('--out is required');
   return opts;
 }
 
-function run(file, args) {
-  return execFileSync(file, args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
+function run(file, args, cwd) {
+  return execFileSync(file, args, { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
 function main(argv) {
   const opts = options(argv);
+  // cargo is run from the workspace's own folder, so that it reads the same
+  // configuration there as the build did. Run from anywhere else it would
+  // consider the program out of date and build it again, differently.
+  const workspace = opts.manifest ? path.dirname(path.resolve(opts.manifest)) : undefined;
   let metadata;
   if (opts.metadata) {
     metadata = JSON.parse(fs.readFileSync(opts.metadata, 'utf8'));
   } else {
-    const args = ['metadata', '--format-version', '1', '--locked', '--manifest-path', opts.manifest];
+    const args = ['metadata', '--format-version', '1', '--locked'];
     if (opts.target) args.push('--filter-platform', opts.target);
-    metadata = JSON.parse(run('cargo', args));
+    metadata = JSON.parse(run('cargo', args, workspace));
+  }
+  let only = null;
+  if (opts.compiled) {
+    only = compiledPackages(run('cargo', ['build', '--release', '--locked', '--message-format=json'], workspace));
+    if (only.size === 0) throw new Error('cargo reported no compiled package for the release build');
   }
   // Which toolchain built it, and where its own licence texts are.
   let rust = null;
   try {
-    const sysroot = opts.sysroot ?? run('rustc', ['--print', 'sysroot']).trim();
-    const version = opts.sysroot ? 'as installed' : run('rustc', ['--version']).trim().replace(/^rustc /, '');
+    // Asked from the workspace too: which toolchain answers can depend on the
+    // folder it is asked from.
+    const sysroot = opts.sysroot ?? run('rustc', ['--print', 'sysroot'], workspace).trim();
+    const version = opts.sysroot ? 'as installed' : run('rustc', ['--version'], workspace).trim().replace(/^rustc /, '');
     rust = { version, docs: path.join(sysroot, 'share', 'doc', 'rust') };
   } catch (e) {
     console.error(`third-party-notices: could not ask rustc where it is installed: ${e.message}`);
   }
   const version = opts.version ?? JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
-  const model = collect({ metadata, supplements: readSupplements(opts.supplements), rust });
+  const model = collect({ metadata, supplements: readSupplements(opts.supplements), rust, only });
   if (!rust) model.problems.push('the Rust toolchain could not be asked for its licence texts');
   const text = render(model, { version, target: opts.target });
   fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
