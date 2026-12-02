@@ -5,6 +5,7 @@
 //! see is the rasterised result; that needs a device.
 
 use egui::{pos2, vec2, Event, FullOutput, Modifiers, RawInput, Shape, ViewportId};
+use sift_core::command::Command;
 use sift_core::driver::{Backend, Driver};
 use sift_core::effects::perform;
 use sift_core::entry::{Entry, Listing};
@@ -213,6 +214,16 @@ impl Rig {
         ]);
     }
 
+    /// A right-click, as the window layer reports one.
+    fn right_click(&mut self, pos: egui::Pos2) -> FullOutput {
+        let button = egui::PointerButton::Secondary;
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton { pos, button, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos, button, pressed: false, modifiers: Modifiers::NONE },
+        ])
+    }
+
     fn names(&self) -> Vec<String> {
         let m = self.driver.app().model();
         (0..m.len()).filter_map(|i| m.row(i)).map(|r| r.name.clone()).collect()
@@ -328,6 +339,14 @@ fn every_character_the_interface_draws_exists_in_the_font() {
     rig.type_text("zzz");
     collect(&rig.frame(Vec::new())); // "no matches"
     collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    let row = rig.driver.hits().rect_of(Hit::Row(1)).expect("a row is on screen");
+    collect(&rig.right_click(pos2(row.center_x(), row.center_y()))); // the menu of a row
+    collect(&rig.frame(Vec::new()));
+    collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
+    let rows = rig.driver.app().metrics().rows;
+    collect(&rig.right_click(pos2(rows.center_x(), rows.bottom() - 6.0))); // the menu of the folder
+    collect(&rig.frame(Vec::new()));
     collect(&rig.press(egui::Key::Escape, Modifiers::NONE));
     rig.size = vec2(420.0, 300.0); // narrow: the long name is cut with an ellipsis
     collect(&rig.frame(Vec::new()));
@@ -502,6 +521,31 @@ fn a_click_selects_and_a_double_click_opens() {
     rig.click(Hit::Row(1));
     rig.frame(Vec::new());
     assert_eq!(rig.driver.app().dir(), Path::new("/w/src"));
+}
+
+#[test]
+fn a_right_click_reaches_the_core_and_the_menu_it_opens_is_drawn_and_answers() {
+    let (mut rig, asked) = Rig::recording(sample());
+    let row = rig.driver.hits().rect_of(Hit::Row(3)).expect("row 3 is on screen");
+    rig.right_click(pos2(row.center_x(), row.center_y()));
+    let out = rig.frame(Vec::new());
+    let Mode::Menu(menu) = rig.driver.app().mode() else {
+        panic!("a right-click opened no menu: {:?}", rig.driver.app().mode());
+    };
+    let copy = menu.items.iter().position(|item| item.command == Command::Copy).expect("the menu offers Copy");
+    let drawn = texts(&out);
+    for expected in ["Open", "Rename", "F2", "Delete to the Recycle Bin", "Del", "Ctrl+C"] {
+        assert!(drawn.iter().any(|t| t == expected), "{expected:?} is missing from {drawn:?}");
+    }
+    assert_eq!(rig.driver.app().selection().lead(), Some(3), "the row pointed at is the selection");
+    assert_eq!(rig.driver.app().selection().count(), 1);
+
+    // An entry answers to a click, and what it asks for is what its key asks.
+    rig.click(Hit::MenuItem(copy));
+    rig.frame(Vec::new());
+    assert_eq!(rig.driver.app().mode(), &Mode::Browse);
+    let selected = PathBuf::from("/w").join(&rig.names()[3]);
+    assert_eq!(*asked.lock().expect("lock"), vec![Effect::CopyFiles { paths: vec![selected], cut: false }]);
 }
 
 #[test]

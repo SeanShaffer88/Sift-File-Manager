@@ -333,13 +333,14 @@ fn end_with_nothing_focused_goes_to_the_last_row() {
 }
 
 #[test]
-fn a_right_click_focuses_the_row_without_pretending_to_open_a_menu() {
+fn a_right_click_selects_the_row_and_opens_its_menu() {
+    // What the menu offers and does is in tests/menu.rs.
     let mut h = at_w();
     let r = h.hits.rect_of(Hit::Row(3)).expect("row on screen");
     h.button(PointerButton::Secondary, Point::new(r.center_x(), r.center_y()));
     assert_eq!(h.selected(), v(&["a10.rs"]));
     assert!(h.outbox.is_empty());
-    assert_eq!(h.app.mode(), &Mode::Browse);
+    assert!(matches!(h.app.mode(), Mode::Menu(_)), "{:?}", h.app.mode());
 }
 
 // ---- sorting and filtering ------------------------------------------------------

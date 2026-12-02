@@ -182,6 +182,76 @@ pub enum Mode {
     Palette(PaletteState),
     /// A row's name is being typed over, in place.
     Rename(RenameState),
+    /// A right-click menu is open. It has the keyboard until it closes.
+    Menu(MenuState),
+}
+
+/// One entry of a right-click menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuItem {
+    pub command: Command,
+    /// The key that does the same thing, so that the menu teaches it.
+    pub chord: String,
+    /// It begins a group: a rule is drawn above it.
+    pub rule_above: bool,
+}
+
+/// A right-click menu: where it was asked for, and what it offers.
+///
+/// Whether an entry can be chosen is not kept here. It is asked of the
+/// application when the menu is drawn and again when an entry is clicked,
+/// because what was so when the menu opened need not be so a moment later: a
+/// copy that was running has finished, or one has begun.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuState {
+    /// Where it was asked for, in whole logical pixels. The layout puts the
+    /// panel there, or as near as keeps all of it inside the window.
+    pub at: (i32, i32),
+    pub items: Vec<MenuItem>,
+    /// The entry under the pointer, or the one the arrow keys have reached.
+    /// None when the menu opens: its corner is at the pointer, and nothing is
+    /// chosen until the pointer or a key moves.
+    pub highlight: Option<usize>,
+}
+
+/// What a right-click on a row offers, with `true` where a group begins. The
+/// order is Explorer's: what opens it, what moves it, what changes it.
+const ROW_MENU: &[(Command, bool)] = &[
+    (Command::Open, false),
+    (Command::Reveal, false),
+    (Command::Cut, true),
+    (Command::Copy, false),
+    (Command::CopyPath, false),
+    (Command::Rename, true),
+    (Command::Delete, false),
+];
+
+/// What a right-click on the empty part of the list offers: it is about the
+/// folder. Paste is here and not in the menu of a row, where Explorer's means
+/// "into this folder" and Sift's would have meant "beside it".
+const FOLDER_MENU: &[(Command, bool)] = &[
+    (Command::NewFolder, false),
+    (Command::Paste, false),
+    (Command::Refresh, true),
+    (Command::SelectAll, false),
+    (Command::ToggleHidden, false),
+    (Command::Reveal, true),
+    (Command::CopyPath, false),
+];
+
+impl MenuState {
+    fn new(at: Point, offers: &[(Command, bool)]) -> MenuState {
+        let items = offers
+            .iter()
+            .map(|&(command, rule_above)| MenuItem {
+                command,
+                chord: command.chord().map(Chord::label).unwrap_or_default(),
+                rule_above,
+            })
+            .collect();
+        // A pointer position is finite, and a menu has no use for the fraction.
+        MenuState { at: (at.x.round() as i32, at.y.round() as i32), items, highlight: None }
+    }
 }
 
 /// A rename in progress: the field, and which row it is over.
@@ -702,6 +772,8 @@ impl App {
             InputEvent::Resize { w, h } => {
                 self.size = (*w, *h);
                 self.clamp_scroll();
+                // Where the menu was is no longer where anything is.
+                self.close_menu();
             }
             InputEvent::Key { key, mods, .. } => self.on_key(*key, *mods, &mut fx),
             InputEvent::Text(s) => self.on_text(s, &mut fx),
@@ -714,7 +786,7 @@ impl App {
                     self.insert_text(s, &mut fx);
                 }
             }
-            InputEvent::PointerMove { pos } => self.on_pointer_move(*pos),
+            InputEvent::PointerMove { pos } => self.on_pointer_move(*pos, hits),
             InputEvent::PointerDown { pos, button, mods } => {
                 self.on_pointer_down(*pos, *button, *mods, hits, &mut fx);
             }
@@ -725,7 +797,9 @@ impl App {
             }
             InputEvent::PointerLeave => self.pointer = None,
             InputEvent::Wheel { dy } => {
-                if !matches!(self.mode, Mode::Palette(_)) {
+                // Under an open panel the list does not scroll: the menu is
+                // about rows that would no longer be where it points.
+                if !matches!(self.mode, Mode::Palette(_) | Mode::Menu(_)) {
                     self.scroll -= f64::from(*dy);
                     self.clamp_scroll();
                 }
@@ -763,6 +837,7 @@ impl App {
                     let old = self.model.order().to_vec();
                     self.model.install_order(order, listed, sort, &filter, show_hidden);
                     self.pending_order = None;
+                    self.close_menu();
                     self.adopt_order(&old);
                     self.log.push(self.now_ms, "reordered", format!("{} shown", self.model.len()));
                 } else {
@@ -946,7 +1021,7 @@ impl App {
     /// progress.
     fn cancel(&mut self, fx: &mut Vec<Effect>) {
         match self.mode {
-            Mode::Palette(_) | Mode::EditPath(_) | Mode::Rename(_) => self.mode = Mode::Browse,
+            Mode::Palette(_) | Mode::EditPath(_) | Mode::Rename(_) | Mode::Menu(_) => self.mode = Mode::Browse,
             Mode::Filter(_) => {
                 self.mode = Mode::Browse;
                 self.set_filter(String::new(), fx);
@@ -1038,6 +1113,8 @@ impl App {
     /// Read the list again if a file operation has left it out of date and
     /// nothing else is going on. While a field has the keyboard the list
     /// waits: a reload would take the field away from whoever is typing in it.
+    /// It waits for an open menu in the same way, so that the rows a menu is
+    /// about do not move under it.
     fn catch_up(&mut self, fx: &mut Vec<Effect>) {
         if self.stale.is_some() && matches!(self.mode, Mode::Browse) && self.pending_load.is_none() {
             let then = self.stale.take().unwrap_or_default();
@@ -1071,6 +1148,7 @@ impl App {
     }
 
     fn begin_load_filtered(&mut self, dir: PathBuf, intent: Intent, filter: String, fx: &mut Vec<Effect>) {
+        self.close_menu();
         self.generation += 1;
         let generation = self.generation;
         self.log.push(self.now_ms, "navigate", format!("{} (request {generation})", dir.display()));
@@ -1116,6 +1194,9 @@ impl App {
             }
         };
 
+        // Other rows are about to be on screen. A menu opened while this
+        // answer was on its way is about the rows that are leaving.
+        self.close_menu();
         let here = Visit { dir: self.dir().to_path_buf(), scroll: self.scroll, lead: self.lead_name() };
         let mut then = Then::default();
         let (focus, scroll) = match pending.intent {
@@ -1191,6 +1272,7 @@ impl App {
     }
 
     fn request_order(&mut self, sort: Sort, filter: String, show_hidden: bool, fx: &mut Vec<Effect>) {
+        self.close_menu();
         self.order_generation += 1;
         if self.model.data.entries.len() <= INLINE_ORDER_LIMIT {
             self.pending_order = None;
@@ -1559,6 +1641,9 @@ impl App {
     // ---- keyboard --------------------------------------------------------
 
     fn on_key(&mut self, key: Key, mods: Mods, fx: &mut Vec<Effect>) {
+        if matches!(self.mode, Mode::Menu(_)) {
+            return self.on_menu_key(key, mods, fx);
+        }
         let chord = Chord::new(mods, key);
         let plain = mods == Mods::NONE;
         let typed = match &mut self.mode {
@@ -1617,6 +1702,8 @@ impl App {
                     command::resolve(chord, true).map_or(Typed::Nothing, Typed::Run)
                 }
             }
+            // Its keys were taken above.
+            Mode::Menu(_) => Typed::Nothing,
         };
         match typed {
             Typed::Nothing => {}
@@ -1635,6 +1722,78 @@ impl App {
             }
             Typed::Paste => fx.push(Effect::ReadClipboard),
             Typed::CommitRename => self.commit_rename(fx),
+        }
+    }
+
+    /// A key while a menu is open. The menu has the keyboard until it closes,
+    /// and no key reaches the list under it: a Delete pressed at a menu must
+    /// never be a delete of the selection.
+    ///
+    /// The arrows walk the entries that can be chosen and pass over the rest.
+    fn on_menu_key(&mut self, key: Key, mods: Mods, fx: &mut Vec<Effect>) {
+        if mods != Mods::NONE {
+            return;
+        }
+        let (open, highlight) = match &self.mode {
+            Mode::Menu(menu) => {
+                let open: Vec<usize> =
+                    (0..menu.items.len()).filter(|&i| self.can(menu.items[i].command)).collect();
+                (open, menu.highlight)
+            }
+            _ => return,
+        };
+        let at = highlight.and_then(|h| open.iter().position(|&i| i == h));
+        let next = match key {
+            Key::Escape => {
+                self.mode = Mode::Browse;
+                return;
+            }
+            Key::Enter => {
+                if let Some(h) = highlight {
+                    self.choose_from_menu(h, fx);
+                }
+                return;
+            }
+            Key::Down => match at {
+                Some(k) => open.get((k + 1) % open.len()),
+                None => open.first(),
+            },
+            Key::Up => match at {
+                Some(k) => open.get((k + open.len() - 1) % open.len()),
+                None => open.last(),
+            },
+            Key::Home => open.first(),
+            Key::End => open.last(),
+            _ => return,
+        };
+        if let (Mode::Menu(menu), Some(&next)) = (&mut self.mode, next) {
+            menu.highlight = Some(next);
+        }
+    }
+
+    /// Run the entry of the open menu at `i`, if it can be run now. One that is
+    /// greyed out is not chosen, and the menu stays.
+    fn choose_from_menu(&mut self, i: usize, fx: &mut Vec<Effect>) {
+        let cmd = match &self.mode {
+            Mode::Menu(menu) => menu.items.get(i).map(|item| item.command),
+            _ => None,
+        };
+        let Some(cmd) = cmd.filter(|&c| self.can(c)) else {
+            return;
+        };
+        self.mode = Mode::Browse;
+        self.exec(cmd, fx);
+    }
+
+    /// A menu is about the rows as they were when it opened. Whatever changes
+    /// the rows closes it, so that what it does is never done to other rows:
+    /// a folder asked for or arriving, another order, a window of another
+    /// size. A list
+    /// left out of date by a file operation is not read again until the menu
+    /// has closed (see `catch_up`).
+    fn close_menu(&mut self) {
+        if matches!(self.mode, Mode::Menu(_)) {
+            self.mode = Mode::Browse;
         }
     }
 
@@ -1667,6 +1826,8 @@ impl App {
                 r.field.insert(text);
                 None
             }
+            // A menu takes no text.
+            Mode::Menu(_) => None,
         };
         if let Some(filter) = changed_filter {
             self.set_filter(filter, fx);
@@ -1706,8 +1867,23 @@ impl App {
 
     // ---- pointer ---------------------------------------------------------
 
-    fn on_pointer_move(&mut self, pos: Point) {
+    fn on_pointer_move(&mut self, pos: Point, hits: &HitMap) {
         self.pointer = Some(pos);
+        // The pointer and the arrow keys move the same highlight, so a menu
+        // never shows two. Over an entry that cannot be chosen there is none.
+        if matches!(self.mode, Mode::Menu(_)) {
+            let over = match hits.at(pos) {
+                Some(Hit::MenuItem(i)) => Some(i),
+                _ => None,
+            };
+            let over = over.filter(|&i| match &self.mode {
+                Mode::Menu(menu) => menu.items.get(i).is_some_and(|item| self.can(item.command)),
+                _ => false,
+            });
+            if let Mode::Menu(menu) = &mut self.mode {
+                menu.highlight = over;
+            }
+        }
         if let Some(grab) = self.dragging_thumb {
             self.scroll = self.metrics().scroll_for_thumb(pos.y - grab, self.model.len());
             self.clamp_scroll();
@@ -1733,6 +1909,18 @@ impl App {
 
         // A click outside whatever has the keyboard takes the keyboard away first.
         match (&self.mode, hit) {
+            (Mode::Menu(_), Some(Hit::MenuItem(i))) => {
+                // Either button chooses, as in any menu on Windows.
+                return self.choose_from_menu(i, fx);
+            }
+            (Mode::Menu(_), Some(Hit::MenuPanel)) => return,
+            (Mode::Menu(_), _) => {
+                // A click outside the menu closes it, and is then a click on
+                // whatever is there, as on Windows: on another row it selects
+                // that row, and with the other button it asks for that row's
+                // menu.
+                self.mode = Mode::Browse;
+            }
             (Mode::Palette(_), Some(Hit::PaletteItem(_) | Hit::PalettePanel)) => {}
             (Mode::Palette(_), _) => {
                 // Dismissing the palette is all this click does.
@@ -1754,21 +1942,12 @@ impl App {
             (Mode::EditPath(_) | Mode::Filter(_), _) => self.mode = Mode::Browse,
             (Mode::Browse, _) => {}
         }
+        if button == PointerButton::Secondary {
+            return self.right_click(pos, hit);
+        }
         let Some(hit) = hit else {
             return;
         };
-
-        if button == PointerButton::Secondary {
-            // No context menu yet. A right-click still focuses the row, so the
-            // keyboard commands act on what was pointed at.
-            if let Hit::Row(i) = hit {
-                self.selection.resize(self.model.len());
-                if !self.selection.contains(i) {
-                    self.selection.select_only(i);
-                }
-            }
-            return;
-        }
 
         match hit {
             Hit::Row(i) => self.click_row(i, pos, mods, fx),
@@ -1812,6 +1991,34 @@ impl App {
                 }
             }
             Hit::PalettePanel | Hit::Backdrop => {}
+            // Only on screen while a menu is open, and handled above.
+            Hit::MenuItem(_) | Hit::MenuPanel => {}
+        }
+    }
+
+    /// A right-click opens a menu about what was pointed at.
+    ///
+    /// On a row that is not selected, the row becomes the selection, as in
+    /// Explorer. On one that is, the selection stays and the menu is about all
+    /// of it, with the row pointed at as the one that would be renamed or
+    /// opened. On the empty part of the list the menu is about the folder, and
+    /// nothing stays selected under it. Anywhere else there is no menu yet.
+    fn right_click(&mut self, pos: Point, hit: Option<Hit>) {
+        match hit {
+            Some(Hit::Row(i)) => {
+                self.selection.resize(self.model.len());
+                if self.selection.contains(i) {
+                    self.selection.focus(i);
+                } else {
+                    self.selection.select_only(i);
+                }
+                self.mode = Mode::Menu(MenuState::new(pos, ROW_MENU));
+            }
+            None if self.metrics().rows.contains(pos) => {
+                self.selection.clear();
+                self.mode = Mode::Menu(MenuState::new(pos, FOLDER_MENU));
+            }
+            _ => {}
         }
     }
 
@@ -1968,6 +2175,7 @@ impl App {
                 format!("mode: palette {:?} ({} results)\n", p.field.text(), p.rows.len())
             }
             Mode::Rename(r) => format!("mode: rename {:?} as {:?}\n", r.name, r.field.text()),
+            Mode::Menu(m) => format!("mode: menu at {},{} ({} entries)\n", m.at.0, m.at.1, m.items.len()),
         });
         if let Some(activity) = &self.activity {
             s.push_str(&format!("activity: {}\n", activity.text));

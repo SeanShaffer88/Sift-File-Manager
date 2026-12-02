@@ -112,6 +112,11 @@ pub enum Hit {
     PalettePanel,
     /// The dimmed area behind the palette: a click here closes it.
     Backdrop,
+    /// An entry of the right-click menu, by index.
+    MenuItem(usize),
+    /// The menu's own panel, around and between its entries: a click here
+    /// must not close it.
+    MenuPanel,
 }
 
 /// The pointer shape a region asks for.
