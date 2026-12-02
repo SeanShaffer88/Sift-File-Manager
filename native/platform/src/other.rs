@@ -87,6 +87,12 @@ pub fn output_is_connected() -> bool {
     true
 }
 
+/// Nothing here has a registry that says where a folder is. The user's own
+/// folder is the one a session cannot do without.
+pub fn fixed_folders() -> Vec<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from).into_iter().collect()
+}
+
 pub fn places() -> Vec<Place> {
     let mut out = Vec::new();
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_dir()) {

@@ -20,6 +20,7 @@
 //! link's *target*. The address bar gives the same answer as the Up button
 //! instead, so the two can never disagree.
 
+use crate::ops::NameRules;
 use std::ffi::OsStr;
 use std::path::{is_separator, Component, Path, PathBuf};
 
@@ -111,6 +112,69 @@ fn same_but_for_separators(a: &OsStr, b: &OsStr) -> bool {
 /// The longest name a message shows whole, in characters.
 pub const NAME_IN_A_MESSAGE: usize = 40;
 
+/// Whether two paths are on the same drive or the same share, going by how
+/// they are written.
+///
+/// It decides what a drag does when no key is held: within a drive it moves,
+/// and onto another it copies, as Explorer does. It reads the text and asks
+/// the system nothing. A folder that another volume is mounted on therefore
+/// counts as part of the drive it is written under, and a move into it is
+/// carried out as a copy and a removal, which is what a move between drives
+/// is in any case. Under Unix rules everything is one tree.
+pub fn same_volume(a: &Path, b: &Path, rules: NameRules) -> bool {
+    match rules {
+        NameRules::Unix => true,
+        NameRules::Windows => volume(a) == volume(b),
+    }
+}
+
+/// Whether `inner` is `outer` or is somewhere inside it. Under Windows rules
+/// the names are compared without regard to the case of their letters, since
+/// that is how Windows finds a folder; a path typed in lower case is the same
+/// folder.
+pub fn holds(outer: &Path, inner: &Path, rules: NameRules) -> bool {
+    let (mut outer, mut inner) = (outer.components(), inner.components());
+    loop {
+        match (outer.next(), inner.next()) {
+            (None, _) => return true,
+            (Some(_), None) => return false,
+            (Some(a), Some(b)) => {
+                let same = match rules {
+                    NameRules::Unix => a == b,
+                    NameRules::Windows => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
+                };
+                if !same {
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+/// `c:` for a path on a drive and `\\server\share` for one on a share, in
+/// lower case, with or without the `\\?\` in front. Empty for anything else.
+fn volume(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let text = match (text.strip_prefix("\\\\?\\unc\\"), text.strip_prefix("\\\\?\\")) {
+        (Some(rest), _) => format!("\\\\{rest}"),
+        (None, Some(rest)) => rest.to_string(),
+        (None, None) => text,
+    };
+    if let Some(rest) = text.strip_prefix("\\\\") {
+        let mut parts = rest.split('\\').filter(|part| !part.is_empty());
+        return match (parts.next(), parts.next()) {
+            (Some(server), Some(share)) => format!("\\\\{server}\\{share}"),
+            (Some(server), None) => format!("\\\\{server}"),
+            _ => String::new(),
+        };
+    }
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => format!("{letter}:"),
+        _ => String::new(),
+    }
+}
+
 /// A name short enough to sit in a sentence. A longer one keeps its
 /// beginning and its end, which is where the extension is, with an ellipsis
 /// between: a message has one line, and the part that says what went wrong
@@ -140,6 +204,41 @@ pub fn name_for_message(path: &Path) -> String {
 mod tests {
     use super::*;
     use std::path::MAIN_SEPARATOR;
+
+    #[test]
+    fn one_folder_holds_another_when_it_is_that_folder_or_an_ancestor_of_it() {
+        let holds = |outer: &str, inner: &str, rules| holds(Path::new(outer), Path::new(inner), rules);
+        for rules in [NameRules::Unix, NameRules::Windows] {
+            assert!(holds("/home/sean", "/home/sean", rules));
+            assert!(holds("/home", "/home/sean/Desktop", rules));
+            assert!(holds("/", "/home", rules));
+            assert!(!holds("/home/sean/Desktop", "/home/sean", rules), "a folder does not hold what holds it");
+            assert!(!holds("/home/se", "/home/sean", rules), "a name that begins another is another name");
+            assert!(!holds("/home/sean", "/home/other/sean", rules));
+        }
+        // To Windows, DESKTOP and Desktop are one folder.
+        assert!(holds("/Users/Sean/DESKTOP", "/users/sean/Desktop/a", NameRules::Windows));
+        assert!(!holds("/Users/Sean/DESKTOP", "/users/sean/Desktop/a", NameRules::Unix));
+    }
+
+    #[test]
+    fn two_paths_are_on_one_volume_when_they_are_written_under_one_drive_or_share() {
+        let same = |a: &str, b: &str| same_volume(Path::new(a), Path::new(b), NameRules::Windows);
+        assert!(same(r"C:\Users\sean\a.txt", r"C:\Temp"));
+        assert!(same(r"C:\Users", r"c:\users"), "a drive letter is the same drive in either case");
+        assert!(same(r"C:\Users", "C:/Temp"), "and with either separator");
+        assert!(same(r"C:\", r"\\?\C:\Temp"), "and written the long way");
+        assert!(!same(r"C:\Users\sean\a.txt", r"D:\"));
+        assert!(!same(r"C:\Users", r"\\server\share\in"));
+        assert!(same(r"\\server\share\a", r"\\SERVER\Share\b\c"));
+        assert!(same(r"\\server\share\a", r"\\?\UNC\server\share\b"));
+        assert!(!same(r"\\server\share\a", r"\\server\other\a"), "another share is another volume");
+        assert!(!same(r"\\server\share\a", r"\\elsewhere\share\a"));
+        // Under Unix rules there is one tree, and how a path is written says
+        // nothing about which disk it is on.
+        assert!(same_volume(Path::new("/home/a"), Path::new("/mnt/usb"), NameRules::Unix));
+        assert!(same_volume(Path::new("C:/a"), Path::new("D:/b"), NameRules::Unix));
+    }
 
     /// How a rebuilt, rooted path is spelled on this platform: the root, then
     /// the names with one separator between them.

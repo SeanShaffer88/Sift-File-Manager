@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.4.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.6.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -48,12 +48,28 @@ first time turned up (items 20 to 24). The registry has 40 commands. The count
 is 443 on Linux and 486 on Windows. It was released before any person had used
 a file operation, and [ROADMAP.md](../ROADMAP.md) begins with that.
 
-1.4.0 is the release after that, and the latest. It is what came of the
+1.4.0 is the release after that. It is what came of the
 author of Sift opening 1.3.0 and sending two pictures of it: the status bar
 counts what is listed (item 25), and there is a right-click menu (item 26).
 The registry still has 40 commands, because the menu adds none. The count is
 472 on Linux and 515 on Windows. It was released before any person had seen
 the menu on a screen.
+
+1.5.0 is the release after that. Nearly all of it is in the engine and the
+browser shell ([ARCHITECTURE.md](ARCHITECTURE.md), section 8). To the native
+shell it added one module in the core, `dnd.rs`: a drag-and-drop state
+machine with 13 tests, which nothing calls. The window it installs behaves
+as 1.4.0's does. The count is 485 on Linux and 528 on Windows.
+
+1.6.0 is the release after that, and the latest. It has
+dragging inside the window, and files dragged in from another program are
+copied into the folder on screen (item 28). It also has what the author of
+Sift found by opening 1.4.0 and sending two pictures of it: New folder and
+Paste are in the menu of every row, because a list that fills the window has
+no empty part to right-click (item 27). The registry still has 40 commands:
+a drag asks for the move or the copy that paste already asks for. The count
+is 529 on Linux and 574 on Windows. It was released before any person had
+dragged anything in a real window.
 
 ## The rules it is built on
 
@@ -202,7 +218,7 @@ claim below about Windows, clippy or the real window comes from CI.
 | A file operation used by a person | — | — |
 | How it looks | pictures drawn from the layout with the real fonts (item 21) | — |
 
-**One desktop, twice.** For two releases nobody had seen the window: there is no
+**One desktop, three times.** For two releases nobody had seen the window: there is no
 display where this is written, and the CI runner cannot open it. The day 1.2.0
 was released, its author installed it at a Windows desktop with the setup
 program, opened it, and sent a screenshot. It shows a home folder listed, the places and the drives in the sidebar, hidden items left
@@ -218,11 +234,25 @@ seen. The status bar was counting what it did not list (item 25). And no file
 operation was tried: what he expected was a right-click menu and drag and
 drop, as File Explorer has them, and Sift had neither.
 
+He opened 1.4.0 too, and sent two more: the home folder again, and the same
+with the right-click menu open on a row. They are the first sight of the menu
+and of the status bar that counts what is listed, and both are as they were
+meant to be. They are also of a list that fills the window, in which the
+folder's own menu could not be reached (item 27). No entry of the menu was
+chosen in either.
+
+After them he said, in words, that clicking the menu's entries works, and
+that copy, paste and delete work. That is the first report of a person
+changing files with Sift.
+
 That is the weakest of the three sources and the only one that has looked. It
-is three pictures: one machine, one graphics card, one display scale, two
-folders, nothing in motion. Getting from the first folder to the second took a
-click or a key, and it worked. Nothing else in use has been reported, and no
-person has changed a file with Sift. Of the setup program the same person has said two things:
+is five pictures and one sentence: one machine, one graphics card, one
+display scale, two folders, nothing in motion. Getting from the first folder
+to the second took a click or a key, and it worked, and so did one
+right-click. Of the file operations, copy, paste and delete are said to
+work. Which way the paste was made is not said, and rename, a new folder, a
+move, and the way back out of the Recycle Bin have not been reported on.
+Nobody has dragged anything. Of the setup program the same person has said two things:
 that he installed Sift with it, and that Windows gave no warning first. These
 documents had said that Windows would warn. Nothing else about that run has
 been reported: not how the dialogs read, nor updating, nor removing.
@@ -720,7 +750,78 @@ Most of what follows was found by running something rather than by reading it.
       below or to the right it goes above or to the left, as a menu on
       Windows does. Moved back under the pointer instead, which is what it
       did at first, it left the pointer over an entry nobody had chosen.
-    Nobody has seen it on a screen. It was looked at in pictures (item 21).
+    It was released before anybody had seen it on a screen, having been
+    looked at in pictures (item 21). The first sight of it found item 27.
+27. **An empty part of the list that was not there.** The folder's own menu,
+    with New folder and Paste in it, opened on the empty part of the list,
+    and the notes for 1.4.0 said to right-click there. The first picture of
+    1.4.0 was of a home folder whose rows fill the window from the column
+    headers to the status bar. It has no empty part, so nothing with the
+    mouse could make a folder in it, or paste. Every test of the menu had
+    used a folder of six rows. The menu of a row now ends with New folder and
+    Paste, because a row is the one thing a full list always has. On a row,
+    Paste names the folder it pastes into: "Paste into Downloads". Explorer's
+    Paste on a folder pastes into the folder that was right-clicked, Sift's
+    pastes into the folder on screen, and a bare "Paste" would have read as
+    one and done the other. That was the reason item 26 gave for leaving
+    Paste out of a row's menu, and it was a reason to say where, not a reason
+    to leave it out. The rest of the folder's menu still needs an empty part.
+28. **Dragging, and what had to be decided before a press could be one.**
+    Letting go over a folder asks for the move or the copy that paste asks
+    for, so nothing about carrying it out is new. What is new is everything
+    before that, and each of these was a choice:
+    - *A press on a selected row waits for the button to come up.* A click on
+      one of several selected rows selects it alone, and a drag from it
+      carries all of them, and both begin with the same press. So the others
+      stay selected while the button is down. The same for `Ctrl` on a
+      selected row, which leaves the selection when the button comes up.
+    - *Losing the window is not a release.* The button's release goes to
+      whichever window took the keyboard. The adapter used to make one up, so
+      that a scrollbar being dragged would be let go of. A made-up release is
+      now a drop, of files, wherever the pointer happened to be. It is
+      reported as a cancel, and a cancel puts nothing down.
+    - *A drag that ends within 150 ms of the press is a slip.* A hand that
+      moves during a click can carry a file onto the next row, and if that
+      row is a folder the file is gone from the list. There is no undo.
+    - *The folders Windows keeps track of are not moved.* Desktop, Documents,
+      Pictures and the rest have entries that say where they are, and
+      Explorer changes the entry when it moves one. Sift would move only the
+      folder. The platform layer asks Windows which they are, and a drag does
+      not move one, or a folder that holds one. It still copies them. The
+      folder most people open first holds nearly all of them, and a drag is
+      the easiest way there is to move a folder without meaning to. Cut and
+      paste, rename and delete do not check yet.
+    - *What is lit is what a release would be given.* The folder under the
+      pointer is found in the finished hit map, after everything else is laid
+      out, and asked whether it would take what is carried. The same question
+      is asked again when the button comes up.
+    - *Held at the top or the bottom, a drag scrolls the list.* The first
+      folder anyone tried Sift on has most of its folders below the window.
+    - *Within a drive it moves and onto another it copies*, as in Explorer,
+      read from how the two paths are written. `Ctrl` and `Shift` decide
+      otherwise, and are read when the button comes up.
+
+    Files from another program are a different mechanism with the same end.
+    The window toolkit registers the window with Windows as somewhere to
+    drop files, unless told not to, and Sift had never told it anything: so
+    every version until this one showed the copy pointer over its window and
+    then did nothing with the files. That is from reading the toolkit's
+    source. It reports which files were let go of and not where, and it
+    answers "copy" to the program they came from, so they are copied, into
+    the folder on screen, wherever in the window they land.
+
+    Dragging out of the window is not done. It needs Windows' own
+    drag-and-drop interfaces, which the toolkit does not offer.
+
+    Nobody has dragged anything in a real window. It was looked at in
+    pictures (item 21).
+
+    The core has a second drag state machine, `dnd.rs`, and this does not
+    use it. It came in 1.5.0, from work done at the same time and apart from
+    this: targets, effects and a drop plan, with 13 tests and nothing
+    calling it. Its rules are not these: there a drop is a move unless
+    `Ctrl` is held, on whatever drive. It is left as it arrived. One of the
+    two should go, and which is not decided ([ROADMAP.md](../ROADMAP.md)).
 
 ## What is deliberately not done
 
@@ -753,10 +854,11 @@ The ones that shape what comes next:
   machine that offers neither cannot open it.
 - **Code signing.** Windows may warn before running the setup program, and say
   the publisher is unknown. It did not for the one person who has run it.
-- **A person using it.** One person has installed it, opened it twice, and
-  sent three pictures, which found items 19, 25 and 26. No file operation has
-  been used by anyone: he expected a right-click menu, and in 1.3.0 they are
-  behind keys. Nobody has seen the menu that came of it. The layout
+- **A person using it.** One person has installed it, opened it three times,
+  and sent five pictures, which found items 19, 25, 26 and 27. One of them
+  shows the right-click menu open. He has said that the menu's entries work
+  and that copy, paste and delete work, and nothing more than that about any
+  file operation. Nobody has dragged anything. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.

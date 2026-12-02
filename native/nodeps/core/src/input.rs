@@ -5,6 +5,7 @@
 //! test press keys and click rows with no window.
 
 use crate::geom::Point;
+use std::path::PathBuf;
 
 /// A key, by meaning rather than by scan code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -118,6 +119,19 @@ pub enum InputEvent {
     PointerDown { pos: Point, button: PointerButton, mods: Mods },
     PointerUp { pos: Point, button: PointerButton },
     PointerLeave,
+    /// The button that is down will not be reported coming up: the window
+    /// lost the keyboard while it was held. This is not a release. Whatever
+    /// was being dragged stays where it was, and nothing is dropped.
+    PointerCancel,
+    /// Which modifier keys are held. Sent when that changes, and again just
+    /// before a button comes up, so that a drag knows whether it is let go of
+    /// as a copy or as a move.
+    Mods(Mods),
+    /// Files dragged from another program are over the window: how many.
+    /// Zero when they have left it without being dropped.
+    FilesHover { count: usize },
+    /// Files dragged from another program were let go of over the window.
+    FilesDropped { paths: Vec<PathBuf> },
     /// Vertical scroll in logical pixels; positive moves the content down, i.e.
     /// reveals what is above.
     Wheel { dy: f32 },

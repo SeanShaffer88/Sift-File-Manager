@@ -15,15 +15,25 @@ use sift_core::entry::Entry;
 use sift_core::geom::{Point, Rect};
 use sift_core::input::{InputEvent, Key, Mods, PointerButton};
 use sift_core::ops::Request;
-use sift_core::ports::Trashed;
+use sift_core::ports::{ClipboardFiles, Trashed};
 use sift_core::scene::Hit;
 use sift_core::state::{Effect, Event, Mode, NEW_FOLDER};
 use sift_core::view::SortKey;
 use std::path::PathBuf;
 use support::{sample_fs, FakeFs, Harness};
 
-const ROW_TITLES: [&str; 7] =
-    ["Open", "Show in Explorer", "Cut", "Copy", "Copy path", "Rename", "Delete to the Recycle Bin"];
+/// What a row offers in `/w`. The last two are about the folder.
+const ROW_TITLES: [&str; 9] = [
+    "Open",
+    "Show in Explorer",
+    "Cut",
+    "Copy",
+    "Copy path",
+    "Rename",
+    "Delete to the Recycle Bin",
+    "New folder",
+    "Paste into w",
+];
 const FOLDER_TITLES: [&str; 7] = [
     "New folder",
     "Paste",
@@ -69,10 +79,10 @@ fn below_the_rows(h: &Harness) -> Point {
     Point::new(rows.center_x(), rows.bottom() - 6.0)
 }
 
-/// The titles of the open menu from the top, or nothing when none is open.
-fn offered(h: &Harness) -> Vec<&'static str> {
+/// What the open menu says, from the top, or nothing when none is open.
+fn offered(h: &Harness) -> Vec<String> {
     match h.app.mode() {
-        Mode::Menu(menu) => menu.items.iter().map(|item| item.command.spec().title).collect(),
+        Mode::Menu(menu) => menu.items.iter().map(|item| item.label.clone()).collect(),
         _ => Vec::new(),
     }
 }
@@ -90,7 +100,7 @@ fn highlight(h: &Harness) -> Option<usize> {
 
 /// Where the entry called `title` is in the open menu.
 fn entry(h: &Harness, title: &str) -> usize {
-    offered(h).iter().position(|t| *t == title).unwrap_or_else(|| panic!("the menu has no {title:?}"))
+    offered(h).iter().position(|t| t == title).unwrap_or_else(|| panic!("the menu has no {title:?}"))
 }
 
 /// Choose an entry with the pointer: move onto it and click.
@@ -114,7 +124,7 @@ fn a_right_click_on_a_row_selects_it_and_offers_what_can_be_done_with_it() {
     assert_eq!(offered(&h), ROW_TITLES);
     assert_eq!(highlight(&h), None, "it opens with its corner at the pointer and nothing chosen");
     assert!(h.outbox.is_empty(), "opening a menu asks the outside for nothing");
-    assert!(h.app.snapshot().contains("(7 entries)\n"), "{}", h.app.snapshot());
+    assert!(h.app.snapshot().contains("(9 entries)\n"), "{}", h.app.snapshot());
 }
 
 #[test]
@@ -122,7 +132,8 @@ fn the_menu_is_drawn_with_every_title_and_the_key_that_does_the_same() {
     let mut h = at_w();
     right_click(&mut h, Hit::Row(3));
     let texts = h.frame();
-    for expected in ROW_TITLES.iter().chain(&["Enter", "Ctrl+X", "Ctrl+C", "Ctrl+Shift+C", "F2", "Del"]) {
+    let keys = ["Enter", "Ctrl+X", "Ctrl+C", "Ctrl+Shift+C", "F2", "Del", "Ctrl+Shift+N", "Ctrl+V"];
+    for expected in ROW_TITLES.iter().chain(&keys) {
         assert!(texts.iter().any(|t| t == expected), "{expected:?} is missing from {texts:?}");
     }
     // One region for each entry, inside the panel, in order from the top.
@@ -177,19 +188,79 @@ fn a_right_click_on_the_empty_part_of_the_list_is_about_the_folder() {
 }
 
 #[test]
-fn paste_is_offered_for_the_folder_and_not_for_a_row() {
-    // Explorer's Paste on a folder means "into this folder". Sift's pastes into
-    // the folder on screen. Offered on a row it would have read as the first
-    // and done the second.
+fn a_folder_that_fills_the_window_has_no_empty_part_and_a_row_offers_what_the_folder_needs() {
+    // The first picture of the menu on a real screen was of a home folder with
+    // more rows than the window had room for. The folder's own menu is on the
+    // empty part of the list, and there was no empty part: New folder and
+    // Paste could not be reached with the mouse at all. Every test here had
+    // used a folder of six rows.
+    let fs = FakeFs::default();
+    fs.dir("/long", (0..200).map(|i| Entry::file(&format!("f{i:03}.txt"), Some(1), None)).collect());
+    let mut h = Harness::start(fs, "/long");
+    let rows = h.app.metrics().rows;
+    for y in [rows.y + 1.0, rows.center_y(), rows.bottom() - 1.0] {
+        let pos = Point::new(rows.center_x(), y);
+        assert!(matches!(h.hits.at(pos), Some(Hit::Row(_))), "nowhere is empty, and not {pos:?}");
+    }
+
+    right_click(&mut h, Hit::Row(5));
+    assert_eq!(offered(&h)[7..], ["New folder", "Paste into long"]);
+    choose(&mut h, "New folder");
+    assert!(!is_open(&h));
+    match asked(&mut h).as_slice() {
+        [Effect::FileOp { request, .. }] => {
+            assert_eq!(request, &Request::NewFolder { dir: p("/long"), name: NEW_FOLDER.to_string() });
+        }
+        other => panic!("expected a new folder to be asked for, got {other:?}"),
+    }
+}
+
+#[test]
+fn on_a_row_paste_names_the_folder_it_pastes_into_which_is_the_one_on_screen() {
+    // Explorer's Paste on a folder pastes into the folder that was
+    // right-clicked. Sift's pastes into the folder on screen. So on a row the
+    // entry says where: a bare "Paste" would read as the first and do the
+    // second.
     let mut h = at_w();
     right_click(&mut h, Hit::Row(0));
-    assert!(!offered(&h).contains(&"Paste"));
-    h.press(Key::Escape);
+    assert_eq!(h.selected(), v(&["Docs"]), "a folder was pointed at");
+    assert!(!offered(&h).iter().any(|t| t == "Paste"), "{:?}", offered(&h));
+    choose(&mut h, "Paste into w");
+    assert_eq!(asked(&mut h), vec![Effect::ReadClipboardFiles], "the same request Ctrl+V makes");
+    h.deliver(Event::ClipboardFiles(Ok(ClipboardFiles { paths: vec![p("/x/one.txt")], cut: false })));
+    match asked(&mut h).as_slice() {
+        [Effect::FileOp { request: Request::Transfer { dest, .. }, .. }] => {
+            assert_eq!(dest, &p("/w"), "into the folder on screen, and not into the folder pointed at");
+        }
+        other => panic!("expected one transfer, got {other:?}"),
+    }
 
+    // Where nothing was pointed at there is nothing to mistake it for.
+    let mut h = at_w();
     let pos = below_the_rows(&h);
     right_click_at(&mut h, pos);
     choose(&mut h, "Paste");
-    assert_eq!(asked(&mut h), vec![Effect::ReadClipboardFiles], "the same request Ctrl+V makes");
+    assert_eq!(asked(&mut h), vec![Effect::ReadClipboardFiles]);
+}
+
+#[test]
+fn a_long_folder_name_is_cut_short_in_the_entry_that_names_it() {
+    let long = "a folder with a name that goes on for much too long";
+    let fs = FakeFs::default();
+    fs.dir(&format!("/{long}"), vec![Entry::file("one.txt", Some(1), None)]);
+    let mut h = Harness::start(fs, &format!("/{long}"));
+    right_click(&mut h, Hit::Row(0));
+    let label = offered(&h).pop().expect("the menu has entries");
+    assert_eq!(label, format!("Paste into {}\u{2026}", &long[..23]));
+    assert_eq!(label.chars().count(), "Paste into ".len() + 24);
+    // And it is drawn whole: the menu is as wide as it needs.
+    let texts = h.frame();
+    assert!(texts.contains(&label), "{label:?} is missing from {texts:?}");
+
+    // A name that fits is given whole.
+    let mut h = Harness::start(sample_fs(), "/w/Docs");
+    right_click(&mut h, Hit::Row(0));
+    assert_eq!(offered(&h).pop().as_deref(), Some("Paste into Docs"));
 }
 
 #[test]
@@ -493,6 +564,7 @@ fn an_entry_that_cannot_be_chosen_is_greyed_does_nothing_when_clicked_and_comes_
 
     right_click(&mut h, Hit::Row(4));
     assert!(!h.app.can(Command::Rename) && !h.app.can(Command::Delete));
+    assert!(!h.app.can(Command::NewFolder) && !h.app.can(Command::Paste));
     assert!(h.app.can(Command::Copy), "copying to the clipboard changes no file");
 
     // Clicked, a greyed entry does nothing, and says nothing: the menu stays.
@@ -541,7 +613,9 @@ fn an_entry_that_cannot_be_chosen_is_greyed_does_nothing_when_clicked_and_comes_
 /// The panel and every entry are inside the window.
 fn all_inside(h: &Harness, window: Rect) {
     let panel = h.hits.rect_of(Hit::MenuPanel).expect("the panel is on screen");
-    for r in std::iter::once(panel).chain((0..7).filter_map(|i| h.hits.rect_of(Hit::MenuItem(i)))) {
+    let entries = offered(h).len();
+    assert!(entries > 0);
+    for r in std::iter::once(panel).chain((0..entries).map(|i| h.hits.rect_of(Hit::MenuItem(i)).expect("an entry"))) {
         assert!(
             r.x >= window.x && r.y >= window.y && r.right() <= window.right() && r.bottom() <= window.bottom(),
             "{r:?} is not inside {window:?}"

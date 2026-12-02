@@ -8,15 +8,17 @@ plan and not a promise: nothing on it has a date.
 
 | | |
 |---|---|
-| Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Nobody had seen the menu on a screen when it was released, and no person has used a file operation yet. |
-| On main, not released | **1.5.0.** Eight ideas adopted from rustyfiles: archives as folders, DirectLook, a name index, a native drag-and-drop core (not wired to the window), copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Local work only until a release is directed. |
-| The release before | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
-| Before that | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
-| The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
+| Latest release | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
+| The release before | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
+| Before that | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
+| Earlier | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
+| Earlier still | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
+| The engine and the browser shell | Changed in 1.5.0, for the first time since 1.1.0. They run from source with Node 22. |
 
-## What 1.4.0 has not had
+## What 1.6.0 has not had
 
-What 1.3.0 had not had: a person using it to change a file.
+A person dragging anything. Of the other file operations, one person has
+used copy, paste and delete, and nobody has reported on the rest.
 
 1.3.0 is the first version that changes files, and it was released before any
 person had used it. Tests stand behind it, on a real Windows machine, against
@@ -34,16 +36,52 @@ everything on the list below was behind a key. 1.4.0 has the menu
 (NATIVE.md, item 26), and was released before anybody had seen it on a
 screen. [What comes next](#next-in-order) begins with drag and drop.
 
-So the list stands, for whoever uses 1.4.0, with the menu added to it:
+Then he installed 1.4.0, and sent two more pictures: a home folder, and the
+same folder with the menu open on one of its rows. The menu is drawn as it
+was meant to be, at the pointer, with the row selected. The status bar counts
+what is listed. Both are ticked below. No entry of the menu was chosen in
+either picture. And the list in both fills the window, which is what 1.4.0's
+menu had not allowed for: the folder's own menu opens on the empty part of
+the list, and that folder has none. 1.6.0 has *New folder* and *Paste* in
+the menu of every row (NATIVE.md, item 27).
+
+After the pictures he said, in words, that clicking the menu's entries works,
+and that copy, paste and delete work. That is the first report of a person
+changing files with Sift, and it is ticked below as far as it goes. It does
+not say which way the paste was made, and it does not mention rename, a new
+folder, a move, or taking something back out of the Recycle Bin.
+
+1.6.0 has dragging as well (NATIVE.md, item 28), and was released before
+anybody had dragged anything in a real window.
+
+So the list stands, for whoever uses 1.6.0, with dragging added to it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
-   - [ ] a right-click on a file opens a menu at the pointer, and *Rename*,
-         *Copy* and *Delete to the Recycle Bin* in it do what they say
-   - [ ] a right-click on the empty part of the list offers *New folder* and
-         *Paste*, and they work
+   - [x] a right-click on a row opens its menu at the pointer (seen once, on
+         a folder, at 100% scale, on one machine)
+   - [x] the menu's entries answer to a click, and copy, paste and delete
+         work (said of 1.4.0 by its author, in words. Which way the paste was
+         made is not said: 1.4.0 has it on `Ctrl`+`V`, in the palette, and in
+         the menu of the empty part of a list)
+   - [ ] *Rename* in that menu does what it says
+   - [ ] *New folder* and *Paste into …* at the end of a row's menu work
+   - [ ] a file dragged onto a folder in the list is moved into it: the
+         folder lights up, and a label at the pointer says *Move … to …*
+   - [ ] the same onto a place in the sidebar, and onto a step of the
+         address bar
+   - [ ] with `Ctrl` held it is a copy, and the label says so
+   - [ ] held at the bottom of a list longer than the window, a drag scrolls it
+   - [ ] `Esc` during a drag gives it up, and so does switching to another
+         window with `Alt`+`Tab`: nothing is moved
+   - [ ] dragging *Desktop* or *Pictures* is refused, and the label says why
+   - [ ] **files dragged from Explorer onto the window are copied into the
+         folder on screen.** This rests on the window toolkit and has been
+         seen by nobody (NATIVE.md, item 28)
+   - [x] the status bar counts what is listed (seen once, in a folder with
+         hidden items left out)
    - [ ] `F2` renames, `Esc` gives up, and a name that is taken is refused
    - [ ] `Ctrl`+`Shift`+`N` makes a folder and lets it be named
-   - [ ] `Del` sends to the Recycle Bin, and the item can be restored from there
+   - [ ] what was deleted can be restored from the Recycle Bin
    - [ ] `Ctrl`+`C` then `Ctrl`+`V` in the same folder makes `name - Copy`
    - [ ] **`Ctrl`+`V` works at all with files on the clipboard.** This is the
          one most likely not to (NATIVE.md, item 22). *Paste* in the palette
@@ -63,42 +101,55 @@ For the native shell. Each is its own piece of work, and the order is by what
 a person using it would miss first. The first person to use it expected a
 right-click menu and drag and drop before anything else: a file manager
 is used with the mouse, and 1.3.0 could be asked to change a file only by
-key. The menu came in 1.4.0. Drag and drop leads what is left.
+key. The menu came in 1.4.0, and dragging inside the window in 1.6.0.
+The rest of drag and drop leads what is left.
 
-1. **Drag and drop.** Inside the window first: onto a folder in the list, a
-   place in the sidebar, a step of the address bar. Then between Sift and
-   Explorer, in both directions. *Since 1.5.0 the core half exists and is
-   tested (`native/nodeps/core/src/dnd.rs`): the state machine, its targets
-   and its drop plan. What is left is the window wiring — taking real drag
-   events from the egui adapter and running the plan — which cannot be
-   verified without a window.*
-2. **Explorer's own entries in the right-click menu**: Open with, Send to,
+1. **Dragging out of Sift**, onto the desktop or into Explorer. And a drop
+   from Explorer that goes into the folder it was let go of over: today it
+   goes into the folder on screen, because the window toolkit says which
+   files arrived and not where. Both need Windows' own drag-and-drop
+   interfaces, written by hand, and neither can be tested without a window.
+2. **Windows' own folders, in every operation.** Desktop, Documents, Pictures
+   and the like are known to Windows by where they are. A drag does not move
+   them. Cut and paste still does, and so do rename and delete, as they have
+   since 1.3.0. Explorer does all of these by telling Windows as well. Sift
+   should do the same, or refuse.
+3. **Explorer's own entries in the right-click menu**: Open with, Send to,
    Properties, and what other programs add. The menu has Sift's commands
    only. The rest is the shell's `IContextMenu`, which is not written, and
    which cannot be tested without a window. With it: a menu on the sidebar
-   and the address bar, and the Menu key.
-3. **Undo for rename, copy and move.** A delete can be taken back from the
+   and the address bar, and the Menu key. And a place for the folder's whole
+   menu that is always on screen: in a list that fills the window, only
+   *New folder* and *Paste* can be reached with the mouse.
+4. **Undo for rename, copy and move.** A delete can be taken back from the
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.
-4. **Names in every script.** Names outside Latin, Greek and Cyrillic are
+5. **Names in every script.** Names outside Latin, Greek and Cyrillic are
    drawn as empty boxes. The fix is the system's fonts as fallbacks, which
    needs no new dependency.
-5. **The time a frame takes, measured on a real device.** The 8 ms target is
+6. **The time a frame takes, measured on a real device.** The 8 ms target is
    not claimed for the native shell, because nothing measures the GPU's share.
-6. **Live refresh.** A folder another program changes is not read again
+7. **Live refresh.** A folder another program changes is not read again
    until `F5`.
-7. **Replacing, merging and deleting outright, when asked for.** All three are
+8. **Replacing, merging and deleting outright, when asked for.** All three are
    left out on purpose. Each needs a question put to the person, in a dialog
    the shell does not have yet. This is also what would let Sift delete on a
    network place, and delete what is larger than the Recycle Bin.
-8. **Progress for a delete**, and a way to stop one.
-9. **A screen reader can read it.** The interface is drawn, not built from
-   controls, and exposes nothing. This is not a small gap.
-10. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
+9. **Progress for a delete**, and a way to stop one.
+10. **A screen reader can read it.** The interface is drawn, not built from
+    controls, and exposes nothing. This is not a small gap.
+11. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
     Windows' basic display driver, many virtual machines, some remote sessions.
-11. **Code signing** for the setup program.
-12. **Tags and colours changed from the native shell.** They are read-only
+12. **Code signing** for the setup program.
+13. **Tags and colours changed from the native shell.** They are read-only
     there, from a snapshot the engine exports.
+14. **One drag-and-drop state machine in the core, not two.** 1.5.0 added
+    `dnd.rs`: targets, effects and a drop plan, tested, and called by
+    nothing. The dragging in 1.6.0's window was written at the same time and
+    apart from it, and does not use it. Their rules differ: `dnd.rs` moves
+    unless `Ctrl` is held, and the window copies onto another drive, as
+    Explorer does. Either the window is rebuilt on `dnd.rs`, or `dnd.rs`
+    goes. It is last because nobody using Sift would notice.
 
 For the engine and the browser shell, known gaps with no place in the order
 yet ([README.md](README.md), "Honest limits"): a real embedding model in place
@@ -115,7 +166,7 @@ Things that a decision above rests on and nobody has established.
   Sift assumes so, which is why what is deleted together must fit together.
 - Why Windows gave no warning before running the unsigned setup program.
 - How the window looks at other display scales and on other graphics cards.
-  Three pictures exist, of two folders on one machine.
+  Five pictures exist, of two folders on one machine.
 
 ## Rules the list has to keep
 

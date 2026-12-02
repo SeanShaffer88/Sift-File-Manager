@@ -1,5 +1,13 @@
 //! Drag-and-drop, as a state machine over paths.
 //!
+//! **The window does not use this.** It arrived in 1.5.0 as the core half of
+//! dragging, to be wired to the window later. The dragging the window has
+//! had since 1.6.0 was written at the same time and apart from it, and lives
+//! in [`crate::state`] (`Mode::Drag`). The two differ: here a drop is a move
+//! unless Ctrl is held, and there it is a copy onto another drive, as in
+//! Explorer. Nothing calls this module but its own tests, and ROADMAP.md has
+//! what is to be done about that.
+//!
 //! A drag is data: the paths being carried, where it began, and what it is
 //! hovering over. Nothing here touches a disk — whether a target folder
 //! exists, or what is already in it, is a question for whoever carries the

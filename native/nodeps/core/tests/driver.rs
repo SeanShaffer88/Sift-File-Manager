@@ -292,6 +292,40 @@ fn the_pointer_shape_follows_what_is_under_it() {
 }
 
 #[test]
+fn during_a_drag_the_pointer_says_whether_it_can_be_let_go_of_here() {
+    // /w shows Docs, src, a2.rs, a10.rs, b.txt, notes.md.
+    let fs = Arc::new(sample_fs());
+    let mut d = Driver::new(config("/w"), vec![Inline::boxed(&fs)]);
+    d.pump();
+    lay_out(&mut d);
+    let centre = |d: &Driver, hit: Hit| {
+        let r = d.hits().rect_of(hit).expect("on screen");
+        Point::new(r.center_x(), r.center_y())
+    };
+    let file = centre(&d, Hit::Row(4));
+    d.input(&InputEvent::PointerMove { pos: file });
+    d.input(&InputEvent::PointerDown { pos: file, button: PointerButton::Primary, mods: Mods::NONE });
+    assert_eq!(d.cursor(), Cursor::Arrow, "a press is not yet a drag");
+
+    let folder = centre(&d, Hit::Row(0));
+    d.input(&InputEvent::PointerMove { pos: folder });
+    assert!(matches!(d.app().mode(), Mode::Drag(_)));
+    assert_eq!(d.cursor(), Cursor::Arrow, "over a folder that would take it");
+    d.input(&InputEvent::PointerMove { pos: centre(&d, Hit::Row(3)) });
+    assert_eq!(d.cursor(), Cursor::NoDrop, "over a file");
+    // Over the address bar it is not an I-beam: nothing is about to be typed.
+    let bar = d.hits().rect_of(Hit::PathBar).expect("the address bar is on screen");
+    d.input(&InputEvent::PointerMove { pos: Point::new(bar.right() - 4.0, bar.center_y()) });
+    assert_eq!(d.cursor(), Cursor::NoDrop);
+    d.input(&InputEvent::PointerLeave);
+    assert_eq!(d.cursor(), Cursor::NoDrop, "and outside the window there is nowhere to put it");
+
+    d.input(&InputEvent::Key { key: Key::Escape, mods: Mods::NONE, repeat: false });
+    d.input(&InputEvent::PointerMove { pos: file });
+    assert_eq!(d.cursor(), Cursor::Arrow);
+}
+
+#[test]
 fn pasted_text_lands_in_the_field_that_has_the_keyboard() {
     let fs = Arc::new(sample_fs());
     let mut d = Driver::new(config("/w"), vec![Inline::boxed(&fs)]);

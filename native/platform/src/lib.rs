@@ -132,6 +132,16 @@ pub fn places() -> Vec<Place> {
     sys::places()
 }
 
+/// The folders the system keeps track of by where they are: on Windows, the
+/// user's own folder, Desktop, Documents, Pictures and the rest of what it
+/// calls known folders. Moving one without telling the system leaves it
+/// looking where the folder was, so the application is told which they are
+/// (`Event::KnownFolders`) and does not move them by dragging. Asks the
+/// system, so call it before the window opens.
+pub fn fixed_folders() -> Vec<PathBuf> {
+    sys::fixed_folders()
+}
+
 /// Connect this process's output to the terminal it was started from, if there
 /// is one.
 ///

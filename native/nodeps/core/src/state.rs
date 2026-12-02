@@ -17,7 +17,6 @@
 
 use crate::command::{self, Command, Motion};
 use crate::diag::Log;
-use crate::dnd::DragState;
 use crate::entry::Entry;
 use crate::geom::{Color, Point};
 use crate::input::{Chord, InputEvent, Key, Mods, PointerButton};
@@ -162,6 +161,11 @@ pub enum Event {
     CutForgotten(Result<(), ClipboardError>),
     /// The window layer saying what it is drawing with, once it knows.
     Backend { label: String },
+    /// Folders the system keeps track of by where they are: on Windows,
+    /// Desktop, Documents, Pictures, the user's own folder and the like. The
+    /// window layer names them once, when it starts. A drag does not move
+    /// one, or a folder that holds one.
+    KnownFolders { paths: Vec<PathBuf> },
     /// A worker failed in a way that has no more specific event — it panicked
     /// while re-ordering, or could not be started at all.
     WorkerFailed { task: &'static str, message: String },
@@ -185,12 +189,93 @@ pub enum Mode {
     Rename(RenameState),
     /// A right-click menu is open. It has the keyboard until it closes.
     Menu(MenuState),
+    /// Rows are being dragged with the button held. No key reaches the list
+    /// until they are let go of, and only Esc does anything.
+    Drag(DragState),
+}
+
+/// How far the pointer travels with the button down before a press on a row
+/// is a drag and no longer a click, in either direction. Windows uses four
+/// pixels.
+pub const DRAG_SLOP: f32 = 4.0;
+
+/// The least time between the button going down and coming up for what
+/// happened in between to be a drag. Sooner than this it is taken for a hand
+/// that slipped during a click, and nothing is moved. There is no undo, and a
+/// file that has gone into the folder on the next row is not where anyone
+/// would look for it.
+pub const DRAG_MIN_MS: i64 = 150;
+
+/// How near the top or the bottom of the list a drag is held for the list to
+/// scroll under it: one row.
+pub const DRAG_SCROLL_ZONE: f32 = ROW_H;
+/// How fast it scrolls then, in pixels a millisecond: about thirteen rows a
+/// second.
+const DRAG_SCROLL_PER_MS: f64 = 0.35;
+/// The most time one step of that scrolling stands for. After a pause the
+/// list moves on from where it was; it does not jump.
+const DRAG_SCROLL_MAX_STEP_MS: i64 = 50;
+/// How soon the next step is wanted.
+const DRAG_SCROLL_FRAME_MS: i64 = 16;
+
+/// What a click on a row still has to do when the button comes up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AtRelease {
+    Nothing,
+    /// The row was one of several selected. The others stayed selected while
+    /// the button was down, so that all of them could be dragged, and go now
+    /// that it has come up without moving.
+    SelectOnly,
+    /// Ctrl was held on a selected row. It leaves the selection now, and not
+    /// when the button went down, for the same reason.
+    Unselect,
+}
+
+/// The primary button is down on a row and has not moved far enough to be a
+/// drag.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Press {
+    at: Point,
+    row: usize,
+    at_release: AtRelease,
+    /// When the button went down.
+    since_ms: i64,
+}
+
+/// Rows being dragged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DragState {
+    /// What is being dragged, as paths: the rows that were selected when the
+    /// pointer began to move.
+    pub sources: Vec<PathBuf>,
+    /// What to call them: the name when there is one, "3 items" when there
+    /// are more.
+    pub subject: String,
+    /// When the button went down.
+    pub since_ms: i64,
+    /// The name of one of them that is to stay where it is, if any is: a
+    /// folder the system keeps track of by its place. Those can be copied by
+    /// dragging and are not moved by it. See `App::stays_put`.
+    pub pinned: Option<String>,
+}
+
+/// Where a drag would put what it carries if it were let go of now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DropTarget {
+    pub dest: PathBuf,
+    /// The folder's name as it is written where the pointer is, shortened if
+    /// it is long.
+    pub name: String,
+    pub kind: TransferKind,
 }
 
 /// One entry of a right-click menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuItem {
     pub command: Command,
+    /// What the entry says: the command's title, except where the title alone
+    /// would be taken to mean something else (see `MenuState::new`).
+    pub label: String,
     /// The key that does the same thing, so that the menu teaches it.
     pub chord: String,
     /// It begins a group: a rule is drawn above it.
@@ -217,6 +302,13 @@ pub struct MenuState {
 
 /// What a right-click on a row offers, with `true` where a group begins. The
 /// order is Explorer's: what opens it, what moves it, what changes it.
+///
+/// The last group is about the folder on screen and not about the row. It is
+/// here because the empty part of the list, where the folder's own menu is,
+/// is not always there. A folder with more rows than the window has room for
+/// has no empty part, and then a row is all there is to right-click. The
+/// first picture of this menu on a real screen was of such a folder: in it
+/// New folder and Paste could not be reached with the mouse at all.
 const ROW_MENU: &[(Command, bool)] = &[
     (Command::Open, false),
     (Command::Reveal, false),
@@ -225,11 +317,28 @@ const ROW_MENU: &[(Command, bool)] = &[
     (Command::CopyPath, false),
     (Command::Rename, true),
     (Command::Delete, false),
+    (Command::NewFolder, true),
+    (Command::Paste, false),
 ];
 
+/// The most of a folder's name that a menu entry shows.
+const MENU_NAME_CHARS: usize = 24;
+
+/// `name`, or its beginning and an ellipsis where it is longer than `max`
+/// characters.
+fn shortened(name: &str, max: usize) -> String {
+    if name.chars().count() <= max {
+        return name.to_string();
+    }
+    let mut short: String = name.chars().take(max.saturating_sub(1)).collect();
+    short.truncate(short.trim_end().len());
+    short.push('\u{2026}');
+    short
+}
+
 /// What a right-click on the empty part of the list offers: it is about the
-/// folder. Paste is here and not in the menu of a row, where Explorer's means
-/// "into this folder" and Sift's would have meant "beside it".
+/// folder. Nothing was pointed at, so Paste is said plainly here. In the menu
+/// of a row it names the folder (see `MenuState::new`).
 const FOLDER_MENU: &[(Command, bool)] = &[
     (Command::NewFolder, false),
     (Command::Paste, false),
@@ -241,11 +350,22 @@ const FOLDER_MENU: &[(Command, bool)] = &[
 ];
 
 impl MenuState {
-    fn new(at: Point, offers: &[(Command, bool)]) -> MenuState {
+    /// `into` is the name of the folder on screen, given when the menu is
+    /// about a row. There Paste says where it pastes: "Paste into Photos".
+    /// Explorer's Paste on a folder pastes into the folder that was
+    /// right-clicked, and Sift's pastes into the folder on screen, so a bare
+    /// "Paste" on a row would read as the first and do the second.
+    fn new(at: Point, offers: &[(Command, bool)], into: Option<&str>) -> MenuState {
         let items = offers
             .iter()
             .map(|&(command, rule_above)| MenuItem {
                 command,
+                label: match (command, into) {
+                    (Command::Paste, Some(name)) if !name.is_empty() => {
+                        format!("Paste into {}", shortened(name, MENU_NAME_CHARS))
+                    }
+                    _ => command.spec().title.to_string(),
+                },
                 chord: command.chord().map(Chord::label).unwrap_or_default(),
                 rule_above,
             })
@@ -309,6 +429,10 @@ pub struct Activity {
     /// Where the first of the rows it acts on was, so that after a delete the
     /// focus can be put on whatever is there instead.
     pub at: Option<usize>,
+    /// The name of the folder it puts things into, when that was chosen by
+    /// dropping them on it. What is dropped leaves the screen, so the
+    /// message afterwards says where it went.
+    pub into: Option<String>,
 }
 
 /// What to do in the list once a folder has been read again after a file
@@ -462,11 +586,17 @@ pub struct App {
     pub(crate) pointer: Option<Point>,
     pub(crate) now_ms: i64,
     pub(crate) dragging_thumb: Option<f32>,
+    /// The button is down on a row and has not yet moved.
+    press: Option<Press>,
+    /// The modifier keys held, as last reported.
+    mods: Mods,
+    /// How many files dragged from another program are over the window.
+    incoming: usize,
+    /// Folders the system keeps track of by where they are, as the window
+    /// layer named them. See `App::stays_put`.
+    fixed: Vec<PathBuf>,
     /// The file operation in progress, if there is one.
     pub(crate) activity: Option<Activity>,
-    /// The drag in progress, if there is one. Changed only through the
-    /// transitions on [`DragState`]; nothing here performs a drop.
-    pub(crate) drag: DragState,
     /// Counts file operations, so an answer can be matched to its question.
     op_seq: u64,
     /// The folder a paste was asked for in, while the clipboard is being read.
@@ -595,8 +725,11 @@ impl App {
             pointer: None,
             now_ms: cfg.now_ms,
             dragging_thumb: None,
+            press: None,
+            mods: Mods::NONE,
+            incoming: 0,
+            fixed: Vec::new(),
             activity: None,
-            drag: DragState::Idle,
             op_seq: 0,
             paste_into: None,
             cut_sources: None,
@@ -647,11 +780,6 @@ impl App {
         self.activity.as_ref()
     }
 
-    /// The drag in progress, or [`DragState::Idle`].
-    pub fn drag(&self) -> &DragState {
-        &self.drag
-    }
-
     pub fn log(&self) -> &Log {
         &self.log
     }
@@ -667,6 +795,136 @@ impl App {
     /// Where the pointer is, if it is over the window.
     pub fn pointer(&self) -> Option<Point> {
         self.pointer
+    }
+
+    /// The modifier keys held, as last reported.
+    pub fn mods(&self) -> Mods {
+        self.mods
+    }
+
+    /// How many files dragged from another program are over the window.
+    pub fn incoming(&self) -> usize {
+        self.incoming
+    }
+
+    /// What the window says while files from another program are held over
+    /// it: what letting go of them would do.
+    pub fn incoming_hint(&self) -> Option<String> {
+        if self.incoming == 0 {
+            return None;
+        }
+        if !self.has_subject(Command::Paste) {
+            return Some("Nothing can be dropped here: this folder has not been read".to_string());
+        }
+        let here = self.crumbs.last().map_or_else(String::new, |c| shortened(&c.label, MENU_NAME_CHARS));
+        Some(format!("Drop to copy {} into {here}", how_many(self.incoming, None)))
+    }
+
+    /// Where a release over `hit` would put what is being dragged, and
+    /// whether as a move or as a copy. `None` when nothing is being dragged,
+    /// or when it cannot go there.
+    ///
+    /// Somewhere to drop is a folder: a row that is one, a place in the
+    /// sidebar, a step of the address bar. It is not the folder the things
+    /// are already in, and it is not a folder that is being dragged, or
+    /// anything inside one.
+    ///
+    /// With no key held it is a move within a drive and a copy onto another,
+    /// as in Explorer. Ctrl makes it a copy and Shift a move, wherever to.
+    pub fn drop_target(&self, hit: Option<Hit>) -> Option<DropTarget> {
+        let Mode::Drag(drag) = &self.mode else {
+            return None;
+        };
+        let (dest, name) = match hit? {
+            Hit::Row(i) => {
+                let entry = self.model.entry(i).filter(|e| e.is_dir())?;
+                (self.dir().join(entry.os_name()), entry.name.as_str())
+            }
+            Hit::Place(i) => self.places.get(i).map(|p| (p.path.clone(), p.label.as_str()))?,
+            Hit::Crumb(i) => self.crumbs.get(i).map(|c| (c.path.clone(), c.label.as_str()))?,
+            _ => return None,
+        };
+        let already_there = drag.sources.iter().any(|s| s.parent() == Some(dest.as_path()));
+        let into_itself = drag.sources.iter().any(|s| dest.starts_with(s));
+        if already_there || into_itself {
+            return None;
+        }
+        let one_volume = drag.sources.first().is_some_and(|s| paths::same_volume(s, &dest, NameRules::host()));
+        let moves = !self.mods.ctrl && (self.mods.shift || one_volume);
+        let kind = if moves { TransferKind::Move } else { TransferKind::Copy };
+        if kind == TransferKind::Move && drag.pinned.is_some() {
+            return None;
+        }
+        Some(DropTarget { dest, name: shortened(name, MENU_NAME_CHARS), kind })
+    }
+
+    /// Why what is being dragged cannot be moved, when that is so: it is, or
+    /// holds, a folder that stays where it is.
+    fn pinned_notice(&self) -> Option<String> {
+        match &self.mode {
+            Mode::Drag(DragState { pinned: Some(name), .. }) if !self.mods.ctrl => {
+                Some(format!("{name} is not moved by dragging. Hold Ctrl to copy it."))
+            }
+            _ => None,
+        }
+    }
+
+    /// The first of `paths` that is to stay where it is.
+    ///
+    /// Windows keeps track of some folders by their place: Desktop,
+    /// Documents, Pictures, the user's own folder, and others. Explorer moves
+    /// one by telling Windows where it has gone. Sift would only move the
+    /// folder, and Windows would go on looking where it was. A drag is the
+    /// easiest way there is to move a folder without meaning to, and the
+    /// folder most people open first is the one that holds all of these.
+    ///
+    /// So a drag does not move a folder the window layer has named as one of
+    /// them, or a place in the sidebar, or a folder that holds either.
+    /// Copying one is harmless, and that it still does.
+    fn stays_put<'p>(&self, paths: &'p [PathBuf]) -> Option<&'p Path> {
+        let rules = NameRules::host();
+        let fixed = || self.places.iter().map(|place| place.path.as_path()).chain(self.fixed.iter().map(PathBuf::as_path));
+        paths.iter().map(PathBuf::as_path).find(|path| fixed().any(|kept| paths::holds(path, kept, rules)))
+    }
+
+    /// What the label that follows the pointer says during a drag: what is
+    /// being dragged, and over somewhere it can go, what letting go would do.
+    pub fn drag_label(&self, target: Option<&DropTarget>) -> Option<String> {
+        let Mode::Drag(drag) = &self.mode else {
+            return None;
+        };
+        Some(match target {
+            Some(to) => {
+                let verb = if to.kind == TransferKind::Move { "Move" } else { "Copy" };
+                format!("{verb} {} to {}", drag.subject, to.name)
+            }
+            None => self.pinned_notice().unwrap_or_else(|| drag.subject.clone()),
+        })
+    }
+
+    /// Which way the list is to scroll under a drag: up when it is held at
+    /// the top of the list or over the column headers, down when it is held
+    /// at the bottom or over the status bar, and only while there is further
+    /// to go. A list that fills the window has most of its folders off
+    /// screen, and something being dragged has to be able to reach them.
+    fn drag_scroll(&self) -> Option<f64> {
+        if !matches!(self.mode, Mode::Drag(_)) {
+            return None;
+        }
+        let p = self.pointer?;
+        let m = self.metrics();
+        if m.rows.is_empty() || !(m.rows.x..m.window.right()).contains(&p.x) {
+            return None;
+        }
+        let at_the_top = m.header.y..m.rows.y + DRAG_SCROLL_ZONE;
+        let at_the_bottom = m.rows.bottom() - DRAG_SCROLL_ZONE..m.status.bottom();
+        if at_the_top.contains(&p.y) {
+            (self.scroll > 0.0).then_some(-1.0)
+        } else if at_the_bottom.contains(&p.y) {
+            (self.scroll < m.max_scroll(self.model.len())).then_some(1.0)
+        } else {
+            None
+        }
     }
 
     pub fn scroll(&self) -> f64 {
@@ -705,7 +963,7 @@ impl App {
             let ms = ms.max(1);
             due = Some(due.map_or(ms, |d| d.min(ms)));
         };
-        if !matches!(self.mode, Mode::Browse) {
+        if !matches!(self.mode, Mode::Browse | Mode::Drag(_)) {
             // A text field has the keyboard: wake at the caret's next flip.
             at_most(CARET_BLINK_MS - now.rem_euclid(CARET_BLINK_MS));
         }
@@ -720,6 +978,10 @@ impl App {
         }
         if let Some(status) = &self.status {
             at_most(status.at_ms + status_ttl(status.level) - now + 1);
+        }
+        if self.drag_scroll().is_some() {
+            // The list is scrolling under a drag, a frame at a time.
+            at_most(DRAG_SCROLL_FRAME_MS);
         }
         due
     }
@@ -800,12 +1062,20 @@ impl App {
             InputEvent::PointerDown { pos, button, mods } => {
                 self.on_pointer_down(*pos, *button, *mods, hits, &mut fx);
             }
-            InputEvent::PointerUp { button, .. } => {
+            InputEvent::PointerUp { pos, button } => {
                 if *button == PointerButton::Primary {
                     self.dragging_thumb = None;
+                    self.on_primary_up(*pos, hits, &mut fx);
                 }
             }
             InputEvent::PointerLeave => self.pointer = None,
+            InputEvent::PointerCancel => {
+                self.dragging_thumb = None;
+                self.end_drag();
+            }
+            InputEvent::Mods(mods) => self.mods = *mods,
+            InputEvent::FilesHover { count } => self.incoming = *count,
+            InputEvent::FilesDropped { paths } => self.on_files_dropped(paths, &mut fx),
             InputEvent::Wheel { dy } => {
                 // Under an open panel the list does not scroll: the menu is
                 // about rows that would no longer be where it points.
@@ -819,7 +1089,12 @@ impl App {
         // rebuilding the status text. A tick arrives every frame and must not.
         if matches!(
             ev,
-            InputEvent::Key { .. } | InputEvent::Text(_) | InputEvent::Paste(_) | InputEvent::PointerDown { .. }
+            InputEvent::Key { .. }
+                | InputEvent::Text(_)
+                | InputEvent::Paste(_)
+                | InputEvent::PointerDown { .. }
+                | InputEvent::PointerUp { .. }
+                | InputEvent::FilesDropped { .. }
         ) {
             self.refresh_summaries();
         }
@@ -889,6 +1164,10 @@ impl App {
             Event::Backend { label } => {
                 self.log.push(self.now_ms, "backend", label.clone());
                 self.backend = label;
+            }
+            Event::KnownFolders { paths } => {
+                self.fixed = paths.iter().map(|path| paths::tidy(path)).collect();
+                self.log.push(self.now_ms, "known", format!("{} folders stay where they are", self.fixed.len()));
             }
             Event::Notice { level, text } => {
                 let kind = if level == Level::Error { "error" } else { "notice" };
@@ -979,6 +1258,7 @@ impl App {
                     fraction: None,
                     stopping: false,
                     at: self.selection.iter().next(),
+                    into: None,
                 });
                 self.status = None;
                 fx.push(Effect::Trash { id, paths });
@@ -1031,7 +1311,9 @@ impl App {
     /// progress.
     fn cancel(&mut self, fx: &mut Vec<Effect>) {
         match self.mode {
-            Mode::Palette(_) | Mode::EditPath(_) | Mode::Rename(_) | Mode::Menu(_) => self.mode = Mode::Browse,
+            Mode::Palette(_) | Mode::EditPath(_) | Mode::Rename(_) | Mode::Menu(_) | Mode::Drag(_) => {
+                self.mode = Mode::Browse;
+            }
             Mode::Filter(_) => {
                 self.mode = Mode::Browse;
                 self.set_filter(String::new(), fx);
@@ -1366,6 +1648,7 @@ impl App {
             fraction: None,
             stopping: false,
             at: None,
+            into: None,
         });
         // Whatever the status bar was saying, it now says this.
         self.status = None;
@@ -1510,7 +1793,7 @@ impl App {
             },
             ActivityKind::Copy | ActivityKind::Move => {
                 let moved = activity.kind == ActivityKind::Move;
-                let (level, text) = transfer_summary(moved, activity.count, &outcome);
+                let (level, text) = transfer_summary(moved, activity.count, &outcome, activity.into.as_deref());
                 self.log.push(self.now_ms, if moved { "moved" } else { "copied" }, text.clone());
                 self.say(level, text);
                 // Once all of it has been moved, what the clipboard lists is
@@ -1654,6 +1937,15 @@ impl App {
         if matches!(self.mode, Mode::Menu(_)) {
             return self.on_menu_key(key, mods, fx);
         }
+        if matches!(self.mode, Mode::Drag(_)) {
+            // Esc lets go of what is being dragged, where it was. No other
+            // key does anything until the button comes up: a Delete pressed
+            // during a drag must never be a delete of what is being dragged.
+            if key == Key::Escape {
+                self.end_drag();
+            }
+            return;
+        }
         let chord = Chord::new(mods, key);
         let plain = mods == Mods::NONE;
         let typed = match &mut self.mode {
@@ -1712,8 +2004,8 @@ impl App {
                     command::resolve(chord, true).map_or(Typed::Nothing, Typed::Run)
                 }
             }
-            // Its keys were taken above.
-            Mode::Menu(_) => Typed::Nothing,
+            // Their keys were taken above.
+            Mode::Menu(_) | Mode::Drag(_) => Typed::Nothing,
         };
         match typed {
             Typed::Nothing => {}
@@ -1801,10 +2093,131 @@ impl App {
     /// size. A list
     /// left out of date by a file operation is not read again until the menu
     /// has closed (see `catch_up`).
+    ///
+    /// A drag ends with it, and for the same reason: both are about rows
+    /// where they are, and this is called when the rows are about to be
+    /// somewhere else.
     fn close_menu(&mut self) {
         if matches!(self.mode, Mode::Menu(_)) {
             self.mode = Mode::Browse;
         }
+        self.end_drag();
+    }
+
+    /// Let go of whatever the button is holding, without dropping it.
+    fn end_drag(&mut self) {
+        self.press = None;
+        if matches!(self.mode, Mode::Drag(_)) {
+            self.mode = Mode::Browse;
+        }
+    }
+
+    /// The pointer has moved far enough with the button down on a row: what
+    /// is selected is now being dragged.
+    fn begin_drag(&mut self, since_ms: i64) {
+        if !matches!(self.mode, Mode::Browse) {
+            return;
+        }
+        let sources = self.selected_paths();
+        if sources.is_empty() {
+            return;
+        }
+        let subject = how_many(sources.len(), self.only_selected_name().as_deref());
+        let pinned = self.stays_put(&sources).map(paths::name_for_message);
+        self.mode = Mode::Drag(DragState { sources, subject, since_ms, pinned });
+        // The press that began it was not a click, so the next press on the
+        // same row is not the second click of two.
+        self.last_click = None;
+    }
+
+    /// The primary button came up at `pos`.
+    ///
+    /// After a press that never moved it finishes the click. After a drag it
+    /// is the drop: over somewhere the things can go they are moved or copied
+    /// there, and anywhere else nothing happens.
+    fn on_primary_up(&mut self, pos: Point, hits: &HitMap, fx: &mut Vec<Effect>) {
+        if let Some(press) = self.press.take() {
+            self.selection.resize(self.model.len());
+            match press.at_release {
+                AtRelease::Nothing => {}
+                AtRelease::SelectOnly => self.selection.select_only(press.row),
+                AtRelease::Unselect => {
+                    if self.selection.contains(press.row) {
+                        self.selection.toggle(press.row);
+                    }
+                }
+            }
+            return;
+        }
+        if !matches!(self.mode, Mode::Drag(_)) {
+            return;
+        }
+        self.pointer = Some(pos);
+        let target = self.drop_target(hits.at(pos));
+        // The label at the pointer said why it could not be moved. The label
+        // has gone now, and the status bar says it once more.
+        let pinned = self.pinned_notice();
+        let Mode::Drag(drag) = std::mem::replace(&mut self.mode, Mode::Browse) else {
+            return;
+        };
+        let Some(target) = target else {
+            if let Some(why) = pinned {
+                self.say(Level::Info, why);
+            }
+            return;
+        };
+        if self.now_ms - drag.since_ms < DRAG_MIN_MS {
+            let done = if target.kind == TransferKind::Move { "moved" } else { "copied" };
+            self.say(Level::Info, format!("Too quick to be a drag: nothing was {done}"));
+            return;
+        }
+        if self.activity.is_some() {
+            return self.say_busy();
+        }
+        let (kind, doing) = match target.kind {
+            TransferKind::Move => (ActivityKind::Move, "Moving"),
+            TransferKind::Copy => (ActivityKind::Copy, "Copying"),
+        };
+        let count = drag.sources.len();
+        let request = Request::Transfer { kind: target.kind, sources: drag.sources, dest: target.dest.clone() };
+        self.start_op(kind, count, target.dest, request, fx);
+        if let Some(activity) = self.activity.as_mut() {
+            activity.text = format!("{doing} {} to {}\u{2026}", drag.subject, target.name);
+            activity.into = Some(target.name);
+        }
+    }
+
+    /// Files dragged from another program were let go of over the window.
+    ///
+    /// They are copied into the folder on screen, and never moved. The window
+    /// answers "copy" to the program they come from, which then leaves its
+    /// own alone; and where in the window they were let go of is not
+    /// reported, so the folder on screen is the only place they can be meant
+    /// for. Any of them that is already in this folder is left out: dropped
+    /// back where it came from, it is not asking for a copy of itself.
+    fn on_files_dropped(&mut self, paths: &[PathBuf], fx: &mut Vec<Effect>) {
+        self.incoming = 0;
+        if paths.is_empty() {
+            return;
+        }
+        self.close_menu();
+        if !self.has_subject(Command::Paste) {
+            self.say(Level::Warn, "Nothing was copied: this folder has not been read".to_string());
+            return;
+        }
+        let dest = self.dir().to_path_buf();
+        let sources: Vec<PathBuf> = paths.iter().filter(|p| p.parent() != Some(dest.as_path())).cloned().collect();
+        if sources.is_empty() {
+            self.say(Level::Info, "Already in this folder".to_string());
+            return;
+        }
+        if self.activity.is_some() {
+            return self.say_busy();
+        }
+        let count = sources.len();
+        self.log.push(self.now_ms, "dropped", format!("{} from another program", how_many(count, None)));
+        let request = Request::Transfer { kind: TransferKind::Copy, sources, dest: dest.clone() };
+        self.start_op(ActivityKind::Copy, count, dest, request, fx);
     }
 
     fn on_text(&mut self, text: &str, fx: &mut Vec<Effect>) {
@@ -1836,8 +2249,8 @@ impl App {
                 r.field.insert(text);
                 None
             }
-            // A menu takes no text.
-            Mode::Menu(_) => None,
+            // A menu takes no text, and neither does a drag.
+            Mode::Menu(_) | Mode::Drag(_) => None,
         };
         if let Some(filter) = changed_filter {
             self.set_filter(filter, fx);
@@ -1898,6 +2311,12 @@ impl App {
             self.scroll = self.metrics().scroll_for_thumb(pos.y - grab, self.model.len());
             self.clamp_scroll();
         }
+        // A press on a row that has now moved far enough is a drag.
+        let far = |press: &Press| (pos.x - press.at.x).abs() > DRAG_SLOP || (pos.y - press.at.y).abs() > DRAG_SLOP;
+        if let Some(press) = self.press.filter(far) {
+            self.press = None;
+            self.begin_drag(press.since_ms);
+        }
     }
 
     fn on_pointer_down(
@@ -1909,6 +2328,9 @@ impl App {
         fx: &mut Vec<Effect>,
     ) {
         self.pointer = Some(pos);
+        self.mods = mods;
+        // A button going down ends whatever an earlier press was waiting for.
+        self.press = None;
         match button {
             PointerButton::Back => return self.exec(Command::GoBack, fx),
             PointerButton::Forward => return self.exec(Command::GoForward, fx),
@@ -1924,6 +2346,13 @@ impl App {
                 return self.choose_from_menu(i, fx);
             }
             (Mode::Menu(_), Some(Hit::MenuPanel)) => return,
+            // Another button during a drag lets go of it, where it was, and
+            // does nothing else. So does a press that follows a drag whose
+            // release was never reported.
+            (Mode::Drag(_), _) => {
+                self.mode = Mode::Browse;
+                return;
+            }
             (Mode::Menu(_), _) => {
                 // A click outside the menu closes it, and is then a click on
                 // whatever is there, as on Windows: on another row it selects
@@ -2013,6 +2442,9 @@ impl App {
     /// of it, with the row pointed at as the one that would be renamed or
     /// opened. On the empty part of the list the menu is about the folder, and
     /// nothing stays selected under it. Anywhere else there is no menu yet.
+    ///
+    /// A list that fills the window has no empty part. That is why the menu of
+    /// a row ends with what the folder needs most (see `ROW_MENU`).
     fn right_click(&mut self, pos: Point, hit: Option<Hit>) {
         match hit {
             Some(Hit::Row(i)) => {
@@ -2022,11 +2454,13 @@ impl App {
                 } else {
                     self.selection.select_only(i);
                 }
-                self.mode = Mode::Menu(MenuState::new(pos, ROW_MENU));
+                // The folder's name as the address bar has it.
+                let here = self.crumbs.last().map_or_else(String::new, |c| c.label.clone());
+                self.mode = Mode::Menu(MenuState::new(pos, ROW_MENU, Some(&here)));
             }
             None if self.metrics().rows.contains(pos) => {
                 self.selection.clear();
-                self.mode = Mode::Menu(MenuState::new(pos, FOLDER_MENU));
+                self.mode = Mode::Menu(MenuState::new(pos, FOLDER_MENU, None));
             }
             _ => {}
         }
@@ -2051,23 +2485,47 @@ impl App {
             self.activate(row, fx);
             return;
         }
+        let mut at_release = AtRelease::Nothing;
         if mods.shift {
             self.selection.extend_to(row);
         } else if mods.ctrl {
-            self.selection.toggle(row);
+            if self.selection.contains(row) {
+                // It leaves the selection when the button comes up, not now:
+                // held and moved, this is a drag of everything selected.
+                self.selection.focus(row);
+                at_release = AtRelease::Unselect;
+            } else {
+                self.selection.toggle(row);
+            }
+        } else if self.selection.contains(row) && self.selection.count() > 1 {
+            // One of several. The others stay selected while the button is
+            // down, so that all of them can be dragged, and go when it comes
+            // up without having moved.
+            self.selection.focus(row);
+            at_release = AtRelease::SelectOnly;
         } else {
             self.selection.select_only(row);
         }
         self.last_click = Some((row, now, pos));
+        // A press on a row that is selected may be the beginning of a drag.
+        if self.selection.contains(row) {
+            self.press = Some(Press { at: pos, row, at_release, since_ms: now });
+        }
     }
 
     // ---- housekeeping ----------------------------------------------------
 
     fn tick(&mut self, now_ms: i64) {
+        let elapsed = now_ms - self.now_ms;
         self.now_ms = now_ms;
         let expired = self.status.as_ref().is_some_and(|s| now_ms - s.at_ms > status_ttl(s.level));
         if expired {
             self.status = None;
+        }
+        if let Some(direction) = self.drag_scroll() {
+            let ms = elapsed.clamp(0, DRAG_SCROLL_MAX_STEP_MS) as f64;
+            self.scroll += direction * DRAG_SCROLL_PER_MS * ms;
+            self.clamp_scroll();
         }
     }
 
@@ -2186,6 +2644,7 @@ impl App {
             }
             Mode::Rename(r) => format!("mode: rename {:?} as {:?}\n", r.name, r.field.text()),
             Mode::Menu(m) => format!("mode: menu at {},{} ({} entries)\n", m.at.0, m.at.1, m.items.len()),
+            Mode::Drag(d) => format!("mode: drag {:?} ({} dragged)\n", d.subject, d.sources.len()),
         });
         if let Some(activity) = &self.activity {
             s.push_str(&format!("activity: {}\n", activity.text));
@@ -2215,7 +2674,11 @@ fn brief(e: &OpError) -> String {
 }
 
 /// What to say when a copy or a move has ended, and how loudly.
-fn transfer_summary(moved: bool, asked: usize, out: &Outcome) -> (Level, String) {
+///
+/// `into` is the name of the folder it all went to, when that folder was
+/// chosen by dropping things on it: they have left the screen, and the
+/// message is the only thing that says where to.
+fn transfer_summary(moved: bool, asked: usize, out: &Outcome, into: Option<&str>) -> (Level, String) {
     let (did, verb, done_word) = if moved { ("Moved", "move", "moved") } else { ("Copied", "copy", "copied") };
     let done = out.created.len();
     let only = out.created.first().filter(|_| done == 1).map(|p| leaf(p));
@@ -2226,7 +2689,11 @@ fn transfer_summary(moved: bool, asked: usize, out: &Outcome) -> (Level, String)
     } else if done == 0 {
         format!("Nothing to {verb}")
     } else {
-        format!("{did} {}", how_many(done, only.as_deref()))
+        let what = how_many(done, only.as_deref());
+        match into {
+            Some(folder) => format!("{did} {what} to {folder}"),
+            None => format!("{did} {what}"),
+        }
     };
     if out.renamed > 0 {
         text.push_str(&format!(" \u{00B7} {} renamed to keep both", out.renamed));

@@ -22,7 +22,13 @@
 //!   together mean AltGr and do type characters) is dropped.
 //! * **A drag can lose its release.** If the window loses focus while a button is
 //!   down, the release goes to whoever took the focus. Losing focus therefore
-//!   ends any drag and clears the hover state.
+//!   lets go of whatever the button was holding, and clears the hover state.
+//!   It is passed on as a cancel and not as a release. A release that was
+//!   made up here would be a drop, of files, on whatever the pointer happened
+//!   to be over.
+//! * **A release does not say what was held.** The core is told the modifier
+//!   keys just before each button comes up, because a drag that ends there is
+//!   a copy with Ctrl and a move with Shift.
 
 use egui::{Event, InputState, Modifiers, MouseWheelUnit};
 use sift_core::geom::Point;
@@ -135,7 +141,6 @@ pub fn translate_events(events: &[Event], held: Modifiers, page_height: f32, out
     // The modifiers of the event just before this one, when that event was a
     // key going down. Text that follows such a key is that key's own text.
     let mut key_just_pressed: Option<Modifiers> = None;
-    let mut last_pos = Point::new(0.0, 0.0);
 
     for event in events {
         let pressed_before = key_just_pressed.take();
@@ -160,17 +165,14 @@ pub fn translate_events(events: &[Event], held: Modifiers, page_height: f32, out
             Event::Copy => out.push(chord_for('C', held)),
             Event::Cut => out.push(chord_for('X', held)),
             Event::Paste(text) => out.push(InputEvent::Paste(text.clone())),
-            Event::PointerMoved(p) => {
-                last_pos = point(*p);
-                out.push(InputEvent::PointerMove { pos: last_pos });
-            }
+            Event::PointerMoved(p) => out.push(InputEvent::PointerMove { pos: point(*p) }),
             Event::PointerButton { pos, button: b, pressed, modifiers } => {
-                last_pos = point(*pos);
-                out.push(if *pressed {
-                    InputEvent::PointerDown { pos: last_pos, button: button(*b), mods: mods(*modifiers) }
+                if *pressed {
+                    out.push(InputEvent::PointerDown { pos: point(*pos), button: button(*b), mods: mods(*modifiers) });
                 } else {
-                    InputEvent::PointerUp { pos: last_pos, button: button(*b) }
-                });
+                    out.push(InputEvent::Mods(mods(*modifiers)));
+                    out.push(InputEvent::PointerUp { pos: point(*pos), button: button(*b) });
+                }
             }
             Event::PointerGone => out.push(InputEvent::PointerLeave),
             Event::MouseWheel { unit, delta, modifiers } => {
@@ -191,7 +193,7 @@ pub fn translate_events(events: &[Event], held: Modifiers, page_height: f32, out
                 }
             }
             Event::WindowFocused(false) => {
-                out.push(InputEvent::PointerUp { pos: last_pos, button: PointerButton::Primary });
+                out.push(InputEvent::PointerCancel);
                 out.push(InputEvent::PointerLeave);
             }
             _ => {}
@@ -501,6 +503,8 @@ mod tests {
             vec![
                 InputEvent::PointerMove { pos: p },
                 InputEvent::PointerDown { pos: p, button: PointerButton::Primary, mods: Mods::CTRL },
+                // What was held when it came up, and then that it came up.
+                InputEvent::Mods(Mods::CTRL),
                 InputEvent::PointerUp { pos: p, button: PointerButton::Primary },
                 InputEvent::PointerDown { pos: p, button: PointerButton::Back, mods: Mods::NONE },
                 InputEvent::PointerLeave,
@@ -525,20 +529,20 @@ mod tests {
     }
 
     #[test]
-    fn losing_focus_ends_a_drag_and_clears_the_hover() {
+    fn losing_focus_lets_go_of_a_drag_without_a_release_and_clears_the_hover() {
         let at = pos2(500.0, 200.0);
         let out = run(
             &[
                 Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: NONE },
+                Event::PointerMoved(pos2(520.0, 90.0)),
                 Event::WindowFocused(false),
             ],
             NONE,
         );
-        let p = Point::new(500.0, 200.0);
-        assert_eq!(
-            out[1..],
-            [InputEvent::PointerUp { pos: p, button: PointerButton::Primary }, InputEvent::PointerLeave]
-        );
+        // Not a release: where the pointer was when the window was lost is
+        // not somewhere anything was let go of.
+        assert_eq!(out[2..], [InputEvent::PointerCancel, InputEvent::PointerLeave]);
+        assert!(!out.iter().any(|e| matches!(e, InputEvent::PointerUp { .. })), "{out:?}");
         assert!(run(&[Event::WindowFocused(true)], NONE).is_empty(), "gaining focus is not an event");
     }
 

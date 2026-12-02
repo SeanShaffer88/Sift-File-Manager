@@ -674,6 +674,9 @@ fn off_windows_the_real_system_says_it_is_unsupported() {
     let e = sift_platform::rename_no_replace(Path::new("/tmp/a"), Path::new("/tmp/b")).expect_err("not here");
     assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
     assert_eq!(sift_platform::places().last().map(|p| p.path.clone()), Some(PathBuf::from("/")));
+    // The one folder a session cannot do without is the user's own.
+    let home: Vec<PathBuf> = std::env::var_os("HOME").map(PathBuf::from).into_iter().collect();
+    assert_eq!(sift_platform::fixed_folders(), home);
 }
 
 /// Only calls that cannot put a window on screen are made here: a build machine
@@ -822,6 +825,29 @@ mod on_windows {
         let big = "0123456789abcdef".repeat(8_192);
         Native.clipboard_set(&big).expect("the clipboard accepts 128 KB");
         assert_eq!(Native.clipboard_get().map(|s| s.len()), Ok(big.len()));
+    }
+
+    #[test]
+    fn the_folders_windows_keeps_track_of_are_the_users_own_and_the_systems() {
+        // What Sift is told not to move by dragging. On any Windows there is
+        // a user folder with a Desktop in it, and a Windows folder.
+        let fixed = sift_platform::fixed_folders();
+        let home = sift_platform::places().first().expect("at least one place").path.clone();
+        assert!(fixed.contains(&home), "the user's own folder: {fixed:?}");
+        assert!(fixed.iter().any(|p| p != &home && p.starts_with(&home)), "and folders inside it: {fixed:?}");
+        assert!(fixed.iter().all(|p| p.is_absolute()), "{fixed:?}");
+        let windows = std::env::var("SystemRoot").map(PathBuf::from).expect("SystemRoot is set");
+        assert!(
+            fixed.iter().any(|p| p.as_os_str().eq_ignore_ascii_case(windows.as_os_str())),
+            "{} is among them: {fixed:?}",
+            windows.display()
+        );
+        // The folders the sidebar shows are among them, wherever they have
+        // been moved to: that is the point of asking Windows and not
+        // guessing. The drives it shows after them are not folders to move.
+        for place in sift_platform::places().iter().filter(|p| !p.label.ends_with(':')) {
+            assert!(fixed.contains(&place.path), "{place:?} is not in {fixed:?}");
+        }
     }
 
     #[test]

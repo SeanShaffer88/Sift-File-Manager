@@ -24,12 +24,14 @@ snapshot to browse.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.4.0, the first
-with a right-click menu, and with a status bar that counts what is listed.
-1.3.0 was the first with file operations ([Changing files](#changing-files),
-below) and with the fix to the address bar; in it they are behind keys only.
-The Sift that 1.1.0 or 1.2.0 installs browses and opens files and changes
-nothing.
+and 1.1.0 was given one afterwards. The latest release is 1.6.0, the first
+in which files can be dragged, and with *New folder* and *Paste* in the menu
+of every row. 1.5.0 changed the engine and the browser shell, and the native
+shell it installs behaves as 1.4.0's does. 1.4.0 was the first with a right-click menu, and with a status
+bar that counts what is listed. 1.3.0 was the first with file operations
+([Changing files](#changing-files), below) and with the fix to the address
+bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0 installs
+browses and opens files and changes nothing.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -85,17 +87,17 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 248 on Linux, 251 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 298 on Linux, 302 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
-| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 15 on Linux, 62 on Windows |
-| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 49 |
+| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 15 on Linux, 63 on Windows |
+| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 56 |
 | `.` (`sift-native`) | the command line, `--dump`, the window, and which backends it is given | core, fs, platform, render-egui, `eframe`; resgen to build | 14 |
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.4.0: 472 on Linux and 515 on
+Counts are as of 1.6.0: 529 on Linux and 574 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -163,13 +165,41 @@ they are built to rules under which a mistake costs little.
 folder for *Open*, *Show in Explorer*, *Cut*, *Copy*, *Copy path*, *Rename*
 and *Delete to the Recycle Bin*. Right-click the empty part of the list for
 *New folder*, *Paste*, *Refresh*, *Select all*, *Show or hide hidden files*,
-and the folder's own *Show in Explorer* and *Copy path*. A right-click on a
+and the folder's own *Show in Explorer* and *Copy path*. A list that fills
+the window has no empty part, so since 1.6.0 the menu of a
+row ends with *New folder* and *Paste into …*, which names the folder on
+screen: Explorer's *Paste* on a folder pastes into that folder, and Sift's
+pastes into the one on screen. A right-click on a
 row that is not selected selects it, and one inside a selection is about all
 of it, as in Explorer. Each entry is the command its key runs, with the key
 beside it, and one that cannot be chosen now is greyed. While the menu is open
 no key reaches the list under it, and if the rows under it change it closes.
 1.3.0 has no menu: in it the keys and the command palette (`Ctrl`+`K`) are
 the only way in.
+
+**By dragging**, since 1.6.0. Press on a file or a folder,
+carry it over a folder, and let go: it is moved there. The folder can be a
+row of the list, a place in the sidebar, or a step of the address bar, and it
+lights up when it would take what is carried. A label at the pointer says
+what letting go would do: *Move 3 items to Documents*. Everything selected
+goes together. Within a drive it is a move and onto another drive a copy, as
+in Explorer; `Ctrl` makes it a copy and `Shift` a move. Held at the top or
+the bottom of the list, a drag scrolls it. `Esc` gives it up, and so does
+another mouse button or switching to another window. Files dragged from
+Explorer onto the window are copied into the folder on screen.
+
+- **A drag that ends within 150 ms of the press is taken for a slip**, and
+  moves nothing. There is no undo, and a file dropped into the next row by a
+  hand that moved during a click is not where anyone would look for it.
+- **A drag does not move the folders Windows keeps track of**: Desktop,
+  Documents, Downloads, Pictures, Music, Videos, the user's own folder,
+  AppData and the like, or a folder that holds one. Windows has an entry
+  saying where each is, and Sift would move the folder without changing it.
+  With `Ctrl` they are copied. Cut and paste, rename and delete do not check
+  this yet.
+- **Files from Explorer are always copied, and always into the folder on
+  screen**, wherever in the window they are let go of. Sift is told which
+  files arrived and not where.
 
 - **Nothing is replaced.** A taken name gets the next free one,
   `report (2).pdf`. A copy pasted beside its original is `report - Copy.pdf`.
@@ -230,14 +260,22 @@ In rough order of how soon someone would notice:
   and so no deleting on a network place, and none of anything larger than the
   Recycle Bin of its drive. See [Changing files](#changing-files).
 - **A delete shows no progress and cannot be stopped.** Windows carries it out.
-- **No drag and drop.** The first person to open Sift expected it, and a
-  right-click menu. The menu came in 1.4.0; drag and drop is first on the
-  [roadmap](../ROADMAP.md).
+- **Nothing can be dragged out of the window**, onto the desktop or into
+  Explorer. Before 1.6.0 nothing can be dragged at all; since then it can
+  inside the window, and files can be dropped in from Explorer. The rest is
+  first on
+  the [roadmap](../ROADMAP.md).
 - **The right-click menu has Sift's own commands only.** Explorer's entries
   are not in it: Open with, Send to, Properties, what other programs add.
   Those need the shell's `IContextMenu`, which is not written. There is no
   menu on the sidebar or the address bar, and neither the Menu key nor
   `Shift`+`F10` opens one.
+- **In a folder that fills the window, most of the folder's own menu cannot
+  be reached with the mouse.** It opens on the empty part of the list, and
+  such a folder has none. Since 1.6.0 every row's menu has *New folder* and
+  *Paste*; in 1.4.0 and 1.5.0 it does not. *Select all*, *Show or hide hidden files*,
+  and the folder's own *Show in Explorer* and *Copy path* are behind their
+  keys or the command palette there.
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
 - **No live refresh.** A folder that changes on disk is not re-read until `F5`.
@@ -284,14 +322,29 @@ source (item 22). These tests use the clipboard and the Recycle Bin of whoever
 runs them: afterwards the clipboard has changed, and there are a few small
 files named `sift-…` in the bin.
 
-**The right-click menu: tested from the click to the request, and seen by
-nobody.** What a right-click selects, what each entry asks for, that no key
+**The right-click menu: tested from the click to the request, and seen
+once.** What a right-click selects, what each entry asks for, that no key
 reaches the list under an open menu, that a greyed entry does nothing, that a
 folder arriving under an open menu closes it, and that the menu is whole
 inside the narrowest window: each is a test in the core, and one more goes
 through the window toolkit's own input. Five were checked by breaking the
 code they guard. How it looks was checked in pictures drawn from the layout
-with the real fonts. **Nobody has seen it on a screen or clicked it.**
+with the real fonts. Then its author sent a picture of 1.4.0 with the menu
+open on a row, and it is drawn as it was meant to be. The same picture showed
+what no test had asked about: a list that fills the window has no empty part,
+so the folder's own menu could not be reached in it
+([NATIVE.md](../docs/NATIVE.md), item 27). He has since said that clicking
+its entries works, and that copy, paste and delete work.
+
+**Dragging: tested from the press to the request, and done by nobody.** When
+a press is still a click, what is carried, each place it can and cannot be
+put down, each way of giving it up, the list scrolling under it, and files
+arriving from another program: 32 tests in the core, and 7 more through the
+window toolkit's own input. 13 were checked by breaking the code they guard.
+The label and the lit folder were looked at in pictures drawn from the layout
+with the real fonts. **Nobody has dragged anything in a real window**, and
+that the toolkit hands over files dropped from Explorer was read in its
+source and not seen.
 
 **Not compiled here at all.** The window itself: `eframe`, the event loop and
 the GPU. `src/main.rs` is type-checked locally against a stand-in with the same
@@ -309,7 +362,7 @@ made of temporary folders. **One person has run it:** its author installed
 Sift with it at a Windows desktop, and says Windows gave no warning first.
 Nothing else about that run has been reported.
 
-**Seen twice.** How it looks. There is no display where it was written, and for
+**Seen three times.** How it looks. There is no display where it was written, and for
 two releases nobody had seen the window. The day 1.2.0 was released, its author
 installed it at a Windows desktop, opened it, and sent a screenshot: a home
 folder listed, drawn through Vulkan on an NVIDIA graphics card at 100% scale,
@@ -319,9 +372,13 @@ is in 1.1.0 and 1.2.0, and fixed in 1.3.0 ([NATIVE.md](../docs/NATIVE.md),
 item 19). The day 1.3.0 was released its author sent two more pictures, of a
 home folder and the root of a drive. The drive is drawn in both. The status
 bar was counting what it did not list, which is fixed in 1.4.0 (item 25).
-Three pictures of two folders on one machine is all that is. Nothing in use
-has been reported on: no key, no opened file, no other display scale, and no
-file operation, because what was expected was a right-click menu. The layout is
+Of 1.4.0 he sent two more, of the home folder with the right-click menu open
+and without. The menu and the new status line are as they were meant to be,
+and the list fills the window (item 27).
+Five pictures of two folders on one machine is all that is. In words he has
+added that the menu's entries work, and that copy, paste and delete work.
+Nothing else in use has been reported on: no key, no opened file, no rename,
+no drag, no other display scale. The layout is
 otherwise tested as geometry — what is drawn, where, and in which colour role —
 not as pixels, so treat the visual design as barely proven. The GPU's share of
 a frame is not measured at all; the harness cannot see it.

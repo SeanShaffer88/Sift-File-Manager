@@ -228,8 +228,10 @@ control. None of them added a dependency.
   program is spawned from a known list with an argument array, never a
   shell string.
 - **Native drag and drop** is a state machine in the std-only core
-  (`native/nodeps/core/src/dnd.rs`), tested headlessly. The egui adapter
-  does not feed it yet; see ROADMAP.md.
+  (`native/nodeps/core/src/dnd.rs`), tested headlessly. Nothing feeds it.
+  The dragging the native window has had since 1.6.0 was written at the
+  same time and apart from it, in `state.rs`, and does not use it; see
+  ROADMAP.md.
 
 ## 9. Where the next 10× is
 
