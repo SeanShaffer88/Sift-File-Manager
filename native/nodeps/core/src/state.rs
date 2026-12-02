@@ -17,6 +17,7 @@
 
 use crate::command::{self, Command, Motion};
 use crate::diag::Log;
+use crate::dnd::DragState;
 use crate::entry::Entry;
 use crate::geom::{Color, Point};
 use crate::input::{Chord, InputEvent, Key, Mods, PointerButton};
@@ -463,6 +464,9 @@ pub struct App {
     pub(crate) dragging_thumb: Option<f32>,
     /// The file operation in progress, if there is one.
     pub(crate) activity: Option<Activity>,
+    /// The drag in progress, if there is one. Changed only through the
+    /// transitions on [`DragState`]; nothing here performs a drop.
+    pub(crate) drag: DragState,
     /// Counts file operations, so an answer can be matched to its question.
     op_seq: u64,
     /// The folder a paste was asked for in, while the clipboard is being read.
@@ -592,6 +596,7 @@ impl App {
             now_ms: cfg.now_ms,
             dragging_thumb: None,
             activity: None,
+            drag: DragState::Idle,
             op_seq: 0,
             paste_into: None,
             cut_sources: None,
@@ -640,6 +645,11 @@ impl App {
     /// The file operation in progress, if there is one.
     pub fn activity(&self) -> Option<&Activity> {
         self.activity.as_ref()
+    }
+
+    /// The drag in progress, or [`DragState::Idle`].
+    pub fn drag(&self) -> &DragState {
+        &self.drag
     }
 
     pub fn log(&self) -> &Log {

@@ -1775,3 +1775,156 @@ kbd {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ------------------------------------------------------------- DirectLook */
+.overlay.directlook {
+  place-items: center;
+  padding-top: 0;
+}
+.dl-card {
+  width: min(1020px, calc(100vw - 48px));
+  max-height: 90vh;
+  background: var(--surf-2);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: rise var(--dur-2) var(--ease);
+}
+.dl-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--stroke-soft);
+}
+.dl-title {
+  font-size: 14px;
+  font-weight: 640;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-sub {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.dl-body {
+  overflow: auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+.dl-body img,
+.dl-body video {
+  max-width: 100%;
+  max-height: 72vh;
+  display: block;
+}
+.dl-body audio {
+  width: min(520px, 90%);
+}
+.dl-body pre {
+  justify-self: stretch;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dl-details {
+  text-align: center;
+  padding: 48px 20px;
+}
+.dl-details .big {
+  font-size: 17px;
+  font-weight: 640;
+}
+.dl-details .sub {
+  color: var(--text-3);
+  margin-top: 6px;
+}
+.dl-list {
+  justify-self: stretch;
+  width: 100%;
+}
+.dl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--stroke-soft);
+  font-size: 12.5px;
+}
+.dl-row > span:first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-foot {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--stroke-soft);
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+/* ------------------------------------------------------- forms and treemap */
+.fld {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  font-size: 12.5px;
+}
+.fld > span {
+  width: 130px;
+  color: var(--text-2);
+  flex: none;
+}
+.fld input,
+.fld select {
+  flex: 1;
+  background: var(--surf-1);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-2);
+  padding: 6px 8px;
+  color: var(--text-1);
+}
+.tm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tm-box {
+  min-width: 90px;
+  min-height: 54px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--surf-1));
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-2);
+  color: var(--text-1);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.tm-box .tm-size {
+  color: var(--text-3);
+}
+.tagchip.git {
+  background: color-mix(in srgb, #e07a3f 30%, transparent);
+}
+.tagchip.group {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}

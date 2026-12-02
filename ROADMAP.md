@@ -9,6 +9,7 @@ plan and not a promise: nothing on it has a date.
 | | |
 |---|---|
 | Latest release | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. A setup program installs it. Nobody had seen the menu on a screen when it was released, and no person has used a file operation yet. |
+| On main, not released | **1.5.0.** Eight ideas adopted from rustyfiles: archives as folders, DirectLook, a name index, a native drag-and-drop core (not wired to the window), copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Local work only until a release is directed. |
 | The release before | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
 | Before that | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
@@ -66,7 +67,11 @@ key. The menu came in 1.4.0. Drag and drop leads what is left.
 
 1. **Drag and drop.** Inside the window first: onto a folder in the list, a
    place in the sidebar, a step of the address bar. Then between Sift and
-   Explorer, in both directions.
+   Explorer, in both directions. *Since 1.5.0 the core half exists and is
+   tested (`native/nodeps/core/src/dnd.rs`): the state machine, its targets
+   and its drop plan. What is left is the window wiring — taking real drag
+   events from the egui adapter and running the plan — which cannot be
+   verified without a window.*
 2. **Explorer's own entries in the right-click menu**: Open with, Send to,
    Properties, and what other programs add. The menu has Sift's commands
    only. The rest is the shell's `IContextMenu`, which is not written, and
