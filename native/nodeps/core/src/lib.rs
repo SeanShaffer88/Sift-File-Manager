@@ -19,6 +19,7 @@
 //! | `profile`   | decoding the metadata snapshot the Node engine exports      |
 //! | `view`      | rows: formatted once, then only re-ordered                  |
 //! | `selection` | multi-select arithmetic                                     |
+//! | `ops`       | file operations as data: requests, names, outcomes          |
 //! | `command`   | the registry every interaction goes through                 |
 //! | `input`     | keys and pointer events, toolkit-free                       |
 //! | `textfield` | single-line text editing                                    |
@@ -43,6 +44,7 @@ pub mod geom;
 pub mod input;
 pub mod layout;
 pub mod meta;
+pub mod ops;
 pub mod paths;
 pub mod perf;
 pub mod ports;
