@@ -5,9 +5,47 @@
 //! systems the shell and the clipboard say plainly that they are not available
 //! rather than doing something approximate.
 
+use crate::desktop::{Dialog, RegistryValue, Reply, ShortcutSpec, Shown, UserFolder};
 use sift_core::ports::{ClipboardError, ShellError, ShellVerb};
 use sift_core::state::Place;
+use std::io;
 use std::path::{Path, PathBuf};
+
+fn unsupported<T>() -> io::Result<T> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "this is only available on Windows"))
+}
+
+pub fn registry_write(_key: &str, _name: &str, _value: RegistryValue<'_>) -> io::Result<()> {
+    unsupported()
+}
+
+pub fn registry_read_text(_key: &str, _name: &str) -> io::Result<Option<String>> {
+    unsupported()
+}
+
+pub fn registry_delete_key(_key: &str) -> io::Result<bool> {
+    unsupported()
+}
+
+pub fn user_folder(_which: UserFolder) -> Option<PathBuf> {
+    None
+}
+
+pub fn create_shortcut(_spec: &ShortcutSpec<'_>) -> io::Result<()> {
+    unsupported()
+}
+
+pub fn dialog(_dialog: &Dialog<'_>) -> io::Result<(Reply, Shown)> {
+    unsupported()
+}
+
+pub fn task_dialogs_available() -> bool {
+    false
+}
+
+pub fn restrict_library_search() -> bool {
+    false
+}
 
 pub fn shell(_verb: ShellVerb, _path: &Path) -> Result<(), ShellError> {
     Err(ShellError::Unsupported)

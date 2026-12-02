@@ -1,0 +1,39 @@
+# The setup program: installs Sift for the current user, and removes it.
+#
+# This crate is the wiring and nothing else. What installing means — which
+# files, in what order, what a failure takes back, what removal may touch — is
+# in `nodeps/install`, which cannot call Windows. How Windows is called — the
+# registry, the shell's shortcut object, the dialogs — is in `platform`, which
+# does not know what a setup is. This crate hands the one to the other, and
+# carries the files: `build.rs` embeds whatever is in the folder named by
+# SIFT_SETUP_PAYLOAD.
+#
+# No third-party crate, directly: `sift-platform` brings `windows-sys`, and that
+# is all.
+[package]
+name = "sift-setup"
+description = "Sift's setup program: installs the native shell for the current user, and removes it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sift-setup"
+path = "src/main.rs"
+
+[dependencies]
+sift-install = { path = "../nodeps/install" }
+sift-platform = { path = "../platform" }
+
+[build-dependencies]
+# The list of file names a setup may carry, so that the build refuses anything
+# the program would refuse to install.
+sift-install = { path = "../nodeps/install" }
+# The icon, the manifest and the version, as for sift.exe.
+sift-resgen = { path = "../nodeps/resgen" }
+
+[lints]
+workspace = true

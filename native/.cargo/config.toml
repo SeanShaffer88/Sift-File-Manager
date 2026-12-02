@@ -1,0 +1,25 @@
+# On Windows, build the C runtime into the programs instead of loading it from
+# a DLL.
+#
+# By default a Rust program built with the MSVC tools needs VCRUNTIME140.dll,
+# which is not part of Windows: it arrives with the Visual C++ Redistributable,
+# which many machines have because something else installed it, and a clean one
+# does not. Sift is handed to people as a setup program, and "the code execution
+# cannot proceed because VCRUNTIME140.dll was not found" is what that default
+# looks like on the machines that lack it — from the setup program itself,
+# before it has shown anything.
+#
+# With this, sift.exe and the setup program need only what every Windows 10 and
+# 11 has. CI reads the finished files' import tables to check that it is so
+# (.github/scripts/check-pe-imports.ps1): this setting is easy to lose, and
+# nothing on a developer's machine or a CI runner would show that it had gone,
+# since both have the DLL.
+#
+# cargo reads this file when it is run from native/ or below, which is where
+# every command in the README and in CI is run from. It is not applied when
+# RUSTFLAGS is set in the environment; that replaces it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

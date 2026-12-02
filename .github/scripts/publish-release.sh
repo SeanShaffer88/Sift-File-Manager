@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Put the setup program on its release.
+#
+# The rule this exists for: every release has a setup program attached. A rule
+# like that is kept by making it impossible to do otherwise, not by remembering,
+# so a release is not made by hand any more. Pushing a tag vX.Y.Z runs the whole
+# workflow on that commit; if all of it passes, this runs last and:
+#
+#   1. checks that the tag is the version the sources say they are, and that
+#      the setup program the Windows job built and installed is that version;
+#   2. creates the release as a draft, with the notes from
+#      docs/releases/X.Y.Z.md and the setup program attached;
+#   3. looks at the draft to see the file is really there, whole;
+#   4. only then publishes it.
+#
+# Nobody outside can see a draft, so there is no moment at which the release
+# exists without its setup program. If anything above fails there is no
+# release, and the run is red.
+#
+# A release that already exists for the tag — made by hand on the website, or
+# by an earlier run of this — is not recreated: the setup program is attached
+# to it, replacing one of the same name.
+#
+# INSTALLER_FOR=vX.Y.Z is the other way in, for a release published before
+# setup programs existed: the Windows job has built one around that release's
+# program, and this attaches it. That release must already exist.
+#
+# Needs: gh (on every GitHub runner) and GH_TOKEN with contents: write.
+set -euo pipefail
+
+dir="${1:?usage: publish-release.sh <folder holding the setup program>}"
+repo="${GITHUB_REPOSITORY:?}"
+
+fail() { echo "::error::$*"; echo "FAIL: $*"; exit 1; }
+
+earlier="${INSTALLER_FOR:-}"
+if [ -n "$earlier" ]; then
+  tag="$earlier"
+else
+  case "${GITHUB_REF:-}" in
+    refs/tags/v*) tag="${GITHUB_REF#refs/tags/}" ;;
+    *) fail "this publishes for a tag (refs/tags/vX.Y.Z), and was run for '${GITHUB_REF:-nothing}'" ;;
+  esac
+fi
+version="${tag#v}"
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  fail "the tag '$tag' is not v followed by three numbers"
+fi
+
+asset="$dir/Sift-Setup-$version-x64.exe"
+echo "=== release $tag: $asset ==="
+ls -l "$dir" || true
+[ -s "$asset" ] || fail "the Windows job did not hand over $(basename "$asset"). What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
+# A Windows program starts with the letters MZ. Anything else is not one.
+[ "$(head -c 2 "$asset")" = "MZ" ] || fail "$(basename "$asset") is not a Windows program"
+size="$(stat -c %s "$asset")"
+sum="$(sha256sum "$asset" | cut -d' ' -f1)"
+echo "$(basename "$asset"): $size bytes, sha256 $sum"
+
+if [ -z "$earlier" ]; then
+  # The sources at this tag must agree that this is the version they are.
+  written="$(node -p "require('./package.json').version")"
+  [ "$written" = "$version" ] || fail "the tag is $tag and package.json says $written. Set the version with tools/set-version.mjs, commit, and tag that commit."
+  node tools/set-version.mjs || fail "the places the version is written do not agree"
+fi
+
+# What the release has attached under this name: "<size> <state>", or nothing.
+attached() {
+  gh release view "$tag" --repo "$repo" --json assets \
+    --jq ".assets[] | select(.name == \"$(basename "$asset")\") | \"\(.size) \(.state)\""
+}
+
+if gh release view "$tag" --repo "$repo" --json url,isDraft > /tmp/release.json 2>/dev/null; then
+  echo "a release for $tag exists already: $(cat /tmp/release.json)"
+  gh release upload "$tag" "$asset" --repo "$repo" --clobber
+else
+  [ -z "$earlier" ] || fail "there is no release for $tag to attach a setup program to"
+  notes="docs/releases/$version.md"
+  [ -s "$notes" ] || fail "$notes does not exist. A release is published with its notes; write them and tag again."
+  # The tag is the one this run was started by; --verify-tag refuses to invent it.
+  gh release create "$tag" "$asset" --repo "$repo" --draft --verify-tag \
+    --title "Sift $version" --notes-file "$notes"
+fi
+
+got="$(attached || true)"
+[ "$got" = "$size uploaded" ] || fail "the release should have $(basename "$asset") attached, $size bytes and whole; it has: '${got:-nothing by that name}'"
+echo "attached: $got"
+
+if [ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = "true" ]; then
+  gh release edit "$tag" --repo "$repo" --draft=false
+fi
+
+# What the world now sees.
+gh release view "$tag" --repo "$repo" --json url,isDraft,isPrerelease,tagName,name,assets \
+  --jq '"published: \(.url)\n  \(.name), tag \(.tagName), draft \(.isDraft)\n" + ([.assets[] | "  \(.name)  \(.size) bytes  \(.digest // "")"] | join("\n"))'
+[ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = "false" ] || fail "the release for $tag is still a draft"
+got="$(attached || true)"
+[ "$got" = "$size uploaded" ] || fail "after publishing, the release has: '${got:-nothing by that name}'"
+echo "OK: $tag is published with $(basename "$asset") ($size bytes, sha256 $sum)"

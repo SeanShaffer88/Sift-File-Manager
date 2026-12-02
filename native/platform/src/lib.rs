@@ -12,12 +12,14 @@
 //! | `win32`   | every foreign call, each wrapped in a safe function                |
 //! | `other`   | the same functions on other systems, reporting "unsupported"       |
 //! | `runner`  | [`Platform`]: the core's `Backend` for shell and clipboard effects |
+//! | `desktop` | what the setup program needs: registry, shortcuts, dialogs         |
 //!
 //! Shell calls block — on a network path, for as long as the network takes — so
 //! none of them run on the calling thread.
 
 #![deny(unsafe_code)]
 
+pub mod desktop;
 mod runner;
 
 #[cfg(windows)]

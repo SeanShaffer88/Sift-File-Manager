@@ -3,13 +3,14 @@
 # Everything the application needs from Windows — opening a file with its default
 # program, revealing it in Explorer, the clipboard, the list of drives and known
 # folders — is here, behind functions that take and return ordinary Rust types and
-# report failure as the core's typed errors. Nothing outside this crate declares
-# an `extern` or holds a raw pointer.
+# report failure as the core's typed errors. So is everything the setup program
+# needs: the registry's list of installed apps, Start menu shortcuts, and
+# dialogs. Nothing outside this crate declares an `extern` or holds a raw pointer.
 #
 # `windows-sys` is the only dependency: raw bindings, no wrapper layer.
 [package]
 name = "sift-platform"
-description = "Sift's Win32 adapter: shell verbs, clipboard, drives and known folders."
+description = "Sift's Win32 adapter: shell verbs, clipboard, known folders, registry, shortcuts and dialogs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,13 +32,23 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_DataExchange",
+    # Finding TaskDialogIndirect at run time, and keeping the search for
+    # libraries inside the system folder.
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
-    # SHELLEXECUTEINFOW has an HKEY field, so the struct is gated on this.
+    # SHELLEXECUTEINFOW has an HKEY field, so the struct is gated on this. The
+    # setup program's entry in the list of installed apps uses the rest of it.
     "Win32_System_Registry",
+    # The task dialog's structures.
+    "Win32_UI_Controls",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[build-dependencies]
+# Writes the manifest that the integration tests are linked with; see build.rs.
+sift-resgen = { path = "../nodeps/resgen" }
 
 # Not inherited from the workspace, on purpose. The workspace level is `forbid`,
 # which nothing can override; this crate needs exactly one override, on the module

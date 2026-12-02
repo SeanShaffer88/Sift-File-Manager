@@ -1,0 +1,26 @@
+# What installing Sift means, with the operating system left out.
+#
+# A setup program is the one piece of this project that writes to a stranger's
+# machine and later deletes from it, so the decisions it makes — which files,
+# in what order, what is undone when a step fails, what is removed and what is
+# never touched — are here, in the workspace that depends on nothing and can be
+# tested everywhere. The registry, the Start menu and the dialogs are ports;
+# `native/platform` implements them with Win32 and `native/setup` joins the two.
+[package]
+name = "sift-install"
+description = "Sift's setup logic: what is written, registered and removed, behind ports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_install"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

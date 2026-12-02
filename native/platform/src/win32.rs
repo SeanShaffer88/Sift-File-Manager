@@ -9,6 +9,7 @@
 //! wrapper layer between this file and Win32, so what the code below says is what
 //! happens.
 
+use crate::desktop::{Dialog, Dismiss, Icon, RegistryValue, Reply, ShortcutSpec, Shown, UserFolder};
 use sift_core::ports::{ClipboardError, ShellError, ShellVerb};
 use sift_core::state::Place;
 use std::ffi::{c_void, OsStr, OsString};
@@ -21,27 +22,44 @@ use std::ptr;
 use std::thread;
 use std::time::Duration;
 
-use windows_sys::core::GUID;
+use windows_sys::core::{GUID, HRESULT, PCWSTR};
 use windows_sys::Win32::Foundation::{
-    GetLastError, GlobalFree, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_CANCELLED,
-    ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND,
+    GetLastError, GlobalFree, BOOL, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_CANCELLED,
+    ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, HWND,
+    LPARAM, S_OK, WPARAM,
 };
 use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
 use windows_sys::Win32::System::Com::{
-    CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     SetClipboardData,
 };
-use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows_sys::Win32::UI::Shell::{
-    FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Profile, ILCreateFromPathW,
-    ILFree, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, ShellExecuteExW, KF_FLAG_DONT_VERIFY,
-    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+use windows_sys::Win32::System::LibraryLoader::{
+    GetModuleHandleW, GetProcAddress, LoadLibraryExW, SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Registry::{
+    RegDeleteKeyW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ,
+};
+use windows_sys::Win32::UI::Controls::{
+    TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON,
+    TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_SIZE_TO_CONTENT, TDM_CLICK_BUTTON, TDN_TIMER,
+    TD_ERROR_ICON, TD_INFORMATION_ICON, TD_WARNING_ICON,
+};
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Profile,
+    FOLDERID_Programs, FOLDERID_UserProgramFiles, ILCreateFromPathW, ILFree, SHGetKnownFolderPath,
+    SHOpenFolderAndSelectItems, ShellExecuteExW, ShellLink, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MessageBoxW, SendMessageW, IDCANCEL, IDCLOSE, IDOK, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING,
+    MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, MB_YESNO, SW_SHOWNORMAL,
+};
 
 /// `CF_UNICODETEXT`: NUL-terminated UTF-16.
 const CF_UNICODETEXT: u32 = 13;
@@ -411,6 +429,489 @@ pub fn places() -> Vec<Place> {
     out
 }
 
+// ---- errors, for the setup program's side ------------------------------------------
+
+/// A NUL-terminated UTF-16 copy of `s`, or an error if `s` contains a NUL.
+fn wide_text(s: &str) -> io::Result<Vec<u16>> {
+    wide(OsStr::new(s)).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the text contains a NUL character"))
+}
+
+fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
+    wide(path.as_os_str())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path contains a NUL character"))
+}
+
+/// The error a Win32 code stands for, with Windows' own description of it.
+fn win32_error(code: u32) -> io::Error {
+    io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(i32::MAX))
+}
+
+/// The error an `HRESULT` stands for. One that wraps a Win32 code (facility 7)
+/// is unwrapped, so that "access is denied" from COM is the same error as
+/// "access is denied" from anywhere else.
+fn hresult_error(hr: HRESULT) -> io::Error {
+    const WIN32_FAILURE: u32 = 0x8007;
+    let bits = hr as u32;
+    if bits >> 16 == WIN32_FAILURE {
+        win32_error(bits & 0xFFFF)
+    } else {
+        io::Error::other(format!("Windows reported error 0x{bits:08X}"))
+    }
+}
+
+// ---- the registry ------------------------------------------------------------------
+//
+// Always the current user's hive, and always by a key's full name in one call:
+// no key handle is ever opened here, so there is none to leak or to close twice.
+
+pub fn registry_write(key: &str, name: &str, value: RegistryValue<'_>) -> io::Result<()> {
+    let key = wide_text(key)?;
+    let name = wide_text(name)?;
+    let text: Vec<u16>;
+    let number: [u8; 4];
+    let (kind, data, size): (u32, *const c_void, usize) = match value {
+        RegistryValue::Text(s) => {
+            text = wide_text(s)?;
+            // The size of a string value includes its terminator.
+            (REG_SZ, text.as_ptr().cast(), text.len() * 2)
+        }
+        RegistryValue::Number(n) => {
+            number = n.to_le_bytes();
+            (REG_DWORD, number.as_ptr().cast(), number.len())
+        }
+    };
+    let size =
+        u32::try_from(size).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the value is too long"))?;
+    // SAFETY: `key` and `name` are NUL-terminated and outlive the call. `data`
+    // points at `size` readable bytes — the whole of `text`, terminator
+    // included, or the four bytes of `number` — and both live to the end of
+    // this function.
+    let code = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), kind, data, size) };
+    if code == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(win32_error(code))
+    }
+}
+
+pub fn registry_read_text(key: &str, name: &str) -> io::Result<Option<String>> {
+    let key = wide_text(key)?;
+    let name = wide_text(name)?;
+
+    let mut bytes: u32 = 0;
+    // SAFETY: `key` and `name` are NUL-terminated and outlive the call. A null
+    // buffer asks only how large the value is, which is written to `bytes`.
+    let code = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut bytes,
+        )
+    };
+    match code {
+        ERROR_SUCCESS => {}
+        ERROR_FILE_NOT_FOUND => return Ok(None),
+        other => return Err(win32_error(other)),
+    }
+
+    // In UTF-16 units, rounded up, and one more for the terminator the call
+    // guarantees to write.
+    let mut buffer = vec![0u16; (bytes as usize).div_ceil(2) + 1];
+    let mut bytes = u32::try_from(buffer.len() * 2)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the value is too long"))?;
+    // SAFETY: as above, and `buffer` is writable for `bytes` bytes, which is
+    // its whole length; a Vec<u16> is aligned for anything the call stores.
+    let code = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    match code {
+        ERROR_SUCCESS => {}
+        // Removed between the two calls.
+        ERROR_FILE_NOT_FOUND => return Ok(None),
+        other => return Err(win32_error(other)),
+    }
+    let units = (bytes as usize / 2).min(buffer.len());
+    let len = buffer[..units].iter().position(|&u| u == 0).unwrap_or(units);
+    Ok(Some(String::from_utf16_lossy(&buffer[..len])))
+}
+
+pub fn registry_delete_key(key: &str) -> io::Result<bool> {
+    let key = wide_text(key)?;
+    // SAFETY: `key` is NUL-terminated and outlives the call. This call deletes
+    // one key and fails if it has subkeys; it does not remove a tree.
+    match unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, key.as_ptr()) } {
+        ERROR_SUCCESS => Ok(true),
+        ERROR_FILE_NOT_FOUND => Ok(false),
+        other => Err(win32_error(other)),
+    }
+}
+
+// ---- shortcuts ---------------------------------------------------------------------
+//
+// A shortcut is written by the shell's own `ShellLink` object, through two COM
+// interfaces. `windows-sys` declares functions and constants but not
+// interfaces, so their tables are declared here, in the order the Windows SDK
+// gives them (`IShellLinkW` in ShObjIdl_core.h, `IPersistFile` in ObjIdl.h).
+// An entry that is never called is declared as a gap of the same size, which
+// keeps the ones that are called at their right places.
+
+/// A table entry that is not called from here.
+type Unused = usize;
+
+/// `{000214F9-0000-0000-C000-000000000046}`
+const IID_ISHELLLINKW: GUID = GUID::from_u128(0x000214f9_0000_0000_c000_000000000046);
+/// `{0000010B-0000-0000-C000-000000000046}`
+const IID_IPERSISTFILE: GUID = GUID::from_u128(0x0000010b_0000_0000_c000_000000000046);
+
+/// The three entries every COM interface's table begins with.
+#[repr(C)]
+struct UnknownTable {
+    query_interface: unsafe extern "system" fn(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT,
+    add_ref: Unused,
+    release: unsafe extern "system" fn(this: *mut c_void) -> u32,
+}
+
+#[repr(C)]
+struct ShellLinkTable {
+    unknown: UnknownTable,
+    get_path: Unused,
+    get_id_list: Unused,
+    set_id_list: Unused,
+    get_description: Unused,
+    set_description: unsafe extern "system" fn(this: *mut c_void, text: PCWSTR) -> HRESULT,
+    get_working_directory: Unused,
+    set_working_directory: unsafe extern "system" fn(this: *mut c_void, dir: PCWSTR) -> HRESULT,
+    get_arguments: Unused,
+    set_arguments: Unused,
+    get_hotkey: Unused,
+    set_hotkey: Unused,
+    get_show_cmd: Unused,
+    set_show_cmd: Unused,
+    get_icon_location: Unused,
+    set_icon_location: Unused,
+    set_relative_path: Unused,
+    resolve: Unused,
+    set_path: unsafe extern "system" fn(this: *mut c_void, file: PCWSTR) -> HRESULT,
+}
+
+#[repr(C)]
+struct PersistFileTable {
+    unknown: UnknownTable,
+    get_class_id: Unused,
+    is_dirty: Unused,
+    load: Unused,
+    save: unsafe extern "system" fn(this: *mut c_void, file: PCWSTR, remember: BOOL) -> HRESULT,
+    save_completed: Unused,
+    get_cur_file: Unused,
+}
+
+/// One reference to a COM object, given back when this is dropped.
+struct ComObject(*mut c_void);
+
+impl ComObject {
+    /// The object's table of functions, read as a `T`.
+    ///
+    /// # Safety
+    /// The pointer must have been obtained for the interface whose table `T`
+    /// describes.
+    unsafe fn table<T>(&self) -> &T {
+        // SAFETY: an interface pointer points at a pointer to the interface's
+        // table, and the table lives at least as long as the object, which
+        // this value keeps alive. That it has `T`'s layout is the caller's
+        // promise.
+        unsafe { &**self.0.cast::<*const T>() }
+    }
+}
+
+impl Drop for ComObject {
+    fn drop(&mut self) {
+        // SAFETY: every interface's table begins with these three entries, so
+        // reading it as `UnknownTable` is right whatever the interface. This
+        // value owns exactly one reference and gives back exactly one.
+        unsafe {
+            let unknown: &UnknownTable = self.table();
+            (unknown.release)(self.0);
+        }
+    }
+}
+
+fn succeeded(hr: HRESULT) -> io::Result<()> {
+    if hr >= 0 {
+        Ok(())
+    } else {
+        Err(hresult_error(hr))
+    }
+}
+
+pub fn create_shortcut(spec: &ShortcutSpec<'_>) -> io::Result<()> {
+    let link = wide_path(spec.link)?;
+    let target = wide_path(spec.target)?;
+    let start_in = wide_path(spec.start_in)?;
+    let description = wide_text(spec.description)?;
+
+    // Declared first so that it is dropped last: both objects below must be
+    // released before COM is left.
+    let _com = Apartment::enter();
+
+    let mut raw: *mut c_void = ptr::null_mut();
+    // SAFETY: both identifiers are valid for the call; a null outer object
+    // means no aggregation; `raw` is a valid place for the result.
+    let hr = unsafe { CoCreateInstance(&ShellLink, ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_ISHELLLINKW, &mut raw) };
+    succeeded(hr)?;
+    if raw.is_null() {
+        return Err(io::Error::other("the shell gave no shortcut object"));
+    }
+    let shell_link = ComObject(raw);
+    // SAFETY: the object was created for IID_ISHELLLINKW.
+    let table: &ShellLinkTable = unsafe { shell_link.table() };
+    // SAFETY, for the three calls: `shell_link` is alive, and each string is
+    // NUL-terminated and outlives the call, which copies it.
+    succeeded(unsafe { (table.set_path)(shell_link.0, target.as_ptr()) })?;
+    succeeded(unsafe { (table.set_working_directory)(shell_link.0, start_in.as_ptr()) })?;
+    succeeded(unsafe { (table.set_description)(shell_link.0, description.as_ptr()) })?;
+
+    let mut raw: *mut c_void = ptr::null_mut();
+    // SAFETY: `shell_link` is alive, the identifier is valid, and `raw` is a
+    // valid place for the result. On success the result is a new reference.
+    let hr = unsafe { (table.unknown.query_interface)(shell_link.0, &IID_IPERSISTFILE, &mut raw) };
+    succeeded(hr)?;
+    if raw.is_null() {
+        return Err(io::Error::other("the shortcut object cannot be saved to a file"));
+    }
+    let persist = ComObject(raw);
+    // SAFETY: the pointer was obtained for IID_IPERSISTFILE.
+    let table: &PersistFileTable = unsafe { persist.table() };
+    // SAFETY: `persist` is alive and `link` is NUL-terminated and outlives the
+    // call. The last argument says the file becomes the object's current one.
+    succeeded(unsafe { (table.save)(persist.0, link.as_ptr(), 1) })
+}
+
+// ---- user folders ------------------------------------------------------------------
+
+pub fn user_folder(which: UserFolder) -> Option<PathBuf> {
+    known_folder(match which {
+        UserFolder::Programs => &FOLDERID_UserProgramFiles,
+        UserFolder::StartMenuPrograms => &FOLDERID_Programs,
+        UserFolder::LocalAppData => &FOLDERID_LocalAppData,
+    })
+}
+
+// ---- libraries ---------------------------------------------------------------------
+
+pub fn restrict_library_search() -> bool {
+    // SAFETY: no pointers are involved. From here on, a library that this
+    // process asks for by bare name is looked for in the system folder only.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) != 0 }
+}
+
+// ---- dialogs -----------------------------------------------------------------------
+//
+// `TaskDialogIndirect` is in version 6 of the common controls library, which a
+// program gets only if its manifest asks for it. It is therefore looked up when
+// it is needed rather than named as an import: a program that names a function
+// its libraries do not have is not started at all, with an error from Windows
+// that nobody can act on. Looked up, its absence is something to handle, and
+// the plain message box handles it.
+
+type TaskDialogIndirect = unsafe extern "system" fn(
+    config: *const TASKDIALOGCONFIG,
+    button: *mut i32,
+    radio_button: *mut i32,
+    verified: *mut BOOL,
+) -> HRESULT;
+
+/// The identifier of the first of a dialog's own buttons. Clear of the ones
+/// Windows gives its standard buttons, which are all below 12.
+const FIRST_BUTTON: i32 = 100;
+
+/// The number of the icon group in the program's resources: the one the build
+/// scripts write (`resgen::MAIN_ICON_GROUP_ID`).
+const APP_ICON_GROUP: usize = 1;
+
+fn task_dialog_indirect() -> Option<TaskDialogIndirect> {
+    let library = wide(OsStr::new("comctl32.dll"))?;
+    // SAFETY: the name is NUL-terminated and outlives the call; the file handle
+    // must be null and is. The search is confined to the system folder, where
+    // the manifest's request for version 6 still applies. The library is never
+    // unloaded, so a function in it stays valid for the life of the process.
+    let module = unsafe { LoadLibraryExW(library.as_ptr(), ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    if module.is_null() {
+        return None;
+    }
+    // SAFETY: `module` is a loaded library and the name is NUL-terminated.
+    let found = unsafe { GetProcAddress(module, c"TaskDialogIndirect".as_ptr().cast()) }?;
+    // SAFETY: the function exported under this name has the signature above
+    // (CommCtrl.h). Only the pointer's declared type changes.
+    Some(unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, TaskDialogIndirect>(found) })
+}
+
+pub fn task_dialogs_available() -> bool {
+    task_dialog_indirect().is_some()
+}
+
+/// The identifier a task dialog reports for an answer.
+fn button_id(reply: Reply, dismiss: Dismiss) -> i32 {
+    match (reply, dismiss) {
+        (Reply::Button(i), _) => FIRST_BUTTON.saturating_add(i32::try_from(i).unwrap_or(i32::MAX - FIRST_BUTTON)),
+        (Reply::Dismissed, Dismiss::Cancel) => IDCANCEL,
+        (Reply::Dismissed, Dismiss::Close) => IDCLOSE,
+    }
+}
+
+/// The answer an identifier stands for, in a dialog with `buttons` buttons of
+/// its own. Anything that is not one of them — Cancel, Close, Escape, the
+/// window's close button — dismissed it.
+fn reply_for(id: i32, buttons: usize) -> Reply {
+    match id.checked_sub(FIRST_BUTTON).and_then(|i| usize::try_from(i).ok()) {
+        Some(i) if i < buttons => Reply::Button(i),
+        _ => Reply::Dismissed,
+    }
+}
+
+/// The task dialog's callback when it is to answer itself: on the first tick of
+/// its timer, a fifth of a second after it appears, it presses the button whose
+/// identifier it was given.
+unsafe extern "system" fn press_own_button(
+    window: HWND,
+    notification: TASKDIALOG_NOTIFICATIONS,
+    _w: WPARAM,
+    _l: LPARAM,
+    button: isize,
+) -> HRESULT {
+    if notification == TDN_TIMER {
+        // SAFETY: `window` is the dialog this callback belongs to, which is
+        // alive for as long as the callback is running. The message carries
+        // two integers and no pointers.
+        unsafe { SendMessageW(window, TDM_CLICK_BUTTON as u32, button as usize, 0) };
+    }
+    S_OK
+}
+
+fn task_dialog(show: TaskDialogIndirect, dialog: &Dialog<'_>) -> io::Result<Reply> {
+    let title = wide_text(dialog.title)?;
+    let heading = wide_text(dialog.heading)?;
+    let body = wide_text(dialog.body)?;
+    let labels = dialog.buttons.iter().map(|label| wide_text(label)).collect::<io::Result<Vec<_>>>()?;
+    let buttons: Vec<TASKDIALOG_BUTTON> = labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| TASKDIALOG_BUTTON {
+            nButtonID: button_id(Reply::Button(i), dialog.dismiss),
+            pszButtonText: label.as_ptr(),
+        })
+        .collect();
+
+    // SAFETY: TASKDIALOGCONFIG is plain data — integers, raw pointers and
+    // unions of the two — for which all-zero is a valid value: no owner
+    // window, no text, no buttons, no callback.
+    let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
+    config.cbSize = size_of::<TASKDIALOGCONFIG>() as u32;
+    // SAFETY: a null name asks for the module the process was started from.
+    // Nothing is retained.
+    config.hInstance = unsafe { GetModuleHandleW(ptr::null()) };
+    // Escape and the window's close button count as the standard button.
+    // Sized to its content: a path is one long word and would be cut off.
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.dwCommonButtons = match dialog.dismiss {
+        Dismiss::Cancel => TDCBF_CANCEL_BUTTON,
+        Dismiss::Close => TDCBF_CLOSE_BUTTON,
+    };
+    config.pszWindowTitle = title.as_ptr();
+    config.Anonymous1.pszMainIcon = match dialog.icon {
+        // Icon group 1 of this program's own resources. Where Windows expects
+        // a resource's name it also accepts its number, passed as an address
+        // that is not really one.
+        Icon::App => ptr::without_provenance(APP_ICON_GROUP),
+        Icon::Information => TD_INFORMATION_ICON,
+        Icon::Warning => TD_WARNING_ICON,
+        Icon::Error => TD_ERROR_ICON,
+    };
+    config.pszMainInstruction = heading.as_ptr();
+    config.pszContent = body.as_ptr();
+    if !buttons.is_empty() {
+        config.cButtons = u32::try_from(buttons.len())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many buttons"))?;
+        config.pButtons = buttons.as_ptr();
+        config.nDefaultButton = FIRST_BUTTON;
+    }
+    if let Some(answer) = dialog.answer_itself {
+        config.dwFlags |= TDF_CALLBACK_TIMER;
+        config.pfCallback = Some(press_own_button);
+        config.lpCallbackData = button_id(answer, dialog.dismiss) as isize;
+    }
+
+    let mut pressed: i32 = 0;
+    // SAFETY: `config` has its size set and every pointer in it is either null
+    // or addresses NUL-terminated text, or the button array, that outlives the
+    // call (`title`, `heading`, `body`, `labels`, `buttons`). `pressed` is a
+    // valid place for the answer; the two results not wanted are null, which
+    // the function permits. The callback, if set, matches the type it is
+    // declared with.
+    let hr = unsafe { show(&config, &mut pressed, ptr::null_mut(), ptr::null_mut()) };
+    succeeded(hr)?;
+    Ok(reply_for(pressed, dialog.buttons.len()))
+}
+
+/// The same question as a plain message box, whose buttons Windows names.
+fn message_box(dialog: &Dialog<'_>) -> io::Result<Reply> {
+    // With one button of its own, that button becomes OK and the text says
+    // what OK will do. With none, there is only something to read.
+    let (text, style) = match dialog.buttons {
+        [] => (format!("{}\n\n{}", dialog.heading, dialog.body), MB_OK),
+        [only] => match dialog.dismiss {
+            Dismiss::Cancel => {
+                (format!("{}\n\n{}\n\nChoose OK to continue: {only}.", dialog.heading, dialog.body), MB_OKCANCEL)
+            }
+            Dismiss::Close => (format!("{}\n\n{}\n\n{only}?", dialog.heading, dialog.body), MB_YESNO),
+        },
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "a message box cannot offer more than one button of its own",
+            ))
+        }
+    };
+    let icon = match dialog.icon {
+        Icon::App | Icon::Information => MB_ICONINFORMATION,
+        Icon::Warning => MB_ICONWARNING,
+        Icon::Error => MB_ICONERROR,
+    };
+    let text = wide_text(&text)?;
+    let title = wide_text(dialog.title)?;
+    // SAFETY: no owner window; both strings are NUL-terminated and outlive the
+    // call.
+    let pressed = unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), title.as_ptr(), style | icon | MB_SETFOREGROUND) };
+    match pressed {
+        0 => Err(io::Error::last_os_error()),
+        IDOK | IDYES if !dialog.buttons.is_empty() => Ok(Reply::Button(0)),
+        _ => Ok(Reply::Dismissed),
+    }
+}
+
+pub fn dialog(dialog: &Dialog<'_>) -> io::Result<(Reply, Shown)> {
+    match task_dialog_indirect() {
+        Some(show) => task_dialog(show, dialog).map(|reply| (reply, Shown::TaskDialog)),
+        None => match dialog.answer_itself {
+            // A message box has no way to press its own button, and one shown
+            // on a machine with nobody at it waits for ever.
+            Some(answer) => Ok((answer, Shown::Nothing)),
+            None => message_box(dialog).map(|reply| (reply, Shown::MessageBox)),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +958,78 @@ mod tests {
         // E_FAIL wraps nothing, and is passed through whole.
         let e_fail = hresult(0x8000_4005);
         assert_eq!(shell_error_from_hresult(e_fail), ShellError::Os { code: e_fail });
+    }
+
+    #[test]
+    fn a_dialog_answer_and_its_button_number_convert_both_ways() {
+        for dismiss in [Dismiss::Cancel, Dismiss::Close] {
+            for i in 0..3 {
+                let id = button_id(Reply::Button(i), dismiss);
+                assert_eq!(id, FIRST_BUTTON + i as i32);
+                assert_eq!(reply_for(id, 3), Reply::Button(i));
+            }
+            assert_eq!(reply_for(button_id(Reply::Dismissed, dismiss), 3), Reply::Dismissed);
+        }
+        assert_eq!(button_id(Reply::Dismissed, Dismiss::Cancel), IDCANCEL);
+        assert_eq!(button_id(Reply::Dismissed, Dismiss::Close), IDCLOSE);
+        // A number that is not one of the dialog's own buttons dismissed it:
+        // one past the last, the standard ones, zero, and nonsense.
+        for id in [FIRST_BUTTON + 3, IDOK, IDCANCEL, IDCLOSE, 0, -1, i32::MIN, i32::MAX] {
+            assert_eq!(reply_for(id, 3), Reply::Dismissed, "{id}");
+        }
+        assert_eq!(reply_for(FIRST_BUTTON, 0), Reply::Dismissed, "a dialog with no buttons of its own");
+        // Windows' standard buttons are all numbered below the first of ours.
+        assert!(IDOK < FIRST_BUTTON && IDCANCEL < FIRST_BUTTON && IDCLOSE < FIRST_BUTTON && IDYES < FIRST_BUTTON);
+        // An absurd position does not wrap round into a real button.
+        assert_eq!(button_id(Reply::Button(usize::MAX), Dismiss::Cancel), i32::MAX);
+    }
+
+    #[test]
+    fn an_hresult_becomes_an_ordinary_error() {
+        let hresult = |bits: u32| i32::from_ne_bytes(bits.to_ne_bytes());
+        // HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED) and (ERROR_PATH_NOT_FOUND).
+        assert_eq!(hresult_error(hresult(0x8007_0005)).kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(hresult_error(hresult(0x8007_0003)).kind(), io::ErrorKind::NotFound);
+        // E_FAIL wraps nothing and is reported by its number.
+        let e = hresult_error(hresult(0x8000_4005));
+        assert_eq!(e.kind(), io::ErrorKind::Other);
+        assert!(e.to_string().contains("0x80004005"), "{e}");
+        assert_eq!(win32_error(ERROR_FILE_NOT_FOUND).kind(), io::ErrorKind::NotFound);
+        assert!(succeeded(0).is_ok() && succeeded(1).is_ok(), "S_OK and S_FALSE are both success");
+        assert!(succeeded(hresult(0x8000_4005)).is_err());
+    }
+
+    #[test]
+    fn the_com_tables_are_the_size_their_interfaces_are() {
+        // One pointer per method: IUnknown has 3, IShellLinkW 18 more, and
+        // IPersistFile (through IPersist) 6 more. A table that is the wrong
+        // size has an entry missing or doubled, and every call after it lands
+        // on the wrong function.
+        let pointer = size_of::<usize>();
+        assert_eq!(size_of::<UnknownTable>(), 3 * pointer);
+        assert_eq!(size_of::<ShellLinkTable>(), 21 * pointer);
+        assert_eq!(size_of::<PersistFileTable>(), 9 * pointer);
+        assert_eq!(std::mem::offset_of!(ShellLinkTable, set_description), 7 * pointer);
+        assert_eq!(std::mem::offset_of!(ShellLinkTable, set_working_directory), 9 * pointer);
+        assert_eq!(std::mem::offset_of!(ShellLinkTable, set_path), 20 * pointer);
+        assert_eq!(std::mem::offset_of!(PersistFileTable, save), 6 * pointer);
+    }
+
+    #[test]
+    fn text_with_a_nul_in_it_never_reaches_the_registry_or_a_shortcut() {
+        let invalid = |r: io::Result<()>| r.unwrap_err().kind() == io::ErrorKind::InvalidInput;
+        assert!(invalid(registry_write("Software\\x\0y", "n", RegistryValue::Number(1))));
+        assert!(invalid(registry_write("Software\\Sift-test", "n\0", RegistryValue::Number(1))));
+        assert!(invalid(registry_write("Software\\Sift-test", "n", RegistryValue::Text("a\0b"))));
+        assert!(invalid(registry_read_text("Software\\Sift-test", "n\0").map(|_| ())));
+        assert!(invalid(registry_delete_key("Software\\x\0y").map(|_| ())));
+        let here = Path::new("C:\\x");
+        let bad = Path::new("C:\\a\0b");
+        let spec = |link, target, start_in, description| ShortcutSpec { link, target, start_in, description };
+        assert!(invalid(create_shortcut(&spec(bad, here, here, "d"))));
+        assert!(invalid(create_shortcut(&spec(here, bad, here, "d"))));
+        assert!(invalid(create_shortcut(&spec(here, here, bad, "d"))));
+        assert!(invalid(create_shortcut(&spec(here, here, here, "d\0"))));
     }
 
     #[test]

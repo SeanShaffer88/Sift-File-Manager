@@ -16,9 +16,17 @@ stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # to write one ref, the slower would overwrite the other, a reader could not
 # tell which they had, and now and then the two pushes would collide. So a pull
 # request run writes a ref of its own.
+#
+# The same goes for the two kinds of run that publish something: a release (a
+# tag), and a request to give an earlier release its setup program. Each is
+# started beside ordinary runs and must be readable after them.
 ref="ci-log-${os}"
 if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
   ref="${ref}-pr"
+elif [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+  ref="${ref}-tag"
+elif [ -n "${INSTALLER_FOR:-}" ]; then
+  ref="${ref}-earlier"
 fi
 
 {
@@ -52,8 +60,28 @@ fi
 # mixed into, or cut off with, the log above.
 lock="${GITHUB_WORKSPACE:-.}/native/Cargo.lock"
 rm -f /tmp/Cargo.lock.published
-if [ -f "$lock" ]; then
+if [ -f "$lock" ] && [ "$os" != "release" ]; then
   cp "$lock" /tmp/Cargo.lock.published
+fi
+
+# Anything a job left in ci-extra/ travels too: pictures of the setup program's
+# dialogs, and the third-party notices as they were generated. These exist only
+# on the runner, and a picture is the one thing a log cannot say. Nothing large:
+# a file over 4 MB is left behind and named in the log.
+extra="${GITHUB_WORKSPACE:-.}/ci-extra"
+rm -rf /tmp/ci-extra.published
+if [ -d "$extra" ]; then
+  mkdir -p /tmp/ci-extra.published
+  (cd "$extra" && find . -type f -size -4096k -print0 | while IFS= read -r -d '' f; do
+     mkdir -p "/tmp/ci-extra.published/$(dirname "$f")"
+     cp "$f" "/tmp/ci-extra.published/$f"
+   done)
+  left="$(cd "$extra" && find . -type f -size +4095k | tr '\n' ' ')"
+  {
+    echo "--- beside this log, under extra/ ---"
+    (cd /tmp/ci-extra.published && find . -type f | sort | sed 's|^\./|  |')
+    if [ -n "$left" ]; then echo "left behind for being too large: $left"; fi
+  } >> /tmp/report.txt
 fi
 
 cd "${GITHUB_WORKSPACE:-.}" || exit 0
@@ -68,6 +96,11 @@ git add -f "./ci-${os}.log"
 if [ -f /tmp/Cargo.lock.published ]; then
   cp /tmp/Cargo.lock.published "./ci-${os}.Cargo.lock"
   git add -f "./ci-${os}.Cargo.lock"
+fi
+if [ -d /tmp/ci-extra.published ] && [ -n "$(ls -A /tmp/ci-extra.published)" ]; then
+  rm -rf ./extra
+  cp -r /tmp/ci-extra.published ./extra
+  git add -f ./extra
 fi
 git -c user.name="sift-ci" -c user.email="ci@sift.local" \
     commit -q -m "ci log: ${os} ${GITHUB_EVENT_NAME:-?} ${GITHUB_SHA:-?} (${stamp})"
