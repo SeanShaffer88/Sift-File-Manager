@@ -130,17 +130,17 @@ The rest of drag and drop leads what is left.
    not claimed for the native shell, because nothing measures the GPU's share.
 7. **Live refresh.** A folder another program changes is not read again
    until `F5`.
-7. **Replacing, merging and deleting outright, when asked for.** All three are
+8. **Replacing, merging and deleting outright, when asked for.** All three are
    left out on purpose. Each needs a question put to the person, in a dialog
    the shell does not have yet. This is also what would let Sift delete on a
    network place, and delete what is larger than the Recycle Bin.
-8. **Progress for a delete**, and a way to stop one.
-9. **A screen reader can read it.** The interface is drawn, not built from
-   controls, and exposes nothing. This is not a small gap.
-10. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
+9. **Progress for a delete**, and a way to stop one.
+10. **A screen reader can read it.** The interface is drawn, not built from
+    controls, and exposes nothing. This is not a small gap.
+11. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
     Windows' basic display driver, many virtual machines, some remote sessions.
-11. **Code signing** for the setup program.
-12. **Tags and colours changed from the native shell.** They are read-only
+12. **Code signing** for the setup program.
+13. **Tags and colours changed from the native shell.** They are read-only
     there, from a snapshot the engine exports.
 
 For the engine and the browser shell, known gaps with no place in the order
