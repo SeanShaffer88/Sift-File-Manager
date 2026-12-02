@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.2.0. Inside release 1.1.0 the native shell called itself 0.2.0;
+**Version:** 1.2.1. Inside release 1.1.0 the native shell called itself 0.2.0;
 since 1.2.0 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system and shows the engine's tags and folder colours;
@@ -32,7 +32,10 @@ empty boxes, and nobody could have known without a display.
 
 1.2.0 leaves the shell as it was and adds the way it arrives: a setup program,
 and releases that CI makes with the setup program in them. With its crates the
-count is 319 on Linux and 344 on Windows.
+count was 319 on Linux and 344 on Windows.
+
+1.2.1 is one fix, to the first thing a person saw when one finally looked
+(item 19), and the tests that would have seen it: 326 on Linux, 351 on Windows.
 
 ## The rules it is built on
 
@@ -116,7 +119,7 @@ installed with it. See below.
 
 ## How it is verified
 
-There are two sources of evidence, and they are not equally strong.
+There are three sources of evidence, and they are not equally strong.
 
 **CI is the compiler of record.** `.github/workflows/native.yml` runs on
 `windows-latest` and `ubuntu-latest` with the official toolchain: the std-only
@@ -160,6 +163,20 @@ claim below about Windows, clippy or the real window comes from CI.
 | Opening a file, revealing one in Explorer | — | not run: both open windows |
 | How it looks | — | — |
 
+**One desktop, once.** For two releases nobody had seen the window: there is no
+display where this is written, and the CI runner cannot open it. On 2 December
+2026 its author ran it at a Windows desktop and sent a screenshot. It shows a
+home folder listed, the places and the drives in the sidebar, hidden items left
+out and counted in the status bar, all drawn through Vulkan on an NVIDIA
+graphics card at 100% scale, and laid out as the layout says it should be,
+with one exception: the drive was missing from the address bar. Every test had
+passed over that (item 19).
+
+That is the weakest of the three sources and the only one that has looked. It
+is one picture: one machine, one graphics card, one display scale, one folder,
+nothing in motion. No key press, click, opened file or revealed folder has been
+watched by anyone, and nobody has reported on running the setup program.
+
 **Tests that were made to fail.** A test that cannot fail proves nothing, so
 several were checked by breaking the code they guard and confirming they notice:
 
@@ -177,6 +194,8 @@ several were checked by breaking the code they guard and confirming they notice:
 | `unsafe` added outside the Win32 module | the compiler, in seven places |
 | A typed address, the start folder, or a sidebar place kept as written | an application test for each, through the address bar and the sidebar |
 | A path whose text hides a doubled separator left alone | the tag test: one tag shown where there are three |
+| A crumb with room fitted to its own width less padding again (item 19) | the core's address-bar test under a font of uneven widths; and the adapter's, with the real fonts: 25 of 130 drive roots drawn blank, `C:\` at 100% among them, and `Desktop` drawn `Deskt…` |
+| No crumb fitted at all, even one the bar cuts short | the test that a long name is shortened inside its region |
 
 ## The setup program
 
@@ -485,6 +504,33 @@ Most of what follows was found by running something rather than by reading it.
     drawn without regard to which features are switched on, and named 171
     packages, seventeen of which nothing compiled. The list is now what cargo
     compiled.
+19. **A drive missing from the address bar.** Found by the first person to open
+    the window, by looking at it. The screenshot is of a home folder on `C:`,
+    and its address bar begins with a gap: the crumb for `C:\` is there,
+    exactly as wide as its label, clickable, and empty. A crumb's width is its
+    label's width plus padding. The label was then fitted to that width less
+    the padding, and in floating point `(w + 16) - 16` is not always `w`. When
+    it comes back a hair smaller, the label is a hair too wide for its own
+    crumb, and it is cut short to make room for an ellipsis. A long name loses
+    its last letters. `C:\` has none to spare, and when not even one character
+    fits beside the ellipsis, nothing is drawn. Which labels lose depends on
+    the font, its size and the display scale: with the fonts Sift ships,
+    roughly one in six, and at 100% `C:\` is one of them, which makes it the
+    first thing most people saw. `Desktop` was `Deskt…` at the same scale. It
+    is in 1.1.0 and 1.2.0. Every test had passed, for two reasons. The core's
+    tests measure text with a font in which every character is half an em
+    wide, and sums of halves are exact, so a layout that is wrong only by a
+    rounding error is never wrong under it. And the adapter's tests, which use
+    the real fonts, had never asked what the address bar had drawn. A crumb
+    that has its whole width is now drawn as it is named, with nothing fitted;
+    only one that the end of the bar cuts short is fitted. The core is tested
+    with a font of uneven widths as well, and the adapter draws every drive
+    root from `A:` to `Z:` and twenty-three ordinary names with the real fonts
+    at five display scales. The other places that fit text were read again:
+    each fits it to room taken from the window's geometry, not worked back from
+    the text. What this says about the tests is the part worth keeping: a
+    test font that is too regular hides a whole class of error, and no number
+    of green runs is evidence about a thing no test looks at.
 
 ## What is deliberately not done
 
@@ -508,9 +554,10 @@ The ones that shape what comes next:
   machine that offers neither cannot open it.
 - **Code signing.** Windows warns before running the setup program, and says
   the publisher is unknown.
-- **A person at a Windows desktop.** Nobody has looked at this. The layout is
+- **A person using it.** One person has opened it, once, and sent a picture,
+  which found item 19. Nobody has reported on using it. The layout is otherwise
   tested as geometry, not as pixels, and the setup program's dialogs have been
-  read by a script, not by a person.
+  read by a script; no report from a person who has been through them exists.
 
 ## The icon
 
@@ -526,8 +573,9 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 ## Next, in order
 
 1. System fonts as fallbacks, so names in any script are legible.
-2. Someone running it on Windows — the setup program first — and whatever that
-   turns up.
+2. More of someone running it on Windows. One screenshot turned up item 19;
+   the keys, the mouse, opening a file, other display scales and the setup
+   program's dialogs have not been reported on.
 3. Frame instrumentation on a real device, so the 8 ms target can be claimed or
    withdrawn with evidence — and a profiler on the slow runs described in
    item 14, so that their cause is known rather than supposed.

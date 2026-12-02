@@ -383,11 +383,15 @@ last job, after all of that has passed. Nothing is attached by hand, so there
 is no step to forget. The setup program is not code-signed, and Windows will
 say so.
 
-What that does **not** establish: nobody has run this on a Windows desktop, and
-nothing here measures the GPU. The layout is tested as geometry, not as pixels,
-and the 8 ms frame budget is **not** claimed for the native shell. Its window
-needs a graphics driver that offers Vulkan or OpenGL, which the CI runner's
-does not, so CI has never seen the window open. It also does
+What that does **not** establish: that it is right when a person looks at it.
+For two releases nobody had. Then its author opened it at a Windows desktop and
+sent one screenshot, and the drive was missing from the address bar: a rounding
+error in a place every test had passed over, fixed in 1.2.1. Nobody has
+reported on using it, and nothing here measures the GPU. The layout is tested
+as geometry, not as pixels, and the 8 ms frame budget is **not** claimed for
+the native shell. Its window needs a graphics driver that offers Vulkan or
+OpenGL, which the CI runner's does not, so CI has never seen the window open.
+It also does
 not yet copy, move or delete anything, and file names outside Latin, Greek and
 Cyrillic are drawn as empty boxes. [NATIVE.md](docs/NATIVE.md) has the rules it
 is built on, how each one is checked, the measurements and their limits, and

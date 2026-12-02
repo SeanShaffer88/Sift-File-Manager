@@ -78,17 +78,17 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 160 on Linux, 163 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver | std | 164 on Linux, 167 on Windows |
 | `nodeps/fs` | reading directories; one short-lived thread per request | std, core | 14 on Linux, 13 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 63 on Linux, 62 on Windows |
 | `platform` | shell verbs, clipboard, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 13 on Linux, 38 on Windows |
-| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 33 |
+| `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 36 |
 | `.` (`sift-native`) | the command line, `--dump`, and the window | core, fs, platform, render-egui, `eframe`; resgen to build | 12 on Linux, 11 on Windows |
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.2.0, 319 on Linux and 344 on Windows, as CI ran them;
+Counts are as of 1.2.1, 326 on Linux and 351 on Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
 names that are not Unicode on one side; drive letters and shares, the hidden
@@ -206,13 +206,20 @@ shortcut, installs again to see that nothing is rewritten, tries to update and
 to remove while the program is held open, updates, and removes; then does it
 once more through the dialogs, read and answered through the interface a screen
 reader uses. What installing means is also tested on Linux, against a machine
-made of temporary folders. **No person has run it.**
+made of temporary folders. **No report from a person who has run it exists.**
 
-**Not verified by anyone.** How it looks. No person has run this on a Windows
-desktop, and there is no display where it was written. The layout is tested as
-geometry — what is drawn, where, and in which colour role — not as pixels. Treat
-the visual design as unproven. The same goes for the GPU's share of a frame,
-which the harness cannot see.
+**Seen once.** How it looks. There is no display where it was written, and for
+two releases nobody had seen the window. On 2 December 2026 its author ran it
+at a Windows desktop and sent a screenshot: a home folder listed, drawn through
+Vulkan on an NVIDIA graphics card at 100% scale, and laid out as the layout
+says it should be, except that the drive was missing from the address bar.
+That was a rounding error every test had passed over; it is in 1.1.0 and 1.2.0
+and fixed in 1.2.1 ([NATIVE.md](../docs/NATIVE.md), item 19). One picture of
+one folder on one machine is all that is. Nothing in motion has been watched by
+anyone: no key, no click, no opened file, no other display scale. The layout is
+otherwise tested as geometry — what is drawn, where, and in which colour role —
+not as pixels, so treat the visual design as barely proven. The GPU's share of
+a frame is not measured at all; the harness cannot see it.
 
 The toolchain used locally was an unofficial repackaging of Rust 1.100.1, run in
 a sandbox with no network and no access to this repository. Its results are a
