@@ -6,7 +6,7 @@
 //! rather than doing something approximate.
 
 use crate::desktop::{Dialog, RegistryValue, Reply, ShortcutSpec, Shown, UserFolder};
-use sift_core::ports::{ClipboardError, ShellError, ShellVerb};
+use sift_core::ports::{ClipboardError, ClipboardFiles, ShellError, ShellVerb, TrashError, Trashed};
 use sift_core::state::Place;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -57,6 +57,26 @@ pub fn clipboard_set(_text: &str) -> Result<(), ClipboardError> {
 
 pub fn clipboard_get() -> Result<String, ClipboardError> {
     Err(ClipboardError::Unsupported)
+}
+
+pub fn trash(_paths: &[PathBuf]) -> Result<Trashed, TrashError> {
+    Err(TrashError::Unsupported)
+}
+
+pub fn clipboard_set_files(_paths: &[PathBuf], _cut: bool) -> Result<(), ClipboardError> {
+    Err(ClipboardError::Unsupported)
+}
+
+pub fn clipboard_get_files() -> Result<ClipboardFiles, ClipboardError> {
+    Err(ClipboardError::Unsupported)
+}
+
+pub fn clipboard_forget(_paths: &[PathBuf]) -> Result<(), ClipboardError> {
+    Err(ClipboardError::Unsupported)
+}
+
+pub fn rename_no_replace(_from: &Path, _to: &Path) -> io::Result<()> {
+    unsupported()
 }
 
 pub fn attach_parent_console() -> bool {

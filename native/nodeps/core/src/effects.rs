@@ -14,10 +14,10 @@ use crate::view::{compute_order, Model};
 /// feed back into the application. Anything else is returned untouched.
 pub fn perform(effect: Effect, scanner: &dyn Scanner, cancel: &Cancel) -> Result<Event, Effect> {
     match effect {
-        Effect::Load { generation, dir, meta, now_ms, sort, show_hidden } => {
+        Effect::Load { generation, dir, meta, now_ms, sort, filter, show_hidden } => {
             let result = scanner
                 .scan(&dir, cancel)
-                .map(|listing| Box::new(Model::build(listing, &meta, now_ms, sort, show_hidden)));
+                .map(|listing| Box::new(Model::build_filtered(listing, &meta, now_ms, sort, &filter, show_hidden)));
             Ok(Event::Loaded { generation, dir, result })
         }
         Effect::Reorder { generation, data, sort, filter, show_hidden } => {

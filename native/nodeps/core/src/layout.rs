@@ -276,8 +276,28 @@ impl<'a> Painter<'a, '_> {
             self.icon(row.kind, c_name.x, cy, icon_color, bg, m.rows);
 
             let name_x = c_name.x + 24.0;
-            let name = fit(self.tm, &row.name, 13.0, c_name.right() - 8.0 - name_x);
-            self.scene.text(Point::new(name_x, cy), name, 13.0, t.text, Align::Left, c_name.intersect(r));
+            let renaming = match &app.mode {
+                Mode::Rename(rename) if rename.pos == pos => Some(&rename.field),
+                _ => None,
+            };
+            if let Some(field) = renaming {
+                // The name is typed over where it stands: a field the width of
+                // the name column, drawn over the row and clipped with it.
+                let cell = Rect::new(name_x - 6.0, y + 2.0, (c_name.right() - 4.0 - (name_x - 6.0)).max(0.0), ROW_H - 4.0);
+                let shown = cell.intersect(m.rows);
+                if !shown.is_empty() {
+                    self.clipped(cell, t.field, 4.0, m.rows);
+                    if shown == cell {
+                        self.scene.outline(cell, t.accent);
+                        let inner = Rect::new(cell.x + 6.0, cell.y, (cell.w - 12.0).max(0.0), cell.h);
+                        self.field(inner, field, 13.0, "");
+                    }
+                    self.hits.push(shown, Hit::RenameBox);
+                }
+            } else {
+                let name = fit(self.tm, &row.name, 13.0, c_name.right() - 8.0 - name_x);
+                self.scene.text(Point::new(name_x, cy), name, 13.0, t.text, Align::Left, c_name.intersect(r));
+            }
             self.scene.text(
                 Point::new(c_size.right() - 8.0, cy),
                 row.size_text.as_str(),
@@ -726,19 +746,14 @@ impl<'a> Painter<'a, '_> {
         let left = Rect::new(s.x, s.y, s.w * 0.6, s.h);
         let right = Rect::new(s.x + s.w * 0.6, s.y, s.w * 0.4, s.h);
 
-        let mut x = s.x + 12.0;
-        self.scene.text(Point::new(x, cy), app.summary.as_str(), 11.5, t.text_dim, Align::Left, left);
-        if !app.selection_summary.is_empty() {
-            x += text_width(self.tm, &app.summary, 11.5) + 14.0;
-            self.scene.text(Point::new(x, cy), app.selection_summary.as_str(), 11.5, t.text, Align::Left, left);
-        }
-
         let loading = match &app.load {
             Load::Loading { since_ms, .. } => app.now_ms - since_ms >= LOADING_NOTICE_MS,
             _ => false,
         };
-        let (text, color): (&'a str, Color) = match &app.status {
-            Some(st) => (
+        // A message wins the space for as long as it lasts; under it is the
+        // operation that is running; under that, where things stand.
+        let (text, color): (&'a str, Color) = match (&app.status, &app.activity) {
+            (Some(st), _) => (
                 st.text.as_str(),
                 match st.level {
                     Level::Info => t.text_dim,
@@ -746,11 +761,50 @@ impl<'a> Painter<'a, '_> {
                     Level::Error => t.error,
                 },
             ),
-            None if loading => ("Loading\u{2026}", t.text_dim),
-            None => (app.backend.as_str(), t.text_faint),
+            (None, Some(activity)) => (activity.text.as_str(), t.text),
+            (None, None) if loading => ("Loading\u{2026}", t.text_dim),
+            (None, None) => (app.backend.as_str(), t.text_faint),
         };
-        let text = fit(self.tm, text, 11.5, right.w - 24.0);
-        self.scene.text(Point::new(s.right() - 12.0, cy), text, 11.5, color, Align::Right, right);
+        let mut edge = s.right() - 12.0;
+        if let Some(activity) = &app.activity {
+            // How far along it is, as a line along the top of the bar. Whole
+            // width while that is not known, so that it is at least seen.
+            let part = activity.fraction.unwrap_or(1.0).clamp(0.0, 1.0);
+            let line = if activity.fraction.is_some() { t.accent } else { t.accent.alpha(90) };
+            self.scene.rect(Rect::new(s.x, s.y, s.w * part, 2.0), line);
+            if app.can(Command::StopOperation) {
+                // A button for it, there for as long as it can be stopped,
+                // whatever the text beside it is saying at the moment.
+                const LABEL: &str = "Stop";
+                let w = text_width(self.tm, LABEL, 11.5) + 18.0;
+                let button = Rect::new(s.right() - 8.0 - w, s.y + 4.0, w, (s.h - 7.0).max(0.0));
+                if button.x > right.x && !button.is_empty() {
+                    let fill = if self.hover(button) { t.hover } else { t.field };
+                    self.scene.rounded(button, fill, 4.0);
+                    self.scene.text(Point::new(button.center_x(), cy), LABEL, 11.5, t.text, Align::Center, button);
+                    self.hits.push(button, Hit::Button(Command::StopOperation));
+                    edge = button.x - 10.0;
+                }
+            }
+        }
+        // What is said normally sits in the right of the bar, beside the
+        // counts. Something too long for that is given the whole bar and the
+        // counts give way: a sentence cut off before it has said what went
+        // wrong is worth less than knowing how many files there are.
+        let beside = edge - right.x - 12.0;
+        let whole = edge - s.x - 12.0;
+        let roomy = text_width(self.tm, text, 11.5) > beside;
+        if !roomy {
+            let mut x = s.x + 12.0;
+            self.scene.text(Point::new(x, cy), app.summary.as_str(), 11.5, t.text_dim, Align::Left, left);
+            if !app.selection_summary.is_empty() {
+                x += text_width(self.tm, &app.summary, 11.5) + 14.0;
+                self.scene.text(Point::new(x, cy), app.selection_summary.as_str(), 11.5, t.text, Align::Left, left);
+            }
+        }
+        let (room, clip) = if roomy { (whole, s) } else { (beside, right) };
+        let text = fit(self.tm, text, 11.5, room);
+        self.scene.text(Point::new(edge, cy), text, 11.5, color, Align::Right, clip);
     }
 
     /// The last few log records and the frame-time line, over the list.

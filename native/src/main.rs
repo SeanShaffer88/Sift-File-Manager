@@ -16,15 +16,14 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+mod backends;
 mod cli;
 
 use cli::{Args, Invocation};
-use sift_core::driver::{Backend, Driver, Wake};
+use sift_core::driver::{Driver, Wake};
 use sift_core::meta::Metadata;
 use sift_core::state::{Event, Level};
-use sift_fs::{StdScanner, Workers};
 use sift_platform::desktop::{self, Dialog, Dismiss, Icon};
-use sift_platform::Platform;
 use sift_render_egui::Frontend;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -176,11 +175,7 @@ fn open_window(args: &Args, meta: Metadata, profile_problem: Option<String>) -> 
             // window to come and collect the result.
             let ctx = cc.egui_ctx.clone();
             let wake: Wake = Arc::new(move || ctx.request_repaint());
-            let backends: Vec<Box<dyn Backend>> = vec![
-                Box::new(Workers::new(Arc::new(StdScanner), Arc::clone(&wake))),
-                Box::new(Platform::new(wake)),
-            ];
-            let mut driver = Driver::new(cfg, backends);
+            let mut driver = Driver::new(cfg, backends::all(wake));
 
             // What the frames are drawn with, for the diagnostics panel.
             if let Some(state) = &cc.wgpu_render_state {

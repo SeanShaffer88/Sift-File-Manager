@@ -218,6 +218,118 @@ impl fmt::Display for ClipboardError {
 
 impl std::error::Error for ClipboardError {}
 
+/// A list of files on the clipboard, the way Explorer puts one there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClipboardFiles {
+    pub paths: Vec<PathBuf>,
+    /// Whether they were cut rather than copied: pasting should move them.
+    pub cut: bool,
+}
+
+/// How a request to the Recycle Bin ended, once the system had taken it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Trashed {
+    /// How many of the items are gone from where they were, each with the
+    /// system's word that it went to the Recycle Bin.
+    pub recycled: usize,
+    /// Why that is not all of them, if it is not: the first reason met.
+    pub stopped_by: Option<TrashError>,
+}
+
+/// Why items could not be moved to the Recycle Bin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrashError {
+    /// A path Windows would not take as it is written: one that is not a full
+    /// path, or whose name it would take for another
+    /// ([`misread_by_windows`](crate::ops::misread_by_windows)). Acting on it
+    /// could act on something else, so it is never handed over.
+    UnsafePath { path: PathBuf },
+    /// Windows was about to delete this outright instead of recycling it: it
+    /// is too large for the Recycle Bin, or on a drive that has none. It was
+    /// stopped, and so was everything after it.
+    NoBin { path: PathBuf },
+    /// Windows reported this deleted and did not report where in the Recycle
+    /// Bin it went. That is said as it is, and not counted as a success.
+    Unconfirmed { path: PathBuf },
+    /// This one item could not be moved, with the code Windows gave.
+    Item { path: PathBuf, code: i32 },
+    /// This build has no Recycle Bin for the platform it is running on.
+    Unsupported,
+    /// Nothing that can reach the Recycle Bin is attached to the application.
+    NotAttached,
+    /// The worker that makes the call could not be started.
+    WorkerGone,
+    /// Too many earlier requests are still waiting on the system.
+    Overloaded { in_flight: usize },
+    /// The call failed inside Sift itself. A bug, reported rather than swallowed.
+    Panicked { message: String },
+    /// Any other failure, with the code the operating system returned.
+    Os { code: i32 },
+}
+
+impl fmt::Display for TrashError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TrashError::UnsafePath { path } => {
+                write!(f, "{} is not a path Windows takes as it is written, so it was left alone", path.display())
+            }
+            TrashError::NoBin { path } => {
+                write!(f, "{} cannot go to the Recycle Bin, and nothing is deleted outright", leaf(path))
+            }
+            TrashError::Unconfirmed { path } => {
+                write!(f, "{} is gone, but Windows did not say it went to the Recycle Bin", leaf(path))
+            }
+            TrashError::Item { path, code } => write!(f, "{}: {}", leaf(path), item_reason(*code)),
+            TrashError::Unsupported => write!(f, "the Recycle Bin is only available on Windows"),
+            TrashError::NotAttached => write!(f, "nothing that can reach the Recycle Bin is attached"),
+            TrashError::WorkerGone => write!(f, "the worker for it could not be started"),
+            TrashError::Overloaded { in_flight } => {
+                write!(f, "{in_flight} earlier requests are still waiting on the system")
+            }
+            TrashError::Panicked { message } => write!(f, "internal error: {message}"),
+            TrashError::Os { code } => write!(f, "the shell reported error {}", os_code(*code)),
+        }
+    }
+}
+
+impl TrashError {
+    /// The path this is about, when it is about one. Messages give only its
+    /// name, and a long name shortened; this is the whole of it, for the log.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            TrashError::UnsafePath { path }
+            | TrashError::NoBin { path }
+            | TrashError::Unconfirmed { path }
+            | TrashError::Item { path, .. } => Some(path),
+            _ => None,
+        }
+    }
+}
+
+impl std::error::Error for TrashError {}
+
+/// The name a path ends in, for a message short enough for the status bar.
+fn leaf(path: &Path) -> String {
+    crate::paths::name_for_message(path)
+}
+
+/// Why one item could not be moved, in words where the code is a common one.
+fn item_reason(code: i32) -> String {
+    match code as u32 {
+        // Nothing was reported, and it is still there.
+        0 => "it was not moved, and Windows did not say why".to_string(),
+        // Results that wrap a Win32 code (0x8007 and then the code), and the
+        // shell's own codes for the same things (0x8027 and a number).
+        0x8007_0002 | 0x8007_0003 => "it no longer exists".to_string(),
+        0x8007_0005 | 0x8027_0021 => "access denied".to_string(),
+        0x8007_0020 | 0x8007_0021 | 0x8027_0027 => "it is in use by another program".to_string(),
+        0x8027_0037 => "it is too large for the Recycle Bin".to_string(),
+        0x8027_0038 => "its path is too long for the Recycle Bin".to_string(),
+        0x8027_0035 | 0x8027_0036 | 0x8027_003A => "the Recycle Bin could not take it".to_string(),
+        _ => format!("the shell reported error {}", os_code(code)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +388,34 @@ mod tests {
         assert_eq!(e.to_string(), "internal error: index out of bounds");
         let e = ClipboardError::Overloaded { in_flight: 16 };
         assert_eq!(e.to_string(), "16 earlier requests are still waiting on the system");
+    }
+
+    #[test]
+    fn what_the_recycle_bin_did_not_take_is_named_with_the_reason() {
+        let e = TrashError::UnsafePath { path: PathBuf::from("relative/name.txt") };
+        assert_eq!(e.to_string(), "relative/name.txt is not a path Windows takes as it is written, so it was left alone");
+        let e = TrashError::NoBin { path: PathBuf::from("/share/films/big.iso") };
+        assert_eq!(e.to_string(), "big.iso cannot go to the Recycle Bin, and nothing is deleted outright");
+        let e = TrashError::Unconfirmed { path: PathBuf::from("/share/gone.txt") };
+        assert_eq!(e.to_string(), "gone.txt is gone, but Windows did not say it went to the Recycle Bin");
+        assert_eq!(TrashError::Os { code: 120 }.to_string(), "the shell reported error 120");
+
+        // One item, with the code Windows gave: in words where the code is a
+        // common one, and as the code where it is not.
+        let item = |code: u32| TrashError::Item {
+            path: PathBuf::from("/w/report.docx"),
+            code: i32::from_ne_bytes(code.to_ne_bytes()),
+        };
+        assert_eq!(item(0x8007_0020).to_string(), "report.docx: it is in use by another program");
+        assert_eq!(item(0x8007_0005).to_string(), "report.docx: access denied");
+        assert_eq!(item(0x8007_0002).to_string(), "report.docx: it no longer exists");
+        assert_eq!(item(0x8027_0000).to_string(), "report.docx: the shell reported error 0x80270000");
+        // The shell's own codes for what the Recycle Bin will not hold.
+        assert_eq!(item(0x8027_0037).to_string(), "report.docx: it is too large for the Recycle Bin");
+        assert_eq!(item(0x8027_0038).to_string(), "report.docx: its path is too long for the Recycle Bin");
+        assert_eq!(item(0x8027_003A).to_string(), "report.docx: the Recycle Bin could not take it");
+        assert_eq!(item(0x8027_0027).to_string(), "report.docx: it is in use by another program");
+        assert_eq!(item(0).to_string(), "report.docx: it was not moved, and Windows did not say why");
     }
 
     #[test]

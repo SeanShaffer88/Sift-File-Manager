@@ -23,7 +23,8 @@
 use crate::command::Command;
 use crate::input::InputEvent;
 use crate::layout::{self, Frame};
-use crate::ports::{ClipboardError, ScanError, ShellError};
+use crate::ops::{OpError, Outcome};
+use crate::ports::{ClipboardError, ScanError, ShellError, TrashError};
 use crate::scene::{Cursor, Hit, HitMap, Scene, TextMeasure};
 use crate::state::{App, Config, Effect, Event};
 use crate::theme::Theme;
@@ -176,21 +177,32 @@ impl Driver {
                 match self.refuse(effect) {
                     // The answer may itself ask for something; that goes to the
                     // back of the queue, inside the same budget.
-                    Some(ev) => {
+                    Refusal::Answer(ev) => {
                         let more = self.app.event(ev);
                         self.pending.extend(more);
                     }
-                    None => self.quit = true,
+                    Refusal::Quit => self.quit = true,
+                    Refusal::Nothing => {}
                 }
             }
         }
     }
 
-    /// The failure to report for an effect no backend performs, or `None` for
-    /// the one effect the driver handles itself: quitting.
-    fn refuse(&self, effect: Effect) -> Option<Event> {
-        Some(match effect {
-            Effect::Quit => return None,
+    /// What to do about an effect no backend performs: report the failure for
+    /// its kind, in all cases but two. Quitting is the driver's own to do; and
+    /// a request to stop an operation that nothing is running has no answer
+    /// to give, because the operation's own answer is the answer.
+    fn refuse(&self, effect: Effect) -> Refusal {
+        Refusal::Answer(match effect {
+            Effect::Quit => return Refusal::Quit,
+            Effect::StopOp { .. } => return Refusal::Nothing,
+            Effect::FileOp { id, .. } => Event::OpDone { id, outcome: Outcome::refused(OpError::NotAttached) },
+            Effect::Trash { id, .. } => Event::Trashed { id, result: Err(TrashError::NotAttached) },
+            Effect::CopyFiles { paths, cut } => {
+                Event::FilesCopied { count: paths.len(), cut, result: Err(ClipboardError::NotAttached) }
+            }
+            Effect::ReadClipboardFiles => Event::ClipboardFiles(Err(ClipboardError::NotAttached)),
+            Effect::ForgetCut { .. } => Event::CutForgotten(Err(ClipboardError::NotAttached)),
             Effect::Load { generation, dir, .. } => {
                 let error = ScanError::Io {
                     path: dir.clone(),
@@ -210,6 +222,13 @@ impl Driver {
             Effect::ReadClipboard => Event::Clipboard(Err(ClipboardError::NotAttached)),
         })
     }
+}
+
+/// What the driver does with an effect nobody took.
+enum Refusal {
+    Answer(Event),
+    Quit,
+    Nothing,
 }
 
 impl std::fmt::Debug for Driver {
@@ -296,6 +315,7 @@ mod tests {
                 meta: Arc::new(Metadata::default()),
                 now_ms: 0,
                 sort: Sort::default(),
+                filter: String::new(),
                 show_hidden: false,
             },
             Effect::Reorder {
@@ -309,13 +329,25 @@ mod tests {
             Effect::Shell { verb: ShellVerb::Reveal, path: PathBuf::from("/x/y") },
             Effect::CopyText("x".to_string()),
             Effect::ReadClipboard,
+            Effect::FileOp {
+                id: 7,
+                request: crate::ops::Request::NewFolder { dir: PathBuf::from("/x"), name: "n".to_string() },
+            },
+            Effect::Trash { id: 8, paths: vec![PathBuf::from("/x/y")] },
+            Effect::CopyFiles { paths: vec![PathBuf::from("/x/y")], cut: true },
+            Effect::ReadClipboardFiles,
+            Effect::ForgetCut { paths: vec![PathBuf::from("/w/a")] },
         ];
         for effect in effects {
             let label = format!("{effect:?}");
-            let event = d.refuse(effect).unwrap_or_else(|| panic!("{label} must be answered"));
+            let Refusal::Answer(event) = d.refuse(effect) else {
+                panic!("{label} must be answered");
+            };
             let follow_up = d.app.event(event);
             assert!(follow_up.is_empty(), "{label} was answered with {follow_up:?}");
         }
-        assert!(d.refuse(Effect::Quit).is_none(), "quitting is handled, not refused");
+        assert!(matches!(d.refuse(Effect::Quit), Refusal::Quit), "quitting is handled, not refused");
+        // Its answer is the answer of the operation it was about.
+        assert!(matches!(d.refuse(Effect::StopOp { id: 7 }), Refusal::Nothing));
     }
 }

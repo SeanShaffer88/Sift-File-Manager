@@ -143,6 +143,19 @@ pub fn check_name(name: &str, rules: NameRules) -> Result<(), NameError> {
     Ok(())
 }
 
+/// Whether Windows, handed a path that ends in `name`, would act on something
+/// else.
+///
+/// It drops a dot or a space from the end of a name without a word, and takes
+/// a device's name for the device. Windows' own tools cannot make such names,
+/// but other systems can and do, and a folder may hold `report` and `report.`
+/// side by side. Asked to rename, move or delete the second, Windows would do
+/// it to the first. So on Windows nothing is done to a name like this at all:
+/// it is refused, and said.
+pub fn misread_by_windows(name: &str) -> bool {
+    name.ends_with('.') || name.ends_with(' ') || is_device(name)
+}
+
 /// How many bytes of `name` come before its extension. A folder has no
 /// extension, and neither does a name that is nothing but one (`.gitignore`).
 ///
@@ -245,6 +258,9 @@ pub enum OpError {
     OriginalKept { path: PathBuf, message: String },
     /// No free name was found for it after [`MAX_NAME_ATTEMPTS`] tries.
     NoFreeName { path: PathBuf },
+    /// Its name is one Windows would take for another
+    /// ([`misread_by_windows`]), so nothing was done to it.
+    Unaddressable { path: PathBuf },
     /// Any other operating-system failure, with its kind kept.
     Io { path: PathBuf, kind: io::ErrorKind, message: String },
     /// Nothing that performs file operations is attached to the application.
@@ -279,6 +295,7 @@ impl OpError {
             | OpError::NotAFile { path }
             | OpError::OriginalKept { path, .. }
             | OpError::NoFreeName { path }
+            | OpError::Unaddressable { path }
             | OpError::Io { path, .. } => Some(path),
             OpError::BadName { .. } | OpError::NotAttached | OpError::WorkerGone | OpError::Panicked { .. } => None,
         }
@@ -299,6 +316,9 @@ impl OpError {
                 format!("it was copied, but the original could not be removed ({message})")
             }
             OpError::NoFreeName { .. } => "no free name could be found for it".to_string(),
+            OpError::Unaddressable { .. } => {
+                "Windows would take its name for another, so it was left alone".to_string()
+            }
             OpError::Io { message, .. } => message.clone(),
             OpError::NotAttached => "nothing that performs file operations is attached".to_string(),
             OpError::WorkerGone => "the worker for it could not be started".to_string(),
@@ -405,6 +425,23 @@ mod tests {
         // 255 units, not 255 bytes: these are three bytes each.
         assert_eq!(check_name(&"日".repeat(255), w), Ok(()));
         assert_eq!(check_name(&"日".repeat(256), w), Err(NameError::TooLong));
+    }
+
+    #[test]
+    fn names_windows_would_take_for_another_are_recognised() {
+        for name in ["report.", "report ", "report. ", "a.txt.", "NUL", "nul.txt", "COM1", "aux", "..."] {
+            assert!(misread_by_windows(name), "{name:?}");
+        }
+        for name in ["report", "report.txt", ".gitignore", " leading", "a.b", "null", "COM10", "日本語"] {
+            assert!(!misread_by_windows(name), "{name:?}");
+        }
+        // Every such name is one that could not be given to a new file either.
+        for name in ["report.", "report ", "NUL", "nul.txt"] {
+            assert!(check_name(name, NameRules::Windows).is_err(), "{name:?}");
+        }
+        let e = OpError::Unaddressable { path: PathBuf::from("/w/report.") };
+        assert_eq!(e.reason(), "Windows would take its name for another, so it was left alone");
+        assert_eq!(e.path(), Some(Path::new("/w/report.")));
     }
 
     #[test]

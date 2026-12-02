@@ -91,6 +91,7 @@ fn load(generation: u64, dir: &Path) -> Effect {
         meta: Arc::new(Metadata::default()),
         now_ms: 1_796_116_545_509,
         sort: Sort::default(),
+        filter: String::new(),
         show_hidden: true,
     }
 }

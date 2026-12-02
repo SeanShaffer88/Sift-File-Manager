@@ -102,6 +102,8 @@ pub enum Hit {
     /// The empty part of the address bar: click to type a path.
     PathBar,
     FilterBox,
+    /// The field over a row whose name is being typed.
+    RenameBox,
     ScrollThumb,
     ScrollTrack,
     /// A palette result, by index.
@@ -124,7 +126,7 @@ pub enum Cursor {
 impl Hit {
     pub fn cursor(self) -> Cursor {
         match self {
-            Hit::PathBar | Hit::FilterBox => Cursor::Text,
+            Hit::PathBar | Hit::FilterBox | Hit::RenameBox => Cursor::Text,
             _ => Cursor::Arrow,
         }
     }

@@ -9,7 +9,7 @@
 
 use crate::{Native, System};
 use sift_core::driver::{Backend, Wake};
-use sift_core::ports::{ClipboardError, ShellError, ShellVerb};
+use sift_core::ports::{ClipboardError, ShellError, ShellVerb, TrashError};
 use sift_core::state::{Effect, Event};
 use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -36,6 +36,10 @@ enum Request {
     Shell { verb: ShellVerb, path: PathBuf },
     Copy(String),
     Paste,
+    Trash { id: u64, paths: Vec<PathBuf> },
+    CopyFiles { paths: Vec<PathBuf>, cut: bool },
+    PasteFiles,
+    ForgetCut { paths: Vec<PathBuf> },
 }
 
 /// Why a request was never put to the system.
@@ -56,6 +60,13 @@ impl Unstarted {
         match self {
             Unstarted::Overloaded(in_flight) => ClipboardError::Overloaded { in_flight: *in_flight },
             Unstarted::NoThread => ClipboardError::WorkerGone,
+        }
+    }
+
+    fn trash(&self) -> TrashError {
+        match self {
+            Unstarted::Overloaded(in_flight) => TrashError::Overloaded { in_flight: *in_flight },
+            Unstarted::NoThread => TrashError::WorkerGone,
         }
     }
 }
@@ -81,6 +92,10 @@ impl Request {
             Effect::Shell { verb, path } => Ok(Request::Shell { verb, path }),
             Effect::CopyText(text) => Ok(Request::Copy(text)),
             Effect::ReadClipboard => Ok(Request::Paste),
+            Effect::Trash { id, paths } => Ok(Request::Trash { id, paths }),
+            Effect::CopyFiles { paths, cut } => Ok(Request::CopyFiles { paths, cut }),
+            Effect::ReadClipboardFiles => Ok(Request::PasteFiles),
+            Effect::ForgetCut { paths } => Ok(Request::ForgetCut { paths }),
             other => Err(other),
         }
     }
@@ -93,6 +108,12 @@ impl Request {
             }
             Request::Copy(_) => Event::Copied(Err(why.clipboard())),
             Request::Paste => Event::Clipboard(Err(why.clipboard())),
+            Request::Trash { id, .. } => Event::Trashed { id: *id, result: Err(why.trash()) },
+            Request::CopyFiles { paths, cut } => {
+                Event::FilesCopied { count: paths.len(), cut: *cut, result: Err(why.clipboard()) }
+            }
+            Request::PasteFiles => Event::ClipboardFiles(Err(why.clipboard())),
+            Request::ForgetCut { .. } => Event::CutForgotten(Err(why.clipboard())),
         }
     }
 
@@ -110,6 +131,27 @@ impl Request {
             ),
             Request::Paste => Event::Clipboard(
                 guarded(|| system.clipboard_get())
+                    .unwrap_or_else(|message| Err(ClipboardError::Panicked { message })),
+            ),
+            Request::Trash { id, paths } => {
+                // How far a call that fell over had got is not known, and the
+                // answer says so: `Panicked` is the one failure after which
+                // the application looks at the folder again.
+                let result = guarded(|| system.trash(&paths))
+                    .unwrap_or_else(|message| Err(TrashError::Panicked { message }));
+                Event::Trashed { id, result }
+            }
+            Request::CopyFiles { paths, cut } => {
+                let result = guarded(|| system.clipboard_set_files(&paths, cut))
+                    .unwrap_or_else(|message| Err(ClipboardError::Panicked { message }));
+                Event::FilesCopied { count: paths.len(), cut, result }
+            }
+            Request::PasteFiles => Event::ClipboardFiles(
+                guarded(|| system.clipboard_get_files())
+                    .unwrap_or_else(|message| Err(ClipboardError::Panicked { message })),
+            ),
+            Request::ForgetCut { paths } => Event::CutForgotten(
+                guarded(|| system.clipboard_forget(&paths))
                     .unwrap_or_else(|message| Err(ClipboardError::Panicked { message })),
             ),
         }
@@ -161,8 +203,9 @@ impl Backend for Platform {
         "shell"
     }
 
-    /// Start `effect` if it is one this crate performs: a shell verb or a
-    /// clipboard operation. Anything else is handed back.
+    /// Start `effect` if it is one this crate performs: a shell verb, a
+    /// clipboard operation or a move to the Recycle Bin. Anything else is
+    /// handed back.
     fn submit(&mut self, effect: Effect) -> Option<Effect> {
         let request = match Request::from_effect(effect) {
             Ok(request) => request,

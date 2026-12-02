@@ -843,7 +843,8 @@ fn a_crumb_the_bar_has_no_room_for_is_shortened_not_spilled() {
 fn pasting_goes_through_the_clipboard_effect_into_the_focused_field() {
     let mut h = at_w();
     h.key(CTRL, Key::Char('V'));
-    assert!(h.outbox.is_empty(), "nothing to paste into while the list has the keyboard");
+    assert_eq!(h.outbox, vec![Effect::ReadClipboardFiles], "in the list, pasting is about files, not text");
+    h.outbox.clear();
 
     h.key(CTRL, Key::Char('L'));
     h.key(CTRL, Key::Char('V'));

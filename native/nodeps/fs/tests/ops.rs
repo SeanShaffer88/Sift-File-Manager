@@ -748,6 +748,83 @@ mod on_unix {
         clean(&copy(&[a], &dest));
         assert_eq!(fs::read(t.at("to").join(name)).expect("read by the same bytes"), b"latin-1");
     }
+
+    // ---- names Windows would take for another --------------------------------------
+    //
+    // Here such names can be made, which they cannot on Windows itself, so
+    // this is where what a Windows build refuses is tested: the same code,
+    // held to Windows' rules.
+
+    fn as_windows(request: &Request, rename: RenameFn) -> Outcome {
+        use sift_core::ops::NameRules;
+        sift_fs::ops::run_under(request, rename, &Cancel::new(), &mut |_| {}, Duration::ZERO, NameRules::Windows)
+    }
+
+    fn transfer(kind: TransferKind, sources: &[PathBuf], dest: &Path) -> Request {
+        Request::Transfer { kind, sources: sources.to_vec(), dest: dest.to_path_buf() }
+    }
+
+    #[test]
+    fn under_windows_rules_a_name_it_would_misread_is_left_alone() {
+        let t = Tree::new("misread");
+        t.file("from/report", b"the neighbour");
+        let dotted = t.file("from/report.", b"the one that was asked for");
+        let spaced = t.file("from/notes ", b"ends in a space");
+        let device = t.file("from/NUL.txt", b"a device's name");
+        let dest = t.dir("to");
+        let before = t.listing();
+
+        for source in [&dotted, &spaced, &device] {
+            for kind in [TransferKind::Copy, TransferKind::Move] {
+                let out = as_windows(&transfer(kind, &[source.clone()], &dest), rename_checked);
+                assert_eq!(out.failures, vec![OpError::Unaddressable { path: source.clone() }], "{kind:?}");
+                assert_eq!((out.failed, out.created.len(), out.untouched), (1, 0, 0));
+            }
+            let out = as_windows(&Request::Rename { path: source.clone(), to: "final.txt".into() }, rename_checked);
+            assert_eq!(out.failures, vec![OpError::Unaddressable { path: source.clone() }]);
+        }
+        assert_eq!(t.listing(), before, "nothing was made, moved or renamed");
+        assert_eq!(t.read("from/report"), "the neighbour");
+
+        // The neighbour is an ordinary name and is not held back by it.
+        let out = as_windows(&transfer(TransferKind::Copy, &[t.at("from/report")], &dest), rename_checked);
+        clean(&out);
+        assert_eq!(t.read("to/report"), "the neighbour");
+
+        // And under this system's own rules a name is a name.
+        clean(&copy(&[dotted], &dest));
+        assert_eq!(t.read("to/report."), "the one that was asked for");
+    }
+
+    #[test]
+    fn a_folder_holding_such_a_name_is_copied_without_it_and_is_never_moved_away_from_it() {
+        let t = Tree::new("misread-inside");
+        t.file("from/box/report", b"the neighbour");
+        t.file("from/box/report.", b"dotted");
+        t.file("from/box/inner/notes ", b"spaced");
+        t.file("from/box/ok.txt", b"fine");
+        let original = t.inside("from");
+
+        let dest = t.dir("to");
+        let out = as_windows(&transfer(TransferKind::Copy, &[t.at("from/box")], &dest), rename_checked);
+        assert_eq!(out.created, vec![t.at("to/box")]);
+        assert_eq!(out.failed, 2, "{:?}", out.failures);
+        let mut refused: Vec<PathBuf> = out.failures.iter().filter_map(|e| e.path().map(Path::to_path_buf)).collect();
+        refused.sort();
+        assert_eq!(refused, vec![t.at("from/box/inner/notes "), t.at("from/box/report.")]);
+        assert!(out.failures.iter().all(|e| matches!(e, OpError::Unaddressable { .. })));
+        assert_eq!(t.inside("to"), ["to/box/", "to/box/inner/", "to/box/ok.txt", "to/box/report"]);
+        assert_eq!(t.inside("from"), original);
+
+        // A move to another drive copies what it can, and then removes
+        // nothing: part of the folder did not arrive, so all of it stays.
+        let away = t.dir("away");
+        let out = as_windows(&transfer(TransferKind::Move, &[t.at("from/box")], &away), other_drive);
+        assert_eq!(out.failed, 2, "{:?}", out.failures);
+        assert_eq!(t.inside("from"), original, "the original is whole");
+        assert_eq!(t.read("from/box/report."), "dotted");
+        assert_eq!(t.read("from/box/report"), "the neighbour");
+    }
 }
 
 #[cfg(windows)]
@@ -795,5 +872,51 @@ mod on_windows {
         let away = t.dir("away");
         clean(&move_across(&[a], &away));
         assert_eq!(fs::read_to_string(stream(&t.at("away/setup.exe"))).expect("the moved file's mark"), mark);
+    }
+
+    /// A folder can hold `report` and `report.` side by side: another system
+    /// made the second, or a program that names files the long way. Windows,
+    /// handed `…\report.`, acts on `…\report`. So nothing is done to it.
+    #[test]
+    fn a_name_windows_would_take_for_its_neighbour_is_refused_and_the_neighbour_is_untouched() {
+        let t = Tree::new("neighbour");
+        let from = t.dir("from");
+        let dest = t.dir("to");
+        t.file("from/report", b"the neighbour");
+        // The long form of the path is taken as it is written, which is the
+        // only way to make such a name here.
+        let exact = fs::canonicalize(&from).expect("the folder's long form");
+        assert!(exact.to_string_lossy().starts_with(r"\\?\"), "{}", exact.display());
+        fs::write(exact.join("report."), b"dotted").expect("a name ending in a dot, made the long way");
+        let listed = || {
+            let mut names: Vec<String> =
+                fs::read_dir(&from).expect("list").flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(listed(), ["report", "report."], "the folder lists both");
+
+        // What Sift would be asked with: the folder's path and the listed name.
+        let dotted = from.join("report.");
+        for kind in [TransferKind::Copy, TransferKind::Move] {
+            let request = Request::Transfer { kind, sources: vec![dotted.clone()], dest: dest.clone() };
+            let out = go(&request);
+            assert_eq!(out.failures, vec![OpError::Unaddressable { path: dotted.clone() }], "{kind:?}");
+            assert!(out.created.is_empty());
+        }
+        let out = go(&Request::Rename { path: dotted.clone(), to: "final.txt".into() });
+        assert_eq!(out.failures, vec![OpError::Unaddressable { path: dotted.clone() }]);
+
+        assert_eq!(listed(), ["report", "report."], "both are where they were");
+        assert_eq!(t.read("from/report"), "the neighbour");
+        assert_eq!(fs::read(exact.join("report.")).expect("read the long way"), b"dotted");
+        assert!(t.inside("to").is_empty(), "{:?}", t.inside("to"));
+
+        // Moving the folder they are in to another drive leaves all of it.
+        let away = t.dir("away");
+        let out = move_across(&[from.clone()], &away);
+        assert_eq!(out.failed, 1, "{:?}", out.failures);
+        assert_eq!(listed(), ["report", "report."]);
+        assert_eq!(fs::read(exact.join("report.")).expect("read the long way"), b"dotted");
     }
 }

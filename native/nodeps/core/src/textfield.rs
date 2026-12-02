@@ -137,6 +137,19 @@ impl TextField {
         self.cursor = self.text.len();
     }
 
+    /// Select the bytes from `from` to `to`, leaving the cursor at `to`. Both
+    /// are brought back inside the text and onto character boundaries.
+    pub fn select(&mut self, from: usize, to: usize) {
+        let snap = |mut at: usize| {
+            at = at.min(self.text.len());
+            while !self.text.is_char_boundary(at) {
+                at -= 1;
+            }
+            at
+        };
+        (self.anchor, self.cursor) = (snap(from), snap(to));
+    }
+
     /// Apply an editing key. Returns whether the key was an editing key at all,
     /// so the caller knows whether to look for a command instead.
     pub fn key(&mut self, key: Key, mods: Mods) -> bool {
@@ -302,6 +315,21 @@ mod tests {
         assert_eq!(f.text(), "C:\\tmp");
         f.insert("\t");
         assert_eq!(f.text(), "C:\\tmp");
+    }
+
+    #[test]
+    fn part_of_the_text_can_be_selected_and_typed_over() {
+        let mut f = TextField::new("report.pdf");
+        f.select(0, 6);
+        assert_eq!((f.selection(), f.cursor()), (Some((0, 6)), 6));
+        f.insert("summary");
+        assert_eq!(f.text(), "summary.pdf");
+        // Out of range, or inside a character, is brought back to somewhere valid.
+        let mut f = TextField::new("日本.txt");
+        f.select(1, 400);
+        assert_eq!(f.selection(), Some((0, "日本.txt".len())));
+        f.select(3, 3);
+        assert_eq!(f.selection(), None);
     }
 
     #[test]

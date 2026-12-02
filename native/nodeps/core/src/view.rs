@@ -354,6 +354,11 @@ pub(crate) fn prefix_matches(name: &str, needle: &str) -> bool {
     name.to_lowercase().starts_with(needle)
 }
 
+/// Whether an entry called `name` would be shown under `filter`, as typed.
+pub fn matches_filter(name: &str, filter: &str) -> bool {
+    name_matches(name, &filter.to_lowercase())
+}
+
 /// The display order for a sort, a filter and the hidden-files switch: indices into
 /// `data.entries`. Pure, so the same function serves the UI thread for small
 /// folders and a worker for large ones.
@@ -414,9 +419,22 @@ impl Model {
         sort: Sort,
         show_hidden: bool,
     ) -> Model {
+        Model::build_filtered(listing, meta, now_ms, sort, "", show_hidden)
+    }
+
+    /// [`Model::build`] with a filter already on: for a folder that is being
+    /// read again and should come back showing what it showed.
+    pub fn build_filtered(
+        listing: Listing,
+        meta: &Metadata,
+        now_ms: i64,
+        sort: Sort,
+        filter: &str,
+        show_hidden: bool,
+    ) -> Model {
         let data = Arc::new(ListingData::build(listing, meta, now_ms));
-        let order = compute_order(&data, sort, "", show_hidden);
-        Model { data, order, sort, filter: String::new(), show_hidden }
+        let order = compute_order(&data, sort, filter, show_hidden);
+        Model { data, order, sort, filter: filter.to_string(), show_hidden }
     }
 
     /// A model with nothing in it, for before the first listing arrives.

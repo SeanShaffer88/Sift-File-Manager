@@ -61,6 +61,8 @@ pub struct Frontend {
     times: Ring,
     perf_line: String,
     inputs: Vec<InputEvent>,
+    /// Remembers what it takes to recognise a paste that was never reported.
+    paste_watch: input::PasteWatch,
     /// The window size last reported to the application.
     size: Option<(f32, f32)>,
     frames: u64,
@@ -80,6 +82,7 @@ impl Frontend {
             times: Ring::new(PERF_WINDOW),
             perf_line: String::new(),
             inputs: Vec::new(),
+            paste_watch: input::PasteWatch::default(),
             size: None,
             frames: 0,
         }
@@ -139,8 +142,15 @@ impl Frontend {
         }
         // Only copying inside the closure: egui holds a lock while it runs, and
         // calling back into the context from here would deadlock.
-        let buffer = &mut self.inputs;
-        ctx.input(|state| input::translate(state, buffer));
+        let (buffer, watch) = (&mut self.inputs, &mut self.paste_watch);
+        ctx.input(|state| {
+            input::translate(state, buffer);
+            // Ctrl+V with files on the clipboard reaches here as nothing but
+            // the key coming back up; see `PasteWatch`.
+            if watch.observe(&state.events, state.modifiers, now_ms) {
+                buffer.push(input::PasteWatch::chord());
+            }
+        });
         for event in &self.inputs {
             driver.input(event);
         }

@@ -9,7 +9,10 @@ use sift_core::driver::{Backend, Driver, Wake};
 use sift_core::effects::perform;
 use sift_core::entry::{Entry, Listing};
 use sift_core::meta::Metadata;
-use sift_core::ports::{Cancel, ClipboardError, ScanError, Scanner, ShellError, ShellVerb};
+use sift_core::ops::Request;
+use sift_core::ports::{
+    Cancel, ClipboardError, ClipboardFiles, ScanError, Scanner, ShellError, ShellVerb, TrashError, Trashed,
+};
 use sift_core::state::{Config, Effect, Event, Level, Load};
 use sift_core::view::{ListingData, Sort};
 use sift_platform::{Platform, System, MAX_IN_FLIGHT};
@@ -62,6 +65,8 @@ fn open(path: &str) -> Effect {
 struct Scripted {
     calls: Mutex<Vec<String>>,
     clipboard: Mutex<String>,
+    /// The clipboard's other side: a list of files, when it holds one.
+    files: Mutex<ClipboardFiles>,
     /// Signalled once by each call that starts to hang.
     hanging: Mutex<Sender<()>>,
     /// Each hanging call waits for one message here.
@@ -80,6 +85,7 @@ fn scripted() -> Controls {
     let system = Arc::new(Scripted {
         calls: Mutex::new(Vec::new()),
         clipboard: Mutex::new("what was on the clipboard".to_string()),
+        files: Mutex::new(ClipboardFiles::default()),
         hanging: Mutex::new(hanging_tx),
         release: Mutex::new(release_rx),
     });
@@ -129,7 +135,56 @@ impl System for Scripted {
         self.note("paste".to_string());
         Ok(self.clipboard.lock().expect("clipboard lock").clone())
     }
+
+    fn trash(&self, paths: &[PathBuf]) -> Result<Trashed, TrashError> {
+        let names: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        self.note(format!("trash {}", names.join(" ")));
+        if names.iter().any(|n| n.contains("hang")) {
+            self.hanging.lock().expect("hanging lock").send(()).expect("the test is listening");
+            self.release.lock().expect("release lock").recv().expect("the test releases every call");
+        }
+        if names.iter().any(|n| n.contains("panic")) {
+            panic!("the Recycle Bin stand-in was asked to panic");
+        }
+        if let Some(path) = paths.iter().find(|p| p.to_string_lossy().contains("relative")) {
+            return Err(TrashError::UnsafePath { path: path.clone() });
+        }
+        // One it cannot move: the rest go, and that one is named.
+        match paths.iter().find(|p| p.to_string_lossy().contains("denied")) {
+            Some(path) => Ok(Trashed {
+                recycled: paths.len() - 1,
+                stopped_by: Some(TrashError::Item { path: path.clone(), code: ACCESS_DENIED }),
+            }),
+            None => Ok(Trashed { recycled: paths.len(), stopped_by: None }),
+        }
+    }
+
+    fn clipboard_set_files(&self, paths: &[PathBuf], cut: bool) -> Result<(), ClipboardError> {
+        self.note(format!("{} {} files", if cut { "cut" } else { "copy" }, paths.len()));
+        if paths.iter().any(|p| p.to_string_lossy().contains("panic")) {
+            panic!("the clipboard stand-in was asked to panic");
+        }
+        *self.files.lock().expect("files lock") = ClipboardFiles { paths: paths.to_vec(), cut };
+        Ok(())
+    }
+
+    fn clipboard_get_files(&self) -> Result<ClipboardFiles, ClipboardError> {
+        self.note("paste files".to_string());
+        Ok(self.files.lock().expect("files lock").clone())
+    }
+
+    fn clipboard_forget(&self, paths: &[PathBuf]) -> Result<(), ClipboardError> {
+        self.note(format!("forget {} files", paths.len()));
+        let mut held = self.files.lock().expect("files lock");
+        if held.cut && held.paths == paths {
+            *held = ClipboardFiles::default();
+        }
+        Ok(())
+    }
 }
+
+/// `E_ACCESSDENIED`, as the shell reports it for one item.
+const ACCESS_DENIED: i32 = i32::from_ne_bytes(0x8007_0005u32.to_ne_bytes());
 
 fn runner(controls: &Controls) -> (Platform, Arc<AtomicUsize>) {
     let (wakes, wake) = wake_counter();
@@ -159,9 +214,14 @@ fn effects_it_does_not_perform_are_handed_back_untouched() {
             meta: Arc::new(Metadata::default()),
             now_ms: 0,
             sort: Sort::default(),
+            filter: String::new(),
             show_hidden: false,
         },
         Effect::Reorder { generation: 8, data, sort: Sort::default(), filter: String::new(), show_hidden: false },
+        // Copying and moving are the file-system side's work. Only deleting
+        // comes here, because only the system can reach the Recycle Bin.
+        Effect::FileOp { id: 9, request: Request::NewFolder { dir: PathBuf::from("/w"), name: "New folder".to_string() } },
+        Effect::StopOp { id: 9 },
     ];
     for effect in others {
         let before = effect.clone();
@@ -204,6 +264,77 @@ fn each_request_is_answered_with_its_own_kind_of_event_and_wakes_the_window() {
     expect_wakes(&wakes, 4); // one per answer
     assert_eq!(p.in_flight(), 0);
     assert!(p.poll().is_none());
+}
+
+#[test]
+fn deleting_and_the_clipboard_s_files_are_answered_each_with_their_own_event() {
+    let controls = scripted();
+    let (mut p, wakes) = runner(&controls);
+    let (a, b) = (PathBuf::from("/w/a.txt"), PathBuf::from("/w/b"));
+
+    // To the Recycle Bin, under the number the application gave it.
+    assert_eq!(p.submit(Effect::Trash { id: 41, paths: vec![a.clone(), b.clone()] }), None);
+    assert_eq!(next(&mut p), Event::Trashed { id: 41, result: Ok(Trashed { recycled: 2, stopped_by: None }) });
+
+    // One that could not go is named, and the count is of those that did.
+    let denied = PathBuf::from("/w/denied.txt");
+    assert_eq!(p.submit(Effect::Trash { id: 42, paths: vec![a.clone(), denied.clone()] }), None);
+    let stopped_by = Some(TrashError::Item { path: denied, code: ACCESS_DENIED });
+    assert_eq!(next(&mut p), Event::Trashed { id: 42, result: Ok(Trashed { recycled: 1, stopped_by }) });
+
+    // One that is refused before the system is asked.
+    let relative = PathBuf::from("relative/name.txt");
+    assert_eq!(p.submit(Effect::Trash { id: 43, paths: vec![relative.clone()] }), None);
+    assert_eq!(next(&mut p), Event::Trashed { id: 43, result: Err(TrashError::UnsafePath { path: relative }) });
+
+    // Files copied, then read back by a paste.
+    assert_eq!(p.submit(Effect::CopyFiles { paths: vec![a.clone(), b.clone()], cut: false }), None);
+    assert_eq!(next(&mut p), Event::FilesCopied { count: 2, cut: false, result: Ok(()) });
+    assert_eq!(p.submit(Effect::ReadClipboardFiles), None);
+    let copied = ClipboardFiles { paths: vec![a.clone(), b.clone()], cut: false };
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(copied.clone())));
+
+    // Forgetting is for what was cut. A copy stays on the clipboard.
+    assert_eq!(p.submit(Effect::ForgetCut { paths: vec![a.clone(), b.clone()] }), None);
+    assert_eq!(next(&mut p), Event::CutForgotten(Ok(())));
+    p.submit(Effect::ReadClipboardFiles);
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(copied)));
+
+    // Cut, pasted, and then let go of: the clipboard is empty afterwards.
+    p.submit(Effect::CopyFiles { paths: vec![a.clone()], cut: true });
+    assert_eq!(next(&mut p), Event::FilesCopied { count: 1, cut: true, result: Ok(()) });
+    p.submit(Effect::ReadClipboardFiles);
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(ClipboardFiles { paths: vec![a.clone()], cut: true })));
+    // Not if it is asked to forget something other than what is there.
+    p.submit(Effect::ForgetCut { paths: vec![b] });
+    assert_eq!(next(&mut p), Event::CutForgotten(Ok(())));
+    p.submit(Effect::ReadClipboardFiles);
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(ClipboardFiles { paths: vec![a.clone()], cut: true })));
+    p.submit(Effect::ForgetCut { paths: vec![a] });
+    assert_eq!(next(&mut p), Event::CutForgotten(Ok(())));
+    p.submit(Effect::ReadClipboardFiles);
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(ClipboardFiles::default())));
+
+    assert_eq!(
+        controls.system.calls(),
+        vec![
+            "trash /w/a.txt /w/b",
+            "trash /w/a.txt /w/denied.txt",
+            "trash relative/name.txt",
+            "copy 2 files",
+            "paste files",
+            "forget 2 files",
+            "paste files",
+            "cut 1 files",
+            "paste files",
+            "forget 1 files",
+            "paste files",
+            "forget 1 files",
+            "paste files",
+        ]
+    );
+    expect_wakes(&wakes, 13);
+    assert_eq!(p.in_flight(), 0);
 }
 
 // ---- failure is contained ---------------------------------------------------------
@@ -260,10 +391,19 @@ fn past_the_limit_new_requests_are_refused_rather_than_piled_up() {
     assert_eq!(next(&mut p), Event::Copied(Err(ClipboardError::Overloaded { in_flight: MAX_IN_FLIGHT })));
     p.submit(Effect::ReadClipboard);
     assert_eq!(next(&mut p), Event::Clipboard(Err(ClipboardError::Overloaded { in_flight: MAX_IN_FLIGHT })));
+    let overloaded = ClipboardError::Overloaded { in_flight: MAX_IN_FLIGHT };
+    p.submit(Effect::Trash { id: 5, paths: vec![PathBuf::from("/w/one-too-many.txt")] });
+    assert_eq!(next(&mut p), Event::Trashed { id: 5, result: Err(TrashError::Overloaded { in_flight: MAX_IN_FLIGHT }) });
+    p.submit(Effect::CopyFiles { paths: vec![PathBuf::from("/w/one-too-many.txt")], cut: true });
+    assert_eq!(next(&mut p), Event::FilesCopied { count: 1, cut: true, result: Err(overloaded.clone()) });
+    p.submit(Effect::ReadClipboardFiles);
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Err(overloaded.clone())));
+    p.submit(Effect::ForgetCut { paths: Vec::new() });
+    assert_eq!(next(&mut p), Event::CutForgotten(Err(overloaded)));
     assert!(refused.elapsed() < Duration::from_secs(5), "a refusal does not wait for anything");
     assert_eq!(p.in_flight(), MAX_IN_FLIGHT, "and no thread was added for them");
     assert!(!controls.system.calls().iter().any(|c| c.contains("one-too-many")), "the system was never asked");
-    expect_wakes(&wakes, 3); // refusals wake the window too
+    expect_wakes(&wakes, 7); // refusals wake the window too
 
     // Once the stuck ones finish, the runner takes work again.
     for _ in 0..MAX_IN_FLIGHT {
@@ -298,8 +438,26 @@ fn a_panic_inside_a_system_call_is_reported_not_swallowed() {
         other => panic!("expected a reported panic, got {other:?}"),
     }
 
+    // A delete that falls over says so under its own number. How far it got
+    // is not known, which is why this is the failure the application answers
+    // by looking at the folder again.
+    p.submit(Effect::Trash { id: 77, paths: vec![PathBuf::from("/w/panic.txt")] });
+    match next(&mut p) {
+        Event::Trashed { id: 77, result: Err(TrashError::Panicked { message }) } => {
+            assert!(message.contains("asked to panic"), "{message}");
+        }
+        other => panic!("expected a reported panic, got {other:?}"),
+    }
+    p.submit(Effect::CopyFiles { paths: vec![PathBuf::from("/w/panic.txt")], cut: false });
+    match next(&mut p) {
+        Event::FilesCopied { count: 1, cut: false, result: Err(ClipboardError::Panicked { message }) } => {
+            assert!(message.contains("asked to panic"), "{message}");
+        }
+        other => panic!("expected a reported panic, got {other:?}"),
+    }
+
     assert_eq!(p.in_flight(), 0, "a panicking call still gives its slot back");
-    expect_wakes(&wakes, 2);
+    expect_wakes(&wakes, 4);
     // And the runner is none the worse for it.
     p.submit(Effect::ReadClipboard);
     assert_eq!(next(&mut p), Event::Clipboard(Ok("what was on the clipboard".to_string())));
@@ -407,6 +565,59 @@ fn the_application_reaches_the_system_through_the_driver() {
     assert!(!d.quit_requested());
 }
 
+/// Pump until the status bar says `wanted`, or give up and say what it said.
+fn wait_for_status(d: &mut Driver, wanted: &str) -> Level {
+    let start = Instant::now();
+    loop {
+        d.pump();
+        if let Some(status) = d.app().status().filter(|s| s.text == wanted) {
+            return status.level;
+        }
+        assert!(
+            start.elapsed() < WAIT,
+            "the status bar never said {wanted:?}; it says {:?}",
+            d.app().status().map(|s| s.text.clone())
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn deleting_and_copying_reach_the_system_through_the_driver() {
+    let controls = scripted();
+    let (_, wake) = wake_counter();
+    let platform = Platform::with_system(Arc::clone(&controls.system) as Arc<dyn System>, wake);
+    let mut d = Driver::new(
+        Config {
+            start: PathBuf::from("/w"),
+            places: Vec::new(),
+            meta: Metadata::default(),
+            now_ms: 1_796_116_545_509,
+            size: (1180.0, 720.0),
+        },
+        vec![Box::new(Lister(VecDeque::new())), Box::new(platform)],
+    );
+    d.pump();
+
+    // Copy the last row: the path reaches the clipboard as a file, not as text.
+    d.run(Command::Move(Motion::End));
+    d.run(Command::Copy);
+    assert_eq!(wait_for_status(&mut d, "1 item copied. Paste with Ctrl+V."), Level::Info);
+    assert_eq!(controls.system.calls(), vec!["copy 1 files"]);
+
+    // Delete it: the request reaches the Recycle Bin, and the answer comes
+    // back as what the user is told.
+    d.run(Command::Delete);
+    assert_eq!(wait_for_status(&mut d, "Moved notes.md to the Recycle Bin"), Level::Info);
+    assert_eq!(controls.system.calls(), vec!["copy 1 files", "trash /w/notes.md"]);
+    assert!(d.app().activity().is_none(), "and the operation is over");
+
+    // One the system could not move is an error with the reason, not a success.
+    d.run(Command::Move(Motion::Home));
+    d.run(Command::Delete);
+    assert_eq!(wait_for_status(&mut d, "Nothing was deleted \u{00B7} denied.txt: access denied"), Level::Error);
+}
+
 // ---- the real system ------------------------------------------------------------------
 
 #[test]
@@ -440,7 +651,26 @@ fn off_windows_the_real_system_says_it_is_unsupported() {
     assert_eq!(next(&mut p), Event::Copied(Err(ClipboardError::Unsupported)));
     p.submit(Effect::ReadClipboard);
     assert_eq!(next(&mut p), Event::Clipboard(Err(ClipboardError::Unsupported)));
-    expect_wakes(&wakes, 3);
+
+    // Nothing is deleted here at all: there is no Recycle Bin to delete to,
+    // and nothing in Sift deletes any other way.
+    let file = std::env::temp_dir().join(format!("sift-not-deleted-{}.txt", std::process::id()));
+    std::fs::write(&file, b"still here").expect("write a file");
+    p.submit(Effect::Trash { id: 1, paths: vec![file.clone()] });
+    assert_eq!(next(&mut p), Event::Trashed { id: 1, result: Err(TrashError::Unsupported) });
+    assert_eq!(std::fs::read(&file).expect("the file is untouched"), b"still here");
+    std::fs::remove_file(&file).expect("tidy up");
+
+    p.submit(Effect::CopyFiles { paths: vec![file.clone()], cut: false });
+    assert_eq!(next(&mut p), Event::FilesCopied { count: 1, cut: false, result: Err(ClipboardError::Unsupported) });
+    p.submit(Effect::ReadClipboardFiles);
+    assert_eq!(next(&mut p), Event::ClipboardFiles(Err(ClipboardError::Unsupported)));
+    p.submit(Effect::ForgetCut { paths: vec![file] });
+    assert_eq!(next(&mut p), Event::CutForgotten(Err(ClipboardError::Unsupported)));
+    expect_wakes(&wakes, 7);
+
+    let e = sift_platform::rename_no_replace(Path::new("/tmp/a"), Path::new("/tmp/b")).expect_err("not here");
+    assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
     assert_eq!(sift_platform::places().last().map(|p| p.path.clone()), Some(PathBuf::from("/")));
 }
 
@@ -491,8 +721,91 @@ mod on_windows {
         assert_eq!(p.in_flight(), 0);
     }
 
+    /// There is one clipboard, and tests run side by side. Every test that
+    /// uses the real one holds this for as long as it does.
+    static THE_CLIPBOARD: Mutex<()> = Mutex::new(());
+
+    fn the_clipboard() -> std::sync::MutexGuard<'static, ()> {
+        // A test that failed while holding it has not broken the clipboard.
+        THE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[test]
+    fn files_survive_a_trip_through_the_clipboard_copied_or_cut() {
+        let _alone = the_clipboard();
+        // They need not exist: the clipboard holds names, not files.
+        let dir = std::env::temp_dir();
+        let paths = vec![
+            dir.join("plain.txt"),
+            dir.join("with spaces and ünïcödé — 日本語 🗂.txt"),
+            dir.join("a folder"),
+            PathBuf::from(r"\\server\share\on a share.docx"),
+        ];
+
+        Native.clipboard_set_files(&paths, false).expect("the clipboard accepts a list of files");
+        assert_eq!(Native.clipboard_get_files(), Ok(ClipboardFiles { paths: paths.clone(), cut: false }));
+        // A list of files is not text, and is not offered as text.
+        assert_eq!(Native.clipboard_get(), Err(ClipboardError::NotText));
+
+        // What was copied is never taken off the clipboard by a paste.
+        Native.clipboard_forget(&paths).expect("forget");
+        assert_eq!(Native.clipboard_get_files().map(|f| f.paths.len()), Ok(4));
+
+        Native.clipboard_set_files(&paths, true).expect("the clipboard accepts a cut");
+        assert_eq!(Native.clipboard_get_files(), Ok(ClipboardFiles { paths: paths.clone(), cut: true }));
+        // Asked to forget some other list, it keeps what it has.
+        Native.clipboard_forget(&paths[..2]).expect("forget");
+        assert_eq!(Native.clipboard_get_files(), Ok(ClipboardFiles { paths: paths.clone(), cut: true }));
+        // Asked to forget this one, it is emptied.
+        Native.clipboard_forget(&paths).expect("forget");
+        assert_eq!(Native.clipboard_get_files(), Ok(ClipboardFiles::default()));
+
+        // Many names, to show the sizes are right: a miscount would cut the
+        // list short or run past its end.
+        let many: Vec<PathBuf> = (0..2_000).map(|i| dir.join(format!("file number {i:04} of many.dat"))).collect();
+        Native.clipboard_set_files(&many, false).expect("the clipboard accepts 2,000 names");
+        assert_eq!(Native.clipboard_get_files(), Ok(ClipboardFiles { paths: many, cut: false }));
+
+        // Text on the clipboard is not a list of files, and forgetting a cut
+        // leaves it alone.
+        Native.clipboard_set("just some text").expect("the clipboard accepts text");
+        assert_eq!(Native.clipboard_get_files(), Ok(ClipboardFiles::default()));
+        Native.clipboard_forget(&paths).expect("forget");
+        assert_eq!(Native.clipboard_get().as_deref(), Ok("just some text"));
+    }
+
+    #[test]
+    fn the_real_recycle_bin_and_clipboard_answer_through_the_runner() {
+        let _alone = the_clipboard();
+        let (wakes, wake) = wake_counter();
+        let mut p = Platform::new(wake);
+        let file = std::env::temp_dir().join(format!("sift-runner-to-the-bin-{}.txt", std::process::id()));
+        std::fs::write(&file, b"through the runner").expect("write a file");
+
+        p.submit(Effect::CopyFiles { paths: vec![file.clone()], cut: true });
+        assert_eq!(next(&mut p), Event::FilesCopied { count: 1, cut: true, result: Ok(()) });
+        p.submit(Effect::ReadClipboardFiles);
+        assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(ClipboardFiles { paths: vec![file.clone()], cut: true })));
+        p.submit(Effect::ForgetCut { paths: vec![file.clone()] });
+        assert_eq!(next(&mut p), Event::CutForgotten(Ok(())));
+        p.submit(Effect::ReadClipboardFiles);
+        assert_eq!(next(&mut p), Event::ClipboardFiles(Ok(ClipboardFiles::default())));
+
+        p.submit(Effect::Trash { id: 9, paths: vec![file.clone()] });
+        assert_eq!(next(&mut p), Event::Trashed { id: 9, result: Ok(Trashed { recycled: 1, stopped_by: None }) });
+        assert!(!file.exists(), "it has gone to the Recycle Bin");
+
+        // A path that is not a full one is refused before the system is asked.
+        let relative = PathBuf::from("not\\a\\full\\path.txt");
+        p.submit(Effect::Trash { id: 10, paths: vec![relative.clone()] });
+        assert_eq!(next(&mut p), Event::Trashed { id: 10, result: Err(TrashError::UnsafePath { path: relative }) });
+        expect_wakes(&wakes, 6);
+        assert_eq!(p.in_flight(), 0);
+    }
+
     #[test]
     fn text_survives_a_trip_through_the_clipboard() {
+        let _alone = the_clipboard();
         // Astral characters, a combining mark and a Windows path: UTF-16 with
         // surrogate pairs, which is where a length miscount would show.
         let text = "C:\\Users\\Zoë\\résumé — 日本語 🗂 e\u{301}.txt";

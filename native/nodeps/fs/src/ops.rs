@@ -17,13 +17,18 @@
 //! what was asked for must not pull that folder in, and moving one must not
 //! take what it points at.
 //!
+//! On Windows, nothing is done to a name Windows would take for another
+//! ([`misread_by_windows`]): `report.` beside `report` is refused and said,
+//! because every call that named it would land on its neighbour.
+//!
 //! What a copy keeps: contents, the modified time, and whether it is read-only.
 //! On Windows also the hidden attribute and the mark that says a file was
 //! downloaded. What it does not: other alternate data streams, encryption, and
 //! access-control lists, which the copy takes from the folder it lands in.
 
 use sift_core::ops::{
-    candidate, check_name, NameRules, OpError, Outcome, Progress, Request, TransferKind, MAX_NAME_ATTEMPTS,
+    candidate, check_name, misread_by_windows, NameRules, OpError, Outcome, Progress, Request, TransferKind,
+    MAX_NAME_ATTEMPTS,
 };
 use sift_core::ports::Cancel;
 use std::ffi::{OsStr, OsString};
@@ -107,6 +112,7 @@ enum Halt {
 
 struct Run<'a> {
     cancel: &'a Cancel,
+    rules: NameRules,
     rename: RenameFn,
     report: &'a mut dyn FnMut(Progress),
     every: Duration,
@@ -134,8 +140,22 @@ pub fn run_every(
     report: &mut dyn FnMut(Progress),
     every: Duration,
 ) -> Outcome {
+    run_under(request, rename, cancel, report, every, NameRules::host())
+}
+
+/// [`run_every`], holding names to `rules` in place of this system's own. This
+/// is how what Windows builds refuse can be tested on any system.
+pub fn run_under(
+    request: &Request,
+    rename: RenameFn,
+    cancel: &Cancel,
+    report: &mut dyn FnMut(Progress),
+    every: Duration,
+    rules: NameRules,
+) -> Outcome {
     let mut run = Run {
         cancel,
+        rules,
         rename,
         report,
         every,
@@ -318,6 +338,12 @@ impl Run<'_> {
         self.out.fail(OpError::from_io(path, e));
     }
 
+    /// Whether a path ending in `name` would reach something other than what
+    /// has that name. Only under Windows' rules; elsewhere a name is a name.
+    fn misread(&self, name: &OsStr) -> bool {
+        self.rules == NameRules::Windows && misread_by_windows(&name.to_string_lossy())
+    }
+
     fn one_done(&mut self) {
         self.now.items_done += 1;
         self.tick();
@@ -326,7 +352,7 @@ impl Run<'_> {
     // ---- the three requests ----------------------------------------------------
 
     fn new_folder(&mut self, dir: &Path, name: &str) {
-        if let Err(why) = check_name(name, NameRules::host()) {
+        if let Err(why) = check_name(name, self.rules) {
             self.out.fail(OpError::BadName { name: name.to_string(), why });
             return;
         }
@@ -348,7 +374,7 @@ impl Run<'_> {
     }
 
     fn rename_one(&mut self, path: &Path, to: &str) {
-        if let Err(why) = check_name(to, NameRules::host()) {
+        if let Err(why) = check_name(to, self.rules) {
             self.out.fail(OpError::BadName { name: to.to_string(), why });
             return;
         }
@@ -357,6 +383,11 @@ impl Run<'_> {
             self.fail(path, &e);
             return;
         };
+        if self.misread(old) {
+            // The rename would be done to whatever Windows took it for.
+            self.out.fail(OpError::Unaddressable { path: path.to_path_buf() });
+            return;
+        }
         if old == OsStr::new(to) {
             self.out.untouched += 1;
             return;
@@ -407,6 +438,19 @@ impl Run<'_> {
 
     /// One of the named items: find it a name in `dest` and put it there.
     fn transfer_one(&mut self, kind: TransferKind, source: &Path, dest: &Path, dest_real: &Path) {
+        let Some(name) = source.file_name() else {
+            let e = io::Error::new(io::ErrorKind::InvalidInput, "a drive cannot be copied or moved as a folder");
+            self.fail(source, &e);
+            self.one_done();
+            return;
+        };
+        if self.misread(name) {
+            // Before anything looks at it: even asking what it is would be
+            // answered about its neighbour.
+            self.out.fail(OpError::Unaddressable { path: source.to_path_buf() });
+            self.one_done();
+            return;
+        }
         let meta = match fs::symlink_metadata(source) {
             Ok(meta) => meta,
             Err(e) => {
@@ -414,12 +458,6 @@ impl Run<'_> {
                 self.one_done();
                 return;
             }
-        };
-        let Some(name) = source.file_name() else {
-            let e = io::Error::new(io::ErrorKind::InvalidInput, "a drive cannot be copied or moved as a folder");
-            self.fail(source, &e);
-            self.one_done();
-            return;
         };
         let is_dir = meta.is_dir();
         if is_dir && dest_real.starts_with(real(source)) {
@@ -529,6 +567,13 @@ impl Run<'_> {
                     }
                 };
                 let child = entry.path();
+                if self.misread(&entry.file_name()) {
+                    // Not copied, and counted as a failure, which is what
+                    // keeps a move from removing the folder it is in.
+                    self.out.fail(OpError::Unaddressable { path: child });
+                    self.one_done();
+                    continue;
+                }
                 let meta = match fs::symlink_metadata(&child) {
                     Ok(meta) => meta,
                     Err(e) => {
@@ -720,6 +765,12 @@ impl Run<'_> {
                 }
             };
             for entry in entries.flatten() {
+                if self.misread(&entry.file_name()) {
+                    // It arrived after the copy was made. Removing it by name
+                    // would remove its neighbour; it stays, and so does the
+                    // folder around it.
+                    continue;
+                }
                 let (child, twin) = (entry.path(), to.join(entry.file_name()));
                 let Ok(kind) = entry.file_type() else { continue };
                 if kind.is_dir() {
