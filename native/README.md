@@ -27,7 +27,8 @@ Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
 and 1.1.0 was given one afterwards. The latest release is 1.3.0, the first
 with file operations ([Changing files](#changing-files), below) and with the
 fix to the address bar. The Sift that 1.1.0 or 1.2.0 installs browses and
-opens files and changes nothing.
+opens files and changes nothing. `main` has one change since 1.3.0, to what
+the status bar counts, and it is not in a release.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -83,7 +84,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 220 on Linux, 223 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 223 on Linux, 226 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
@@ -93,7 +94,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.3.0, the number `main` carries: 443 on Linux and 486 on
+Counts are as of 1.3.1, the number `main` carries: 446 on Linux and 489 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -216,15 +217,18 @@ In rough order of how soon someone would notice:
   and so no deleting on a network place, and none of anything larger than the
   Recycle Bin of its drive. See [Changing files](#changing-files).
 - **A delete shows no progress and cannot be stopped.** Windows carries it out.
-- **No context menu.** The real one — the shell's own, with other programs'
-  entries in it — needs `IContextMenu`, which is not written.
+- **No right-click menu and no drag and drop.** Every file operation is behind
+  a key or the command palette. The first person to open Sift looked for both,
+  and they are first on the [roadmap](../ROADMAP.md). The shell's own menu,
+  with other programs' entries in it, needs `IContextMenu`, which is not
+  written.
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
 - **No live refresh.** A folder that changes on disk is not re-read until `F5`.
 - **Tags and colours are read-only, and only as fresh as the snapshot.**
 - **One layout, one window, one dark theme.** No dual pane, columns or tree; no
   tabs; no light theme or high-contrast mode.
-- **No drag and drop, thumbnails, or search.**
+- **No thumbnails or search.**
 - **The address bar does not expand `~` or `%VARIABLES%`**, and a folder you
   reach by typing keeps the capitalisation you typed.
 
@@ -280,16 +284,19 @@ made of temporary folders. **One person has run it:** its author installed
 Sift with it at a Windows desktop, and says Windows gave no warning first.
 Nothing else about that run has been reported.
 
-**Seen once.** How it looks. There is no display where it was written, and for
+**Seen twice.** How it looks. There is no display where it was written, and for
 two releases nobody had seen the window. The day 1.2.0 was released, its author
 installed it at a Windows desktop, opened it, and sent a screenshot: a home
 folder listed, drawn through Vulkan on an NVIDIA graphics card at 100% scale,
 and laid out as the layout says it should be, except that the drive was missing
 from the address bar. That was a rounding error every test had passed over. It
-is in 1.1.0 and 1.2.0; the fix is in 1.3.0, which nobody had opened when it
-was released ([NATIVE.md](../docs/NATIVE.md), item 19). One picture of one folder on one
-machine is all that is. Nothing in motion has been watched by
-anyone: no key, no click, no opened file, no other display scale. The layout is
+is in 1.1.0 and 1.2.0, and fixed in 1.3.0 ([NATIVE.md](../docs/NATIVE.md),
+item 19). The day 1.3.0 was released its author sent two more pictures, of a
+home folder and the root of a drive. The drive is drawn in both. The status
+bar was counting what it did not list, which is fixed on `main` (item 25).
+Three pictures of two folders on one machine is all that is. Nothing in use
+has been reported on: no key, no opened file, no other display scale, and no
+file operation, because what was looked for was a right-click menu. The layout is
 otherwise tested as geometry — what is drawn, where, and in which colour role —
 not as pixels, so treat the visual design as barely proven. The GPU's share of
 a frame is not measured at all; the harness cannot see it.

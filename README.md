@@ -17,9 +17,9 @@ On Windows there is also something to install: from 1.1.0 on, every
 [release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
 `Sift-Setup-<version>-x64.exe`. It installs the [native shell](#a-native-shell-and-how-it-can-be-verified),
 which is a preview — it browses and opens files and, since 1.3.0, renames,
-copies, moves and deletes them, which no person had tried when 1.3.0 was
-released — and not the application described below, which runs from source as
-above.
+copies, moves and deletes them, by key only: it has no right-click menu and no
+drag and drop yet, and no person has used a file operation — and not the
+application described below, which runs from source as above.
 
 ![Sift](docs/shots/01-home.png)
 
@@ -389,8 +389,9 @@ What that does **not** establish: that it is right when a person looks at it.
 For two releases nobody had. Then its author installed it at a Windows desktop,
 opened it and sent one screenshot, and the drive was missing from the address
 bar: a rounding error in a place every test had passed over. The fix is in
-1.3.0, which nobody had opened when it was released; 1.1.0 and 1.2.0 have the
-fault. Nobody has reported on using it, and nothing here measures the GPU. The
+1.3.0, and two more pictures, of 1.3.0, show the drive drawn; 1.1.0 and 1.2.0
+have the fault. Three pictures are all that anyone has reported, and nothing
+here measures the GPU. The
 layout is tested as geometry, not as pixels, and the 8 ms frame budget is
 **not** claimed for the native shell. Its window needs a graphics driver that
 offers Vulkan or OpenGL, which the CI runner's does not, so CI has never seen
@@ -398,7 +399,10 @@ the window open. File names outside Latin, Greek and Cyrillic are drawn as
 empty boxes.
 
 Since 1.3.0 it also changes files: rename, new folder, delete to the Recycle
-Bin, copy and move. **Nobody had used those when 1.3.0 was released.** What
+Bin, copy and move. **Nobody has used those.** The one person who has opened
+1.3.0 looked for a right-click menu and for drag and drop, and it has neither:
+every file operation is behind a key, and the [roadmap](ROADMAP.md) now begins
+with the menu. What
 stands behind them is tests on a Windows machine, against the real Recycle Bin
 and the real clipboard, and one of those tests is the best argument here for
 writing them. It was written to ask a question and not to assert an answer:
