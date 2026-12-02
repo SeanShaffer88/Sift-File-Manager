@@ -1,24 +1,25 @@
 # Roadmap
 
-What comes next for Sift, in order, and what the next release is waiting for.
-This is the one list; the other documents point here. It is a plan and not a
-promise: nothing on it has a date.
+What comes next for Sift, in order, beginning with what the latest release
+has not had. This is the one list; the other documents point here. It is a
+plan and not a promise: nothing on it has a date.
 
 ## Where things stand
 
 | | |
 |---|---|
-| Latest release | **1.2.0.** The native shell browses folders and opens files, and a setup program installs it. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
-| On `main`, not released | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. |
+| Latest release | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. A setup program installs it. No person had used the file operations when it was released. |
+| The release before | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
 
-## Before 1.3.0 is released
+## What 1.3.0 has not had
 
-1.3.0 is the first version that changes files, and no person has used it.
-Tests stand behind it, on a real Windows machine, against the real Recycle Bin
-and clipboard. One of them found Windows destroying a file that every other
-test called safe ([NATIVE.md](docs/NATIVE.md), item 23). Tests find what
-somebody thought to ask, so before a release:
+1.3.0 is the first version that changes files, and it was released before any
+person had used it. Tests stand behind it, on a real Windows machine, against
+the real Recycle Bin and clipboard. One of them found Windows destroying a
+file that every other test called safe ([NATIVE.md](docs/NATIVE.md), item 23).
+Tests find what somebody thought to ask, so this comes before everything else
+on the list:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
    - [ ] `F2` renames, `Esc` gives up, and a name that is taken is refused
@@ -34,10 +35,7 @@ somebody thought to ask, so before a release:
    - [ ] a large copy shows its progress, and **Stop** stops it
    - [ ] the address bar shows `C:\`
    - [ ] in a narrow window the sizes are whole
-2. **What that turns up is fixed.**
-3. **The release is made** by pushing the tag `v1.3.0`. CI builds the setup
-   program, installs Sift with it on a Windows machine, and publishes. Not
-   before 1 and 2.
+2. **What that turns up is fixed**, in a release of its own.
 
 ## Next, in order
 

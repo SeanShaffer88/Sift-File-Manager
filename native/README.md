@@ -24,10 +24,10 @@ snapshot to browse.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.2.0. What `main`
-has gained since is not in a release yet: a fix to the address bar, and file
-operations ([Changing files](#changing-files), below). The Sift that 1.2.0
-installs browses and opens files and changes nothing.
+and 1.1.0 was given one afterwards. The latest release is 1.3.0, the first
+with file operations ([Changing files](#changing-files), below) and with the
+fix to the address bar. The Sift that 1.1.0 or 1.2.0 installs browses and
+opens files and changes nothing.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -154,7 +154,7 @@ table, so there is no second way for anything to behave.
 
 ## Changing files
 
-On `main`, and not yet in a release. Nobody has used these at a desktop, so
+Since 1.3.0. Nobody had used these at a desktop when it was released, so
 they are built to rules under which a mistake costs little.
 
 - **Nothing is replaced.** A taken name gets the next free one,
@@ -246,7 +246,8 @@ put a window on an unattended machine: errors for missing and malformed paths, a
 clipboard round trip, the list of places. Opening a real file and revealing one
 in Explorer are **not** exercised anywhere, because both open windows.
 
-**File operations: run by CI on the real thing, used by nobody.** The executor
+**File operations: run by CI on the real thing, and used by nobody when 1.3.0
+was released.** The executor
 and the backend that runs it are tested on Linux and on Windows against real
 scratch folders. On the Windows machine the tests go where a stand-in could
 not: files and folders are sent to the real Recycle Bin and counted there; a
@@ -285,8 +286,8 @@ installed it at a Windows desktop, opened it, and sent a screenshot: a home
 folder listed, drawn through Vulkan on an NVIDIA graphics card at 100% scale,
 and laid out as the layout says it should be, except that the drive was missing
 from the address bar. That was a rounding error every test had passed over. It
-is in 1.1.0 and 1.2.0; the fix is on `main` and not yet in a release
-([NATIVE.md](../docs/NATIVE.md), item 19). One picture of one folder on one
+is in 1.1.0 and 1.2.0; the fix is in 1.3.0, which nobody had opened when it
+was released ([NATIVE.md](../docs/NATIVE.md), item 19). One picture of one folder on one
 machine is all that is. Nothing in motion has been watched by
 anyone: no key, no click, no opened file, no other display scale. The layout is
 otherwise tested as geometry — what is drawn, where, and in which colour role —

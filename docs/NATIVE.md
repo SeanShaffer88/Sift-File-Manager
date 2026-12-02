@@ -1,11 +1,11 @@
 # The native shell
 
-**Version:** 1.3.0 on `main`, which is not a release; the latest release is
-1.2.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
-everything in the repository carries one number.
+**Version:** 1.3.0, the latest release. Inside release 1.1.0 the native shell
+called itself 0.2.0; since 1.2.0 everything in the repository carries one
+number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
-the Recycle Bin, copy and move, on `main` and not yet released), and shows the
+the Recycle Bin, copy and move, since 1.3.0), and shows the
 engine's tags and folder colours; and, since 1.2.0, the setup program that
 installs it.
 
@@ -42,12 +42,12 @@ person saw when one finally looked (item 19), and the tests that would have
 seen it: 326 on Linux, 351 on Windows. It was not released, on purpose: one fix
 is not a release.
 
-1.3.0 is the number `main` carries now, and it is not released either. It adds
+1.3.0 is the release that followed, with that fix in it. It adds
 file operations: rename, new folder, delete to the Recycle Bin, copy and move,
 with the rules they keep (rule 10) and what running them on Windows for the
 first time turned up (items 20 to 24). The registry has 40 commands. The count
-is 443 on Linux and 486 on Windows. Until there is a release, the latest one,
-1.2.0, has the address-bar fault and no file operations.
+is 443 on Linux and 486 on Windows. It was released before any person had used
+a file operation, and [ROADMAP.md](../ROADMAP.md) begins with that.
 
 ## The rules it is built on
 
@@ -287,8 +287,7 @@ gets a setup program by running the workflow by hand with `installer_for` set
 to its tag: that builds the earlier release's own program and wraps the current
 setup program around it. 1.1.0 got its setup program that way. 1.0.0 has no
 native program to wrap. `docs/releases/` also holds the notes for the version
-`main` carries, before there is a release for them to go on; `1.3.0.md` is
-that now.
+`main` carries, before there is a release for them to go on.
 
 **Third-party notices.** `tools/third-party-notices.mjs` asks cargo which
 packages it compiled for the release build and writes each one's licence, as
@@ -696,7 +695,7 @@ The ones that shape what comes next:
   the publisher is unknown. It did not for the one person who has run it.
 - **A person using it.** One person has installed it, opened it once, and sent
   a picture, which found item 19. Nobody has reported on using it, and no file
-  operation has been used by anyone. The layout
+  operation had been used by anyone when 1.3.0 was released. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.
@@ -715,6 +714,5 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 ## Next
 
 [ROADMAP.md](../ROADMAP.md) is the one list of what comes next, in order. It
-begins with what 1.3.0 is waiting for before it is released: a person using
-the file operations on Windows. `main` now has what a release was waiting for,
-and has not had that.
+begins with what 1.3.0 was released without: a person using the file
+operations on Windows.

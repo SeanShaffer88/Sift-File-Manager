@@ -16,9 +16,10 @@ No dependencies. Node 22 built-ins only (`node:sqlite`, `worker_threads`,
 On Windows there is also something to install: from 1.1.0 on, every
 [release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
 `Sift-Setup-<version>-x64.exe`. It installs the [native shell](#a-native-shell-and-how-it-can-be-verified),
-which is a preview — the released one browses and opens files and changes
-nothing; renaming, copying, moving and deleting are on `main`, not yet released —
-and not the application described below, which runs from source as above.
+which is a preview — it browses and opens files and, since 1.3.0, renames,
+copies, moves and deletes them, which no person had tried when 1.3.0 was
+released — and not the application described below, which runs from source as
+above.
 
 ![Sift](docs/shots/01-home.png)
 
@@ -387,8 +388,8 @@ warn before running it.
 What that does **not** establish: that it is right when a person looks at it.
 For two releases nobody had. Then its author installed it at a Windows desktop,
 opened it and sent one screenshot, and the drive was missing from the address
-bar: a rounding error in a place every test had passed over. The fix is on
-`main` and not yet in a release, so the latest release, 1.2.0, still has the
+bar: a rounding error in a place every test had passed over. The fix is in
+1.3.0, which nobody had opened when it was released; 1.1.0 and 1.2.0 have the
 fault. Nobody has reported on using it, and nothing here measures the GPU. The
 layout is tested as geometry, not as pixels, and the 8 ms frame budget is
 **not** claimed for the native shell. Its window needs a graphics driver that
@@ -396,8 +397,8 @@ offers Vulkan or OpenGL, which the CI runner's does not, so CI has never seen
 the window open. File names outside Latin, Greek and Cyrillic are drawn as
 empty boxes.
 
-On `main`, and not yet in a release, it also changes files: rename, new folder,
-delete to the Recycle Bin, copy and move. **Nobody has used those.** What
+Since 1.3.0 it also changes files: rename, new folder, delete to the Recycle
+Bin, copy and move. **Nobody had used those when 1.3.0 was released.** What
 stands behind them is tests on a Windows machine, against the real Recycle Bin
 and the real clipboard, and one of those tests is the best argument here for
 writing them. It was written to ask a question and not to assert an answer:
@@ -409,8 +410,8 @@ does not fit.
 [NATIVE.md](docs/NATIVE.md) has the rules it is built on, how each one is
 checked, the measurements and their limits, and what was found along the way;
 [native/README.md](native/README.md) has how to run it and the full list of
-what is missing; [ROADMAP.md](ROADMAP.md) has what comes next, and what the
-next release is waiting for.
+what is missing; [ROADMAP.md](ROADMAP.md) has what comes next, beginning with
+what 1.3.0 has not had: a person using it.
 
 ## Honest limits
 
@@ -516,7 +517,7 @@ native/                  the native Windows shell, in Rust (see native/README.md
 docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md · NATIVE.md
 docs/releases/           the notes of each release, and of the version on main;
                          CI publishes them with it
-ROADMAP.md               what comes next, in order, and what the next release waits for
+ROADMAP.md               what comes next, in order, and what the latest release has not had
 ```
 
 ## Keyboard
