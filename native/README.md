@@ -21,6 +21,11 @@ Tags and colours live in the engine's database. `node tools/native-profile.mjs
 loads it. The shell does not need the engine running, and does not need a
 snapshot to browse.
 
+A snapshot is a file made at one moment. The shell never opens the engine's
+database and never talks to the engine, so what is tagged afterwards is not in
+it until it is made again. **The installed shell is started without one**, so
+the Sift in the Start menu shows no tags or colours at all.
+
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
@@ -31,7 +36,8 @@ shell it installs behaves as 1.4.0's does. 1.4.0 was the first with a right-clic
 bar that counts what is listed. 1.3.0 was the first with file operations
 ([Changing files](#changing-files), below) and with the fix to the address
 bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0 installs
-browses and opens files and changes nothing.
+browses and opens files and changes nothing. `main` carries 1.6.1, which
+changes the web app and the documents and nothing here.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -50,6 +56,9 @@ written and writes nothing. Exit codes are 0 done, 1 failed, 2 not understood,
 and ask before running it: choose *More info*, then *Run anyway*. The one
 person who has reported installing it saw no such warning. There is no choice
 of folder and no install for all users.
+
+**It is built for x64 only.** There is no ARM64 setup program. Windows 11 on
+ARM runs x64 programs, and nobody has tried this one there.
 
 To build the setup program yourself, on Windows:
 `pwsh .github/scripts/build-installer.ps1` leaves it in
@@ -279,7 +288,16 @@ In rough order of how soon someone would notice:
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
 - **No live refresh.** A folder that changes on disk is not re-read until `F5`.
-- **Tags and colours are read-only, and only as fresh as the snapshot.**
+- **Tags and colours are read-only, and only as fresh as the snapshot.** The
+  installed shell has no snapshot, and so has neither.
+- **A path longer than 260 characters** is listed, copied and renamed: the
+  standard library asks Windows in the long form by itself, the rename that
+  will not replace does the same, and a test renames at more than 300
+  characters. What goes through the Windows shell was not tried at that
+  length: the Recycle Bin, Open, Show in Explorer, files on the clipboard.
+- **A link is shown as what it points at.** A linked folder opens like a
+  folder, and nothing says it is a link. A copy copies the link. Junctions
+  were not tried.
 - **One layout, one window, one dark theme.** No dual pane, columns or tree; no
   tabs; no light theme or high-contrast mode.
 - **No thumbnails or search.**

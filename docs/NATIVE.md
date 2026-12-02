@@ -1,6 +1,7 @@
 # The native shell
 
-**Version:** 1.6.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.6.1 on `main`, which is not a release and changes nothing in
+the native shell; the latest release is 1.6.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -70,6 +71,10 @@ no empty part to right-click (item 27). The registry still has 40 commands:
 a drag asks for the move or the copy that paste already asks for. The count
 is 529 on Linux and 574 on Windows. It was released before any person had
 dragged anything in a real window.
+
+1.6.1 is the number `main` carries now. It changes the web app and the
+documents. Nothing in the native shell is different, and its tests are the
+same 529 and 574.
 
 ## The rules it is built on
 
@@ -821,7 +826,8 @@ Most of what follows was found by running something rather than by reading it.
     this: targets, effects and a drop plan, with 13 tests and nothing
     calling it. Its rules are not these: there a drop is a move unless
     `Ctrl` is held, on whatever drive. It is left as it arrived. One of the
-    two should go, and which is not decided ([ROADMAP.md](../ROADMAP.md)).
+    two should go, and it is decided which: `dnd.rs`. It has not gone yet
+    ([ROADMAP.md](../ROADMAP.md), at the top).
 
 ## What is deliberately not done
 

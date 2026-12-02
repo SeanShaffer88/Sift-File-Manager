@@ -21,6 +21,13 @@ One script, one source. It crops the artwork to its badge, masks it to the corne
 radius the bevel draws (0.267 of the edge), drops it to 1024 px and derives
 everything else.
 
+It is a bash script that calls ImageMagick 6's `convert`, and it has been run
+on Linux only. On Windows it needs a bash, which means WSL or Git Bash, and
+ImageMagick. WSL is the safer of the two: Windows has a `convert.exe` of its
+own, which converts disks and not pictures, and under Git Bash the wrong one
+can be found first. Nothing else in the repository needs a shell script. The
+icons it makes are committed, so building or running Sift never runs it.
+
 There is exactly one `.ico`. It used to be copied into `native/res/` for the
 executable, which meant two files that had to stay equal; the native build now reads
 `assets/sift.ico` directly, so drift is not possible rather than merely tested.

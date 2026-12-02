@@ -125,6 +125,15 @@ for querying. If the portable write fails, the assignment is still recorded and
 the response says which layer holds it — the UI shows a warning instead of
 claiming portability it does not have.
 
+**What that rule does not yet deliver.** The copy in the file is written and
+never read back, and the database finds a file's tags by its path, which
+nothing updates when the file moves. So the stream does survive a rename or a
+move, and Sift shows no tags at the new place; and after a lost database the
+files still carry their tags and Sift shows none. Found at 1.6.1, in writing
+[OPERATING.md](OPERATING.md#backup-and-recovery), which says what to back up
+until it is fixed. Everything in the table whose third column is a dash is in
+SQLite and nowhere else.
+
 Colour resolution walks up the path with a prepared statement and a depth guard.
 A single resolver serves the list, tree, breadcrumb and tab, which is what makes
 inheritance consistent rather than approximately consistent.
