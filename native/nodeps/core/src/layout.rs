@@ -896,7 +896,7 @@ impl<'a> Painter<'a, '_> {
         // title is cut short for the sake of a key on another row.
         let (mut titles, mut keys): (f32, f32) = (0.0, 0.0);
         for item in &menu.items {
-            titles = titles.max(text_width(self.tm, item.command.spec().title, SIZE));
+            titles = titles.max(text_width(self.tm, &item.label, SIZE));
             keys = keys.max(text_width(self.tm, &item.chord, KEY_SIZE));
         }
         let wanted = titles + if keys > 0.0 { GAP + keys } else { 0.0 } + 2.0 * (EDGE + INSET);
@@ -938,7 +938,7 @@ impl<'a> Painter<'a, '_> {
             }
             let cy = r.center_y();
             let color = if can { t.text } else { t.text_faint };
-            self.scene.text(Point::new(r.x + INSET, cy), item.command.spec().title, SIZE, color, Align::Left, r);
+            self.scene.text(Point::new(r.x + INSET, cy), item.label.as_str(), SIZE, color, Align::Left, r);
             if !item.chord.is_empty() {
                 self.scene.text(
                     Point::new(r.right() - INSET, cy),

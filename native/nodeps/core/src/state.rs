@@ -190,6 +190,9 @@ pub enum Mode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuItem {
     pub command: Command,
+    /// What the entry says: the command's title, except where the title alone
+    /// would be taken to mean something else (see `MenuState::new`).
+    pub label: String,
     /// The key that does the same thing, so that the menu teaches it.
     pub chord: String,
     /// It begins a group: a rule is drawn above it.
@@ -216,6 +219,13 @@ pub struct MenuState {
 
 /// What a right-click on a row offers, with `true` where a group begins. The
 /// order is Explorer's: what opens it, what moves it, what changes it.
+///
+/// The last group is about the folder on screen and not about the row. It is
+/// here because the empty part of the list, where the folder's own menu is,
+/// is not always there. A folder with more rows than the window has room for
+/// has no empty part, and then a row is all there is to right-click. The
+/// first picture of this menu on a real screen was of such a folder: in it
+/// New folder and Paste could not be reached with the mouse at all.
 const ROW_MENU: &[(Command, bool)] = &[
     (Command::Open, false),
     (Command::Reveal, false),
@@ -224,11 +234,28 @@ const ROW_MENU: &[(Command, bool)] = &[
     (Command::CopyPath, false),
     (Command::Rename, true),
     (Command::Delete, false),
+    (Command::NewFolder, true),
+    (Command::Paste, false),
 ];
 
+/// The most of a folder's name that a menu entry shows.
+const MENU_NAME_CHARS: usize = 24;
+
+/// `name`, or its beginning and an ellipsis where it is longer than `max`
+/// characters.
+fn shortened(name: &str, max: usize) -> String {
+    if name.chars().count() <= max {
+        return name.to_string();
+    }
+    let mut short: String = name.chars().take(max.saturating_sub(1)).collect();
+    short.truncate(short.trim_end().len());
+    short.push('\u{2026}');
+    short
+}
+
 /// What a right-click on the empty part of the list offers: it is about the
-/// folder. Paste is here and not in the menu of a row, where Explorer's means
-/// "into this folder" and Sift's would have meant "beside it".
+/// folder. Nothing was pointed at, so Paste is said plainly here. In the menu
+/// of a row it names the folder (see `MenuState::new`).
 const FOLDER_MENU: &[(Command, bool)] = &[
     (Command::NewFolder, false),
     (Command::Paste, false),
@@ -240,11 +267,22 @@ const FOLDER_MENU: &[(Command, bool)] = &[
 ];
 
 impl MenuState {
-    fn new(at: Point, offers: &[(Command, bool)]) -> MenuState {
+    /// `into` is the name of the folder on screen, given when the menu is
+    /// about a row. There Paste says where it pastes: "Paste into Photos".
+    /// Explorer's Paste on a folder pastes into the folder that was
+    /// right-clicked, and Sift's pastes into the folder on screen, so a bare
+    /// "Paste" on a row would read as the first and do the second.
+    fn new(at: Point, offers: &[(Command, bool)], into: Option<&str>) -> MenuState {
         let items = offers
             .iter()
             .map(|&(command, rule_above)| MenuItem {
                 command,
+                label: match (command, into) {
+                    (Command::Paste, Some(name)) if !name.is_empty() => {
+                        format!("Paste into {}", shortened(name, MENU_NAME_CHARS))
+                    }
+                    _ => command.spec().title.to_string(),
+                },
                 chord: command.chord().map(Chord::label).unwrap_or_default(),
                 rule_above,
             })
@@ -2003,6 +2041,9 @@ impl App {
     /// of it, with the row pointed at as the one that would be renamed or
     /// opened. On the empty part of the list the menu is about the folder, and
     /// nothing stays selected under it. Anywhere else there is no menu yet.
+    ///
+    /// A list that fills the window has no empty part. That is why the menu of
+    /// a row ends with what the folder needs most (see `ROW_MENU`).
     fn right_click(&mut self, pos: Point, hit: Option<Hit>) {
         match hit {
             Some(Hit::Row(i)) => {
@@ -2012,11 +2053,13 @@ impl App {
                 } else {
                     self.selection.select_only(i);
                 }
-                self.mode = Mode::Menu(MenuState::new(pos, ROW_MENU));
+                // The folder's name as the address bar has it.
+                let here = self.crumbs.last().map_or_else(String::new, |c| c.label.clone());
+                self.mode = Mode::Menu(MenuState::new(pos, ROW_MENU, Some(&here)));
             }
             None if self.metrics().rows.contains(pos) => {
                 self.selection.clear();
-                self.mode = Mode::Menu(MenuState::new(pos, FOLDER_MENU));
+                self.mode = Mode::Menu(MenuState::new(pos, FOLDER_MENU, None));
             }
             _ => {}
         }

@@ -534,7 +534,7 @@ fn a_right_click_reaches_the_core_and_the_menu_it_opens_is_drawn_and_answers() {
     };
     let copy = menu.items.iter().position(|item| item.command == Command::Copy).expect("the menu offers Copy");
     let drawn = texts(&out);
-    for expected in ["Open", "Rename", "F2", "Delete to the Recycle Bin", "Del", "Ctrl+C"] {
+    for expected in ["Open", "Rename", "F2", "Delete to the Recycle Bin", "Del", "Ctrl+C", "Paste into w"] {
         assert!(drawn.iter().any(|t| t == expected), "{expected:?} is missing from {drawn:?}");
     }
     assert_eq!(rig.driver.app().selection().lead(), Some(3), "the row pointed at is the selection");
