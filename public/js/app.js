@@ -3,6 +3,7 @@ import { Shell, escapeHtml, tagChip } from './shell.js';
 import { icons } from './icons.js';
 import { perf } from './perf.js';
 import { fmtSize, fmtDate } from './vlist.js';
+import { DENSE_LABEL, DENSE_TITLE, retrieverLabel, hitBadge } from './labels.js';
 
 export const COLORS = [
   { hex: '#7c8cff', name: 'Indigo' },
@@ -31,7 +32,7 @@ const COMMANDS = [
   { id: 'manage-tags', label: 'Manage tags', keys: '', icon: 'tag' },
   { id: 'manage-colors', label: 'Manage folder colours', keys: '', icon: 'palette' },
   { id: 'new-folder', label: 'New folder', keys: 'Ctrl Shift N', icon: 'folder' },
-  { id: 'reindex', label: 'Rebuild the semantic index', keys: '', icon: 'refresh' },
+  { id: 'reindex', label: 'Rebuild the search index', keys: '', icon: 'refresh' },
   { id: 'bench', label: 'Run benchmarks', keys: '', icon: 'cpu' },
   { id: 'settings', label: 'Settings', keys: 'Ctrl ,', icon: 'gear' },
   { id: 'toggle-theme', label: 'Toggle dark / light theme', keys: '', icon: 'eye' },
@@ -807,16 +808,16 @@ class App {
     host.innerHTML = `
       <div class="searchview">
         <div class="searchbar">
-          <div class="grow"><input class="sinput" placeholder="Describe what you are looking for…" value="${escapeHtml(this.searchQuery || '')}" spellcheck="false" /></div>
+          <div class="grow"><input class="sinput" placeholder="Words from what you are looking for…" value="${escapeHtml(this.searchQuery || '')}" spellcheck="false" /></div>
           <div class="seg" role="group" aria-label="Search scope">
             <button class="pill toggle ${this.searchMode === 'folder' ? 'on' : ''}" data-scope="folder" title="Filter current folder (Ctrl+F)">${icons.filter}This folder</button>
             <button class="pill toggle ${this.searchMode === 'all' ? 'on' : ''}" data-scope="all" title="Search all indexed files (Ctrl+Shift+F)">${icons.search}All indexed</button>
           </div>
-          <button class="pill toggle ${semantic ? 'on' : ''}" data-semantic="1" title="Toggle the dense retriever">${icons.sparkle}Semantic</button>
+          <button class="pill toggle ${semantic ? 'on' : ''}" data-semantic="1" title="${escapeHtml(DENSE_TITLE)} Click to turn it on or off.">${icons.sparkle}Fuzzy</button>
           <button class="pill toggle" data-close-search="1" title="Close search">${icons.x}</button>
         </div>
         <div class="hits">
-          ${res ? this.hitsHtml(res) : `<div class="empty"><div class="big">Search by meaning, not just by name</div><div class="sub">Queries are answered locally by fusing BM25 keyword ranking with a dense vector index. Nothing is sent anywhere.</div></div>`}
+          ${res ? this.hitsHtml(res) : `<div class="empty"><div class="big">Search inside files, not just their names</div><div class="sub">Answered on this machine by two retrievers, fused: the words themselves (BM25), and a fuzzy match on pieces of words. It finds another word order or part of a word. It does not know synonyms. Nothing is sent anywhere.</div></div>`}
         </div>
       </div>`;
     const input = host.querySelector('.sinput');
@@ -850,23 +851,20 @@ class App {
       <div class="rowline" style="padding:2px 6px 10px;border:none">
         <div class="rl-main">
           <div class="rl-title">${res.hits.length} result${res.hits.length === 1 ? '' : 's'} <span class="hint">for “${escapeHtml(res.query)}”</span></div>
-          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · semantic ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files'}</div>
+          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · ${DENSE_LABEL} ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files'}</div>
         </div>
       </div>`;
     if (!res.hits.length) {
-      return `${head}<div class="empty"><div class="big">No matches</div><div class="sub">${res.retriever.semantic === 0 ? 'The index is empty — run “Rebuild the semantic index” from the palette.' : 'Try fewer, more distinctive words.'}</div></div>`;
+      return `${head}<div class="empty"><div class="big">No matches</div><div class="sub">${res.retriever.semantic === 0 ? 'The index is empty — run “Rebuild the search index” from the palette.' : 'Try fewer, more distinctive words.'}</div></div>`;
     }
     const rows = res.hits
       .map((h) => {
-        // A purely semantic hit below the confidence floor is labelled "weak"
-        // rather than presented with the same authority as a real match. Saying
-        // "this is the least bad row I have" is more useful than a number.
-        const weak = h.semantic_confidence === 'weak' && !h.matched_by.includes('keyword');
-        const why = h.matched_by.length === 2
-          ? '<span class="why both">keyword + semantic</span>'
-          : h.matched_by[0] === 'keyword'
-            ? '<span class="why kw">keyword</span>'
-            : `<span class="why sem${weak ? ' weak' : ''}">semantic${weak ? ' · weak match' : ''}</span>`;
+        // A hit found only by the second retriever, below the confidence floor,
+        // is labelled "weak" rather than presented with the same authority as a
+        // real match. Saying "this is the least bad row I have" is more useful
+        // than a number. The words, and what each means, are in labels.js.
+        const badge = hitBadge(h);
+        const why = `<span class="why ${badge.kind}${badge.weak ? ' weak' : ''}" title="${escapeHtml(badge.title)}">${badge.text}</span>`;
         const rel = h.path.startsWith(this.bootstrap.root) ? h.path.slice(this.bootstrap.root.length) : h.path;
         const dir = rel.split('/').slice(0, -1).join('/') || '/';
         const snippet = (h.snippet || '')
@@ -1014,7 +1012,7 @@ class App {
       for (const h of hits) {
         const idx = items.push({ kind: 'file', path: h.path, chunk: h.chunk_id, label: h.name }) - 1;
         const snip = (h.snippet || '').replace(/</g, '&lt;').replace(/\u0001/g, '<mark>').replace(/\u0002/g, '</mark>');
-        groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--text-3)">${icons.file}</span><div class="pi-main"><div class="pi-label">${escapeHtml(h.name)} <span style="color:var(--text-3);font-weight:400">${escapeHtml(h.path.split('/').slice(0, -1).join('/'))}</span></div><div class="pi-hint">${h.matched_by.join(' + ')} · ${snip.slice(0, 110)}</div></div><span class="pi-key">${h.score.toFixed(2)}</span></div>`);
+        groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--text-3)">${icons.file}</span><div class="pi-main"><div class="pi-label">${escapeHtml(h.name)} <span style="color:var(--text-3);font-weight:400">${escapeHtml(h.path.split('/').slice(0, -1).join('/'))}</span></div><div class="pi-hint">${h.matched_by.map(retrieverLabel).join(' + ')} · ${snip.slice(0, 110)}</div></div><span class="pi-key">${h.score.toFixed(2)}</span></div>`);
       }
     }
     if (!items.length) {

@@ -3,6 +3,7 @@ import { icons } from './icons.js';
 import { VirtualList, fmtSize, fmtDate } from './vlist.js';
 import { decodeListing, sortOrder, filterOrder, KIND } from './decode.js';
 import { perf } from './perf.js';
+import { DENSE_TITLE } from './labels.js';
 
 export const COLS_TEMPLATE_WITH_TAGS = 'minmax(0,1fr) 92px 118px 168px';
 export const COLS_TEMPLATE_NO_TAGS = 'minmax(0,1fr) 92px 118px';
@@ -88,7 +89,7 @@ export class Shell {
         <span class="omniicon">${icons.search}</span>
         <div class="crumb-area"></div>
         <input class="omni-input" placeholder="Path, search, or a command —  /  to focus" spellcheck="false" aria-label="Omnibar" />
-        <button class="pill toggle" data-act="semantic-toggle" title="Toggle semantic retrieval">${icons.sparkle}<span>Semantic</span></button>
+        <button class="pill toggle" data-act="semantic-toggle" title="${escapeHtml(DENSE_TITLE)} Click to turn it on or off.">${icons.sparkle}<span>Fuzzy</span></button>
       </div>
       <button class="btn ghost" data-act="new-folder" title="New folder (Ctrl+Shift+N)">${icons.plus}<span>Folder</span></button>
     </div>
