@@ -27,6 +27,7 @@ import { saveSession, getSession, listSessions, deleteSession, gitStatusForFolde
 import { searchNames, updateNameIndex } from './lib/nameindex.mjs';
 import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
+import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -36,6 +37,12 @@ const PUBLIC = path.join(REPO, 'public');
 // Shared with the native shell and the installer; see serveStatic below.
 const ASSETS = path.join(REPO, 'assets');
 const PORT = Number(process.env.PORT || 5173);
+// Where it listens, and whom it answers: see server/lib/guard.mjs. The loopback
+// address unless HOST says otherwise, because this API has no password and can
+// delete files and start a program. HOST=0.0.0.0 puts it on the network, and
+// then SIFT_ALLOWED_HOSTS has to name what it will be called by.
+const HOST = process.env.HOST || '127.0.0.1';
+const guard = makeGuard({ bind: HOST, extraHosts: parseAllowedHosts(process.env.SIFT_ALLOWED_HOSTS) });
 
 fs.mkdirSync(DATA, { recursive: true });
 const DB_FILE = path.join(DATA, 'sift.db');
@@ -158,6 +165,15 @@ function pushLog(line) {
 // ---------------------------------------------------------------- utilities
 /** Sentinel: the handler wrote the response itself. */
 const STREAMED = Symbol('streamed');
+
+/**
+ * Sent with a file's own bytes. The file is the user's, and may be anything:
+ * an SVG with a script in it, opened as a page of its own, would otherwise run
+ * as this server's page and could call the API. `sandbox` gives such a page no
+ * origin and no script; `nosniff` keeps the browser to the type that was sent.
+ * Neither changes how an <img>, <video> or <audio> shows the same bytes.
+ */
+const INERT = { 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff' };
 
 function json(res, code, body) {
   const buf = Buffer.from(JSON.stringify(body));
@@ -355,7 +371,7 @@ route('GET', '/api/raw', async (q, req, res) => {
   const st = await fsp.stat(p);
   if (st.size > 8 * 1024 * 1024) throw Object.assign(new Error('image too large to preview'), { status: 413 });
   const type = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.ico': 'image/x-icon' }[ext];
-  res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'cache-control': 'max-age=30' });
+  res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'cache-control': 'max-age=30', ...INERT });
   fs.createReadStream(p).pipe(res);
   return STREAMED;
 });
@@ -658,12 +674,13 @@ route('GET', '/api/media', async (q, req, res) => {
         'content-length': end - start + 1,
         'content-range': `bytes ${start}-${end}/${info.size}`,
         'accept-ranges': 'bytes',
+        ...INERT,
       });
       fs.createReadStream(p, { start, end }).pipe(res);
       return STREAMED;
     }
   }
-  res.writeHead(200, { 'content-type': info.media_type, 'content-length': info.size, 'accept-ranges': 'bytes' });
+  res.writeHead(200, { 'content-type': info.media_type, 'content-length': info.size, 'accept-ranges': 'bytes', ...INERT });
   fs.createReadStream(p).pipe(res);
   return STREAMED;
 });
@@ -835,7 +852,13 @@ route('POST', '/api/settings', async (q, req) => {
 route('POST', '/api/mkdir', async (q, req) => {
   const body = await readBody(req);
   const parent = safe(body.parent);
-  const target = path.join(parent, String(body.name || 'New folder'));
+  // A name is one name. Joined as it came, `../..` would have made the folder
+  // outside the root, past the check its parent had just passed.
+  const name = String(body.name || 'New folder');
+  if (name === '.' || name === '..' || /[\\/]/.test(name)) {
+    throw Object.assign(new Error('a folder name cannot contain a slash'), { status: 400 });
+  }
+  const target = safe(path.join(parent, name));
   const op = await ops.submit({ kind: 'mkdir', sources: [target], dest: target });
   return { ok: op.status === 'done', op, path: rel(target) };
 });
@@ -853,6 +876,10 @@ route('POST', '/api/reveal', async (q, req) => {
 
 /** First run: seed the demo workspace so a fresh clone is immediately useful. */
 async function ensureWorkspace() {
+  // Only the demo workspace is ever seeded. The seeder writes into the
+  // repository's own workspace/ wherever ROOT points, so with SIFT_ROOT set it
+  // used to spend two minutes making 100,000 files nobody had asked for.
+  if (process.env.SIFT_ROOT) return;
   const marker = path.join(ROOT, 'Projects');
   if (fs.existsSync(marker)) return;
   const bulk = Number(process.env.SIFT_SEED_BULK ?? 100_000);
@@ -863,13 +890,14 @@ async function ensureWorkspace() {
 }
 
 export async function startServer() {
-  await ensureWorkspace();
-  await ops.init();
-  watcher.start();
+  let ready = false;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const started = performance.now();
     try {
+      const refused = guard(req, url.pathname);
+      if (refused) return json(res, refused.status, { error: refused.error });
+      if (!ready) return json(res, 503, { error: 'Sift is still starting' });
       if (url.pathname.startsWith('/api/')) {
         let matched = null;
         for (const r of routes) {
@@ -900,7 +928,25 @@ export async function startServer() {
     }
   });
   server.keepAliveTimeout = 65_000;
-  await new Promise((resolve) => server.listen(PORT, '0.0.0.0', resolve));
+  // The port is taken before anything is touched. A second Sift pointed at the
+  // same data used to get as far as marking the first one's running operations
+  // "interrupted by restart" before it found the port in use and died.
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PORT, HOST, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  try {
+    await ensureWorkspace();
+    await ops.init();
+    watcher.start();
+  } catch (e) {
+    server.close();
+    throw e;
+  }
+  ready = true;
 
   // A shutdown handle, so a caller that started the server (a test, a launcher)
   // can stop the worker pool and the watcher as well as the socket. Terminating
@@ -1001,7 +1047,12 @@ async function serveStatic(req, res, url) {
 if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
   startServer()
     .then((s) => {
-      console.log(`Sift ${pkg.version} listening on http://0.0.0.0:${PORT}`);
+      const shown = HOST === '127.0.0.1' ? 'localhost' : HOST.includes(':') ? `[${HOST}]` : HOST;
+      console.log(`Sift ${pkg.version} listening on http://${shown}:${s.address().port}`);
+      if (isExposed(HOST)) {
+        console.log(`  HOST=${HOST}: other machines can reach this port, and the API has no password.`);
+        console.log('  It answers only to the names in SIFT_ALLOWED_HOSTS. See docs/OPERATING.md.');
+      }
       console.log(`  root:  ${ROOT}`);
       console.log(`  data:  ${DATA}`);
       console.log(`  db:    ${DB_FILE}`);
@@ -1020,7 +1071,12 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
       process.on('SIGTERM', shutdown);
     })
     .catch((e) => {
-      console.error('failed to start:', e);
+      if (e?.code === 'EADDRINUSE') {
+        console.error(`Port ${PORT} is in use on ${HOST}. Is Sift already running? Nothing was started or changed.`);
+        console.error('Set PORT to use another port. Two Sifts on one data folder are not supported: docs/OPERATING.md.');
+      } else {
+        console.error('failed to start:', e);
+      }
       process.exit(1);
     });
 }
