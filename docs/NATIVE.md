@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.5.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.6.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -55,14 +55,20 @@ The registry still has 40 commands, because the menu adds none. The count is
 472 on Linux and 515 on Windows. It was released before any person had seen
 the menu on a screen.
 
-1.5.0 is the release after that, and the latest. It has
+1.5.0 is the release after that. Nearly all of it is in the engine and the
+browser shell ([ARCHITECTURE.md](ARCHITECTURE.md), section 8). To the native
+shell it added one module in the core, `dnd.rs`: a drag-and-drop state
+machine with 13 tests, which nothing calls. The window it installs behaves
+as 1.4.0's does. The count is 485 on Linux and 528 on Windows.
+
+1.6.0 is the release after that, and the latest. It has
 dragging inside the window, and files dragged in from another program are
 copied into the folder on screen (item 28). It also has what the author of
 Sift found by opening 1.4.0 and sending two pictures of it: New folder and
 Paste are in the menu of every row, because a list that fills the window has
 no empty part to right-click (item 27). The registry still has 40 commands:
 a drag asks for the move or the copy that paste already asks for. The count
-is 516 on Linux and 561 on Windows. It was released before any person had
+is 529 on Linux and 574 on Windows. It was released before any person had
 dragged anything in a real window.
 
 ## The rules it is built on
@@ -809,6 +815,13 @@ Most of what follows was found by running something rather than by reading it.
 
     Nobody has dragged anything in a real window. It was looked at in
     pictures (item 21).
+
+    The core has a second drag state machine, `dnd.rs`, and this does not
+    use it. It came in 1.5.0, from work done at the same time and apart from
+    this: targets, effects and a drop plan, with 13 tests and nothing
+    calling it. Its rules are not these: there a drop is a move unless
+    `Ctrl` is held, on whatever drive. It is left as it arrived. One of the
+    two should go, and which is not decided ([ROADMAP.md](../ROADMAP.md)).
 
 ## What is deliberately not done
 

@@ -198,7 +198,42 @@ handle, which has no per-directory cost.
   envelope is never written on top of an already-sent response (this crashed the
   server once; see `server/index.mjs`).
 
-## 8. Where the next 10× is
+## 8. The rustyfiles adoption (1.5.0)
+
+Eight features taken from a faster rival, each landed the way everything
+here lands: an operation in `server/lib` first, then a route, then a
+control. None of them added a dependency.
+
+- **Archives** (`archive.mjs`) parse ZIP and tar in a worker; extraction
+  and ZIP creation are operation kinds (`extract`, `archive-create`), so
+  they inherit the queue, cancellation and the undo ledger.
+- **DirectLook** (`preview.mjs`) is a classification plus one stat. The
+  overlay's bytes travel over the routes that already exist, plus
+  `/api/media`, which serves playable media with Range support.
+- **The name index** (`nameindex.mjs`) is a rebuildable cache like the
+  content index: a deduplicated name dictionary, entries referencing it,
+  rebuilt in a worker and updated incrementally from the watcher's change
+  path. `usn.mjs` parses NTFS journal records as a pure function; no code
+  path reads a live journal, because Node's built-ins expose no way to.
+- **Copy options** ride the operation's existing `options` field: parallel
+  small-file copying, byte-verify, and a speed cap checked between chunks.
+- **Sessions, Git status, folder sizes, disk usage** (`browse.mjs`) are
+  settings rows, one cached child process, and a cached walk. Nothing
+  user-authored lives only in the size cache.
+- **Bulk rename and rules** (`bulkrename.mjs`, `rules.mjs`) plan purely
+  and execute through `engine.submit`, so every step is a ledger entry.
+  Redo is an engine method with precondition guards, symmetric to undo.
+- **Frecency and address commands** (`frecency.mjs`, `launch.mjs`): picks
+  are a table; the address plan resolves a place before a program, and a
+  program is spawned from a known list with an argument array, never a
+  shell string.
+- **Native drag and drop** is a state machine in the std-only core
+  (`native/nodeps/core/src/dnd.rs`), tested headlessly. Nothing feeds it.
+  The dragging the native window has had since 1.6.0 was written at the
+  same time and apart from it, in `state.rs`, and does not use it; see
+  ROADMAP.md.
+
+## 9. Where the next 10× is
 
 1. **Native shell.** The engine is already a local HTTP service; a GPUI or
    Win32+Direct2D front end over the same API is the path to native input latency

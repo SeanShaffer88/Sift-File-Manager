@@ -20,6 +20,7 @@
 //! | `view`      | rows: formatted once, then only re-ordered                  |
 //! | `selection` | multi-select arithmetic                                     |
 //! | `ops`       | file operations as data: requests, names, outcomes          |
+//! | `dnd`       | a drag as a plan over paths; the window's is in `state`     |
 //! | `command`   | the registry every interaction goes through                 |
 //! | `input`     | keys and pointer events, toolkit-free                       |
 //! | `textfield` | single-line text editing                                    |
@@ -37,6 +38,7 @@
 
 pub mod command;
 pub mod diag;
+pub mod dnd;
 pub mod driver;
 pub mod effects;
 pub mod entry;

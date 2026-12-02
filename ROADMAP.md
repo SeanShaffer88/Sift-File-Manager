@@ -8,13 +8,14 @@ plan and not a promise: nothing on it has a date.
 
 | | |
 |---|---|
-| Latest release | **1.5.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
-| The release before | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
-| Before that | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
-| Earlier | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
-| The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
+| Latest release | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
+| The release before | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
+| Before that | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
+| Earlier | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
+| Earlier still | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
+| The engine and the browser shell | Changed in 1.5.0, for the first time since 1.1.0. They run from source with Node 22. |
 
-## What 1.5.0 has not had
+## What 1.6.0 has not had
 
 A person dragging anything. Of the other file operations, one person has
 used copy, paste and delete, and nobody has reported on the rest.
@@ -41,7 +42,7 @@ was meant to be, at the pointer, with the row selected. The status bar counts
 what is listed. Both are ticked below. No entry of the menu was chosen in
 either picture. And the list in both fills the window, which is what 1.4.0's
 menu had not allowed for: the folder's own menu opens on the empty part of
-the list, and that folder has none. 1.5.0 has *New folder* and *Paste* in
+the list, and that folder has none. 1.6.0 has *New folder* and *Paste* in
 the menu of every row (NATIVE.md, item 27).
 
 After the pictures he said, in words, that clicking the menu's entries works,
@@ -50,10 +51,10 @@ changing files with Sift, and it is ticked below as far as it goes. It does
 not say which way the paste was made, and it does not mention rename, a new
 folder, a move, or taking something back out of the Recycle Bin.
 
-1.5.0 has dragging as well (NATIVE.md, item 28), and was released before
+1.6.0 has dragging as well (NATIVE.md, item 28), and was released before
 anybody had dragged anything in a real window.
 
-So the list stands, for whoever uses 1.5.0, with dragging added to it:
+So the list stands, for whoever uses 1.6.0, with dragging added to it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
    - [x] a right-click on a row opens its menu at the pointer (seen once, on
@@ -100,7 +101,7 @@ For the native shell. Each is its own piece of work, and the order is by what
 a person using it would miss first. The first person to use it expected a
 right-click menu and drag and drop before anything else: a file manager
 is used with the mouse, and 1.3.0 could be asked to change a file only by
-key. The menu came in 1.4.0, and dragging inside the window in 1.5.0.
+key. The menu came in 1.4.0, and dragging inside the window in 1.6.0.
 The rest of drag and drop leads what is left.
 
 1. **Dragging out of Sift**, onto the desktop or into Explorer. And a drop
@@ -142,6 +143,13 @@ The rest of drag and drop leads what is left.
 12. **Code signing** for the setup program.
 13. **Tags and colours changed from the native shell.** They are read-only
     there, from a snapshot the engine exports.
+14. **One drag-and-drop state machine in the core, not two.** 1.5.0 added
+    `dnd.rs`: targets, effects and a drop plan, tested, and called by
+    nothing. The dragging in 1.6.0's window was written at the same time and
+    apart from it, and does not use it. Their rules differ: `dnd.rs` moves
+    unless `Ctrl` is held, and the window copies onto another drive, as
+    Explorer does. Either the window is rebuilt on `dnd.rs`, or `dnd.rs`
+    goes. It is last because nobody using Sift would notice.
 
 For the engine and the browser shell, known gaps with no place in the order
 yet ([README.md](README.md), "Honest limits"): a real embedding model in place
