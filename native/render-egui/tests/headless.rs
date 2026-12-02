@@ -517,6 +517,87 @@ fn a_change_of_display_scale_forgets_the_old_widths() {
     assert!(misses_after > misses_before, "glyphs fit the pixel grid, so a new scale is measured again");
 }
 
+/// The display scales Windows offers up to 200%.
+const SCALES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// What the first Windows desktop to run this showed: a home folder on `C:`
+/// with a gap in the address bar where `C:\` belongs. The crumb was there, as
+/// wide as its label, and the label was not drawn. The core's fixed-width test
+/// font cannot show this; the real one does, for some drives at some scales
+/// and not for others, and `C:\` at 100% is one of them.
+#[test]
+fn the_address_bar_names_every_drive_at_every_display_scale() {
+    let mut blank = Vec::new();
+    for scale in SCALES {
+        for letter in 'A'..='Z' {
+            let root = format!("{letter}:\\");
+            let mut fs = MemFs::default();
+            fs.dirs.insert(PathBuf::from(&root), Vec::new());
+            let mut rig = Rig::at(fs, &root);
+            rig.ctx.set_pixels_per_point(scale);
+            rig.frame(Vec::new());
+            let out = rig.frame(Vec::new());
+            assert_eq!(rig.driver.app().crumbs().len(), 1, "{root} is one crumb");
+            assert_eq!(rig.driver.app().crumbs()[0].label, root);
+            if !texts(&out).contains(&root) {
+                blank.push(format!("{root} at {scale}"));
+            }
+        }
+    }
+    assert!(blank.is_empty(), "the address bar has room and still did not draw: {blank:?}");
+}
+
+/// The same fault, with a longer name: the end went to an ellipsis although the
+/// whole bar was free. With the released code `Desktop` was drawn `Deskt…` at
+/// 100%, `AppData` was `AppD…`, and `bin` was not drawn at all.
+#[test]
+fn a_folder_keeps_its_whole_name_in_the_address_bar() {
+    let names = [
+        "Users", "Windows", "Program Files", "Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos",
+        "AppData", "Public", "Projects", "src", "Docs", "work", "code", "dev", "home", "usr", "etc", "var", "tmp",
+        "bin",
+    ];
+    let mut wrong = Vec::new();
+    for scale in SCALES {
+        for name in names {
+            // One name with no separator in it is one crumb on every system.
+            let mut fs = MemFs::default();
+            fs.dirs.insert(PathBuf::from(name), Vec::new());
+            let mut rig = Rig::at(fs, name);
+            rig.ctx.set_pixels_per_point(scale);
+            rig.frame(Vec::new());
+            let out = rig.frame(Vec::new());
+            assert_eq!(rig.driver.app().crumbs().len(), 1, "{name} is one crumb");
+            let drawn = texts(&out);
+            if !drawn.iter().any(|t| t == name) {
+                let instead: Vec<&String> = drawn.iter().filter(|t| t.ends_with('\u{2026}')).collect();
+                wrong.push(format!("{name} at {scale}: {instead:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "names not drawn whole, and what was drawn instead: {wrong:?}");
+}
+
+/// And for a trail of several crumbs: with room for all of them, each is drawn
+/// whole, never shortened and never left out.
+#[test]
+fn a_trail_with_room_is_drawn_whole_at_every_display_scale() {
+    let mut wrong = Vec::new();
+    for scale in SCALES {
+        let mut rig = Rig::at(sample(), "/w/src");
+        rig.ctx.set_pixels_per_point(scale);
+        rig.frame(Vec::new());
+        let out = rig.frame(Vec::new());
+        let drawn = texts(&out);
+        for crumb in rig.driver.app().crumbs() {
+            if !drawn.contains(&crumb.label) {
+                wrong.push(format!("{:?} at {scale}", crumb.label));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "crumbs not drawn as they are named: {wrong:?}");
+}
+
 #[test]
 fn frame_times_are_recorded_for_the_diagnostics_panel() {
     let mut rig = Rig::new(sample());

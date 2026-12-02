@@ -22,6 +22,7 @@ use crate::state::{App, Level, Load, Mode, CARET_BLINK_MS, LOADING_NOTICE_MS};
 use crate::textfield::TextField;
 use crate::theme::Theme;
 use crate::view::Column;
+use std::borrow::Cow;
 
 pub const ROW_H: f32 = 26.0;
 pub const TOPBAR_H: f32 = 44.0;
@@ -610,7 +611,8 @@ impl<'a> Painter<'a, '_> {
         }
         for (i, crumb) in crumbs.iter().enumerate().skip(start) {
             let last = i + 1 == crumbs.len();
-            let w = widths[i].min((inner.right() - x).max(0.0));
+            let room = (inner.right() - x).max(0.0);
+            let w = widths[i].min(room);
             let r = Rect::new(x, inner.y, w, inner.h);
             if r.is_empty() {
                 break;
@@ -618,7 +620,18 @@ impl<'a> Painter<'a, '_> {
             if self.hover(r) {
                 self.scene.rounded(r, t.hover, 4.0);
             }
-            let label = fit(self.tm, &crumb.label, 13.0, w - 16.0);
+            // A crumb with its whole width is drawn as it is named: the width
+            // was made from the label, so there is nothing to fit. Fitting it
+            // anyway, to the width less its padding, loses labels: in floating
+            // point (label + 16) - 16 can come back a hair under label, and a
+            // label that is a hair too wide is cut short — or, when it is as
+            // short as "C:\", dropped. Only a crumb the end of the bar has cut
+            // short is fitted, to the room it really has.
+            let label = if widths[i] <= room {
+                Cow::Borrowed(crumb.label.as_str())
+            } else {
+                fit(self.tm, &crumb.label, 13.0, w - 16.0)
+            };
             let color = if last { t.text } else { t.text_dim };
             self.scene.text(Point::new(x + 8.0, cy), label, 13.0, color, Align::Left, r);
             self.hits.push(r, Hit::Crumb(i));

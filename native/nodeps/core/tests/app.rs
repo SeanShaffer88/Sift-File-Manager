@@ -13,7 +13,7 @@ use sift_core::input::{InputEvent, Key, Mods, PointerButton};
 use sift_core::layout::{build, Frame, Metrics, ROW_H};
 use sift_core::meta::{ColorRule, Metadata, Tag};
 use sift_core::ports::{ClipboardError, ScanError, ShellError, ShellVerb};
-use sift_core::scene::{DrawCmd, FixedMeasure, Hit};
+use sift_core::scene::{DrawCmd, FixedMeasure, Hit, TextMeasure};
 use sift_core::state::{Config, Effect, Event, Level, Load, Mode, Place, INLINE_ORDER_LIMIT};
 use sift_core::theme::Theme;
 use sift_core::view::{Model, Sort, SortKey};
@@ -727,6 +727,116 @@ fn on_windows_an_address_may_name_a_drive_or_leave_it_out() {
     let labels: Vec<&str> = h.app.crumbs().iter().map(|c| c.label.as_str()).collect();
     assert_eq!(labels, vec![r"D:\"]);
     assert!(!h.app.can(Command::GoUp));
+}
+
+/// Advances shaped like a real font's: a different width for every character,
+/// and none of them a round number of pixels.
+///
+/// `FixedMeasure` gives every character half an em. Sums of halves are exact in
+/// floating point, so a layout that is only wrong by a rounding error is never
+/// wrong under it. That is how the test below could not have failed before.
+struct Uneven {
+    /// The display scale's part in it: the same font measures differently at
+    /// 100% and at 125%.
+    scale: f32,
+}
+
+impl TextMeasure for Uneven {
+    fn advance(&mut self, ch: char, size: f32) -> f32 {
+        // Between 0.30 and 0.80 of an em, in thousandths: the way a font states
+        // its own widths.
+        let units = 300 + (ch as u32).wrapping_mul(37) % 500;
+        size * self.scale * units as f32 / 1000.0
+    }
+}
+
+/// Each crumb's name, and what its own region of the address bar has drawn in
+/// it: `None` for a crumb the bar had no room to show at all, and an empty
+/// string for one that has a region with nothing in it.
+fn crumbs_as_drawn(h: &Harness, measure: &mut dyn TextMeasure) -> Vec<(String, Option<String>)> {
+    let (scene, hits) = build(&h.app, &Theme::dark(), measure, &Frame::default());
+    h.app
+        .crumbs()
+        .iter()
+        .enumerate()
+        .map(|(i, crumb)| {
+            let drawn = hits.rect_of(Hit::Crumb(i)).map(|region| {
+                scene
+                    .cmds
+                    .iter()
+                    .find_map(|c| match c {
+                        DrawCmd::Text { text, clip, .. } if *clip == region => Some(text.to_string()),
+                        _ => None,
+                    })
+                    .unwrap_or_default()
+            });
+            (crumb.label.clone(), drawn)
+        })
+        .collect()
+}
+
+/// The crumbs that are not drawn exactly as they are named.
+fn crumbs_drawn_wrong(h: &Harness, measure: &mut dyn TextMeasure) -> Vec<(String, Option<String>)> {
+    crumbs_as_drawn(h, measure).into_iter().filter(|(label, drawn)| drawn.as_deref() != Some(label.as_str())).collect()
+}
+
+/// The first Windows desktop to run this showed a home folder on `C:` with a
+/// gap in the address bar where `C:\` belongs: the crumb was there, as wide as
+/// its label, with nothing in it. The width of a crumb is its label plus
+/// padding, and the label was then fitted to that width less the padding, which
+/// in floating point can come back a hair narrower than the label. A long label
+/// lost its end to an ellipsis; one as short as a drive's lost everything.
+#[test]
+fn a_crumb_with_room_is_drawn_as_it_is_named_whatever_the_font() {
+    let mut wrong = Vec::new();
+    for scale in [1.0f32, 1.1, 1.25, 1.5, 2.0] {
+        for letter in 'A'..='Z' {
+            let root = format!("{letter}:\\");
+            let fs = FakeFs::default();
+            fs.dir(&root, Vec::new());
+            let h = Harness::start(fs, &root);
+            assert_eq!(h.app.load(), &Load::Idle, "{root} opens");
+            let labels: Vec<&str> = h.app.crumbs().iter().map(|c| c.label.as_str()).collect();
+            assert_eq!(labels, vec![root.as_str()], "a drive's root is one crumb, named as the drive is written");
+            wrong.extend(crumbs_drawn_wrong(&h, &mut Uneven { scale }).into_iter().map(|d| (scale, d)));
+        }
+        for dir in ["/", "/w", "/w/src", "/w/Docs/empty"] {
+            let h = Harness::start(sample_fs(), dir);
+            wrong.extend(crumbs_drawn_wrong(&h, &mut Uneven { scale }).into_iter().map(|d| (scale, d)));
+        }
+    }
+    assert!(wrong.is_empty(), "(scale, (crumb, what was drawn for it)): {wrong:?}");
+
+    // The same holds for the font the other tests use; it always did.
+    let h = Harness::start(sample_fs(), "/w/Docs/empty");
+    assert_eq!(h.app.crumbs().len(), 4);
+    assert_eq!(crumbs_drawn_wrong(&h, &mut FixedMeasure), Vec::new());
+}
+
+/// A crumb that the end of the bar cuts short is still fitted: shortened with
+/// an ellipsis, inside its region, and never drawn past it.
+#[test]
+fn a_crumb_the_bar_has_no_room_for_is_shortened_not_spilled() {
+    let long = "a-folder-with-a-very-long-name-indeed-that-goes-on-and-on-and-on-past-any-bar";
+    let dir = format!("/w/{long}");
+    let fs = sample_fs();
+    fs.dir(&dir, Vec::new());
+    let mut h = Harness::start(fs, &dir);
+    h.resize(560.0, 400.0);
+    for scale in [1.0f32, 1.25, 1.5] {
+        let mut m = Uneven { scale };
+        let (_, hits) = build(&h.app, &Theme::dark(), &mut m, &Frame::default());
+        let last = h.app.crumbs().len() - 1;
+        let region = hits.rect_of(Hit::Crumb(last)).expect("the folder we are in is always shown");
+        let drawn = crumbs_as_drawn(&h, &mut m);
+        let (label, text) = &drawn[last];
+        assert_eq!(label, long);
+        let text = text.as_deref().expect("it has a region");
+        assert!(text.ends_with('\u{2026}') && text.len() > 4, "{text:?} at {scale}");
+        assert!(long.starts_with(text.trim_end_matches('\u{2026}')), "{text:?} is the start of the name");
+        let width: f32 = text.chars().map(|c| m.advance(c, 13.0)).sum();
+        assert!(width <= region.w - 16.0, "{text:?} is {width} wide in a region of {} at {scale}", region.w);
+    }
 }
 
 #[test]
