@@ -126,6 +126,12 @@ pub enum Cursor {
     Arrow,
     /// The I-beam: clicking here starts typing.
     Text,
+    /// A drag in progress whose release would move what it carries.
+    Move,
+    /// A drag in progress whose release would copy what it carries.
+    Copy,
+    /// A drag in progress that is over nowhere a drop could land.
+    NoDrop,
 }
 
 impl Hit {

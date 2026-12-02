@@ -17,8 +17,8 @@
 
 use crate::command::{self, Command, Motion};
 use crate::diag::Log;
-use crate::dnd::DragState;
-use crate::entry::Entry;
+use crate::dnd::{DragOrigin, DragState, DropEffect, DropTarget};
+use crate::entry::{Entry, Kind};
 use crate::geom::{Color, Point};
 use crate::input::{Chord, InputEvent, Key, Mods, PointerButton};
 use crate::layout::{Metrics, ROW_H};
@@ -42,6 +42,10 @@ pub const INLINE_ORDER_LIMIT: usize = 5_000;
 
 const DOUBLE_CLICK_MS: i64 = 500;
 const DOUBLE_CLICK_SLOP: f32 = 4.0;
+/// How far the pointer must travel from its press before that press becomes
+/// a drag. Close to the slop of a double-click, so the same small jitter
+/// that keeps a click a click keeps a press a press.
+const DRAG_THRESHOLD_PX: f64 = 4.0;
 const TYPEAHEAD_RESET_MS: i64 = 1_000;
 const STATUS_TTL_MS: i64 = 6_000;
 const ERROR_TTL_MS: i64 = 12_000;
@@ -467,6 +471,13 @@ pub struct App {
     /// The drag in progress, if there is one. Changed only through the
     /// transitions on [`DragState`]; nothing here performs a drop.
     pub(crate) drag: DragState,
+    /// Where the primary button went down on a row, waiting to become a
+    /// drag: the row, the point, and the modifiers held then. Cleared on
+    /// release, on leaving the window, and when the drag begins.
+    pub(crate) press: Option<(usize, Point, Mods)>,
+    /// The row a drag is hovering over, when that row is the drop target:
+    /// the one the list highlights.
+    pub(crate) drop_row: Option<usize>,
     /// Counts file operations, so an answer can be matched to its question.
     op_seq: u64,
     /// The folder a paste was asked for in, while the clipboard is being read.
@@ -597,6 +608,8 @@ impl App {
             dragging_thumb: None,
             activity: None,
             drag: DragState::Idle,
+            press: None,
+            drop_row: None,
             op_seq: 0,
             paste_into: None,
             cut_sources: None,
@@ -797,15 +810,30 @@ impl App {
                 }
             }
             InputEvent::PointerMove { pos } => self.on_pointer_move(*pos, hits),
+            InputEvent::Modifiers { mods } => {
+                if self.drag.is_dragging() {
+                    self.drag.update_modifiers(*mods);
+                }
+            }
             InputEvent::PointerDown { pos, button, mods } => {
                 self.on_pointer_down(*pos, *button, *mods, hits, &mut fx);
             }
             InputEvent::PointerUp { button, .. } => {
                 if *button == PointerButton::Primary {
                     self.dragging_thumb = None;
+                    self.finish_drag(&mut fx);
                 }
             }
-            InputEvent::PointerLeave => self.pointer = None,
+            InputEvent::PointerLeave => {
+                self.pointer = None;
+                // The release may have gone to whoever took the pointer or the
+                // focus; a drag whose release is never seen must not stay one.
+                self.press = None;
+                if self.drag.is_dragging() {
+                    self.drag.cancel();
+                    self.drop_row = None;
+                }
+            }
             InputEvent::Wheel { dy } => {
                 // Under an open panel the list does not scroll: the menu is
                 // about rows that would no longer be where it points.
@@ -1030,6 +1058,12 @@ impl App {
     /// a filter, then a selection, then a file operation, then a load in
     /// progress.
     fn cancel(&mut self, fx: &mut Vec<Effect>) {
+        if self.drag.is_dragging() {
+            self.drag.cancel();
+            self.drop_row = None;
+            self.press = None;
+            return;
+        }
         match self.mode {
             Mode::Palette(_) | Mode::EditPath(_) | Mode::Rename(_) | Mode::Menu(_) => self.mode = Mode::Browse,
             Mode::Filter(_) => {
@@ -1879,6 +1913,10 @@ impl App {
 
     fn on_pointer_move(&mut self, pos: Point, hits: &HitMap) {
         self.pointer = Some(pos);
+        if self.drag.is_dragging() {
+            self.drag_hover(hits.at(pos));
+            return;
+        }
         // The pointer and the arrow keys move the same highlight, so a menu
         // never shows two. Over an entry that cannot be chosen there is none.
         if matches!(self.mode, Mode::Menu(_)) {
@@ -1897,7 +1935,84 @@ impl App {
         if let Some(grab) = self.dragging_thumb {
             self.scroll = self.metrics().scroll_for_thumb(pos.y - grab, self.model.len());
             self.clamp_scroll();
+            return;
         }
+        // A press that has moved far enough becomes a drag of the selection:
+        // the row it went down on selected itself on the way down.
+        if let Some((row, origin, mods)) = self.press {
+            let dx = f64::from(pos.x - origin.x);
+            let dy = f64::from(pos.y - origin.y);
+            if dx.hypot(dy) >= DRAG_THRESHOLD_PX {
+                self.press = None;
+                let sources = self.selected_paths();
+                if !sources.is_empty() {
+                    self.drag.begin_drag(sources, DragOrigin::row(row, origin), mods);
+                    self.drag_hover(hits.at(pos));
+                }
+            }
+        }
+    }
+
+    /// Point the drag at whatever `hit` means, and remember the row to
+    /// highlight when that target is a folder's row.
+    fn drag_hover(&mut self, hit: Option<Hit>) {
+        let target = self.drop_target_at(hit);
+        let row = match (hit, target.as_ref()) {
+            (Some(Hit::Row(i)), Some(_)) => Some(i),
+            _ => None,
+        };
+        let effect = self.drag.update_hover(target);
+        self.drop_row = match effect {
+            DropEffect::Copy | DropEffect::Move => row,
+            DropEffect::None => None,
+        };
+    }
+
+    /// What a drop where the pointer is now would land in, if anything: a
+    /// folder's row, a sidebar place, or a step of the address bar.
+    fn drop_target_at(&self, hit: Option<Hit>) -> Option<DropTarget> {
+        match hit? {
+            Hit::Row(i) => {
+                let entry = self.model.entry(i)?;
+                if entry.kind != Kind::Dir {
+                    return None;
+                }
+                Some(DropTarget::FolderRow(self.dir().join(entry.os_name())))
+            }
+            Hit::Place(i) => Some(DropTarget::SidebarPlace(self.places.get(i)?.path.clone())),
+            Hit::Crumb(i) => Some(DropTarget::BreadcrumbStep(self.crumbs.get(i)?.path.clone())),
+            _ => None,
+        }
+    }
+
+    /// The primary button came up: release the drag, and if it was hovering
+    /// somewhere a drop could land, hand the drop to the same executor a
+    /// paste goes through. A drop that would do nothing ends the drag
+    /// quietly instead.
+    fn finish_drag(&mut self, fx: &mut Vec<Effect>) {
+        self.press = None;
+        if !self.drag.is_dragging() {
+            return;
+        }
+        self.drop_row = None;
+        match self.drag.plan_drop() {
+            Ok(plan) => {
+                self.drag.drop_completed();
+                if let Some(request) = plan.request() {
+                    let kind = match plan.effect {
+                        DropEffect::Copy => ActivityKind::Copy,
+                        _ => ActivityKind::Move,
+                    };
+                    self.start_op(kind, plan.operations.len(), plan.dest, request, fx);
+                }
+            }
+            Err(_) => self.drag.cancel(),
+        }
+    }
+
+    /// What a drag is hovering over, for the list to highlight.
+    pub fn drop_row(&self) -> Option<usize> {
+        self.drop_row
     }
 
     fn on_pointer_down(
@@ -1916,6 +2031,15 @@ impl App {
             PointerButton::Primary | PointerButton::Secondary => {}
         }
         let hit = hits.at(pos);
+
+        // A pointer going down while a drag is live means its release was
+        // never seen: the new press supersedes, and is then a press like any
+        // other.
+        if self.drag.is_dragging() {
+            self.drag.cancel();
+            self.drop_row = None;
+            self.press = None;
+        }
 
         // A click outside whatever has the keyboard takes the keyboard away first.
         match (&self.mode, hit) {
@@ -1960,7 +2084,12 @@ impl App {
         };
 
         match hit {
-            Hit::Row(i) => self.click_row(i, pos, mods, fx),
+            Hit::Row(i) => {
+                self.click_row(i, pos, mods, fx);
+                if matches!(self.mode, Mode::Browse) {
+                    self.press = Some((i, pos, mods));
+                }
+            }
             Hit::Header(key) => self.exec(Command::Sort(key), fx),
             Hit::Crumb(i) => {
                 if let Some(path) = self.crumbs.get(i).map(|c| c.path.clone()) {
@@ -2047,6 +2176,7 @@ impl App {
             });
         if double {
             self.last_click = None;
+            self.press = None;
             self.selection.select_only(row);
             self.activate(row, fx);
             return;

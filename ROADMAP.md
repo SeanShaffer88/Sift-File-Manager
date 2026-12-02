@@ -69,9 +69,11 @@ key. The menu came in 1.4.0. Drag and drop leads what is left.
    place in the sidebar, a step of the address bar. Then between Sift and
    Explorer, in both directions. *Since 1.5.0 the core half exists and is
    tested (`native/nodeps/core/src/dnd.rs`): the state machine, its targets
-   and its drop plan. What is left is the window wiring — taking real drag
-   events from the egui adapter and running the plan — which cannot be
-   verified without a window.*
+   and its drop plan. The window wiring has since landed on main:
+   `tests/dnd_window.rs` drives press, move, hover and release against the
+   real hit map, and a drop runs through the same executor as a paste. What
+   no test can verify is what it looks like on a screen — the drag image, the
+   no-drop cursor, whether the press-to-drag threshold feels right.*
 2. **Explorer's own entries in the right-click menu**: Open with, Send to,
    Properties, and what other programs add. The menu has Sift's commands
    only. The rest is the shell's `IContextMenu`, which is not written, and

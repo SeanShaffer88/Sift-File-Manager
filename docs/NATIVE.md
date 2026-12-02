@@ -778,4 +778,10 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 begins with what 1.3.0 was released without: a person using the file
 operations on Windows. The first person to open 1.3.0 expected a
 right-click menu and drag and drop and found neither. The menu came in
-1.4.0; drag and drop is next on the list.
+1.4.0; the drag-and-drop core came in 1.5.0, and since then the window
+wiring has landed on main: a press that moves past the threshold becomes a
+drag of the selection, hovering lights up the folder row it is over, Ctrl
+turns the drop into a copy, and the release runs the drop plan through the
+same executor as a paste. Like the rest of the window, it has never been
+seen on a screen; what a test can verify about it, tests now verify
+(`tests/dnd_window.rs`).

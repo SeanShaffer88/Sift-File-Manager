@@ -21,6 +21,7 @@
 //!   frame at a time instead of hanging the window.
 
 use crate::command::Command;
+use crate::dnd::DropEffect;
 use crate::input::InputEvent;
 use crate::layout::{self, Frame};
 use crate::ops::{OpError, Outcome};
@@ -98,8 +99,16 @@ impl Driver {
         self.quit
     }
 
-    /// The pointer shape for where the pointer is now.
+    /// The pointer shape for where the pointer is now. A live drag speaks
+    /// for itself: what its release would do, or that it would do nothing.
     pub fn cursor(&self) -> Cursor {
+        if self.app.drag.is_dragging() {
+            return match self.app.drag.effect() {
+                DropEffect::Move => Cursor::Move,
+                DropEffect::Copy => Cursor::Copy,
+                DropEffect::None => Cursor::NoDrop,
+            };
+        }
         self.app.pointer().and_then(|p| self.hits.at(p)).map_or(Cursor::Arrow, Hit::cursor)
     }
 

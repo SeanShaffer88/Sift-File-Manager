@@ -115,6 +115,10 @@ pub enum InputEvent {
     /// back and answers it. Either way the text ends up in the focused field.
     Paste(String),
     PointerMove { pos: Point },
+    /// The keyboard modifiers changed. A drag reads them on every move, so
+    /// that pressing or releasing Ctrl mid-drag turns the drop into a copy
+    /// or back without the pointer having to go down again.
+    Modifiers { mods: Mods },
     PointerDown { pos: Point, button: PointerButton, mods: Mods },
     PointerUp { pos: Point, button: PointerButton },
     PointerLeave,

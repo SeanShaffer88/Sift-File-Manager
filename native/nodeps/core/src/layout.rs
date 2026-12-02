@@ -214,6 +214,7 @@ pub fn build<'a>(
     p.sidebar();
     p.topbar();
     p.status();
+    p.drag_badge();
     if app.show_diag {
         p.diagnostics(frame);
     }
@@ -301,6 +302,11 @@ impl<'a> Painter<'a, '_> {
             };
             if !selected && self.hover(r) {
                 bg = bg.mix(t.text, 6);
+            }
+            if !selected && app.drop_row() == Some(pos) {
+                // Where a release would land: brighter than a hover, so the
+                // target is never mistaken for a row merely under the pointer.
+                bg = bg.mix(t.accent, 55);
             }
             self.scene.rect(r, bg);
             if lead == Some(pos) {
@@ -872,6 +878,34 @@ impl<'a> Painter<'a, '_> {
             let color = if rec.kind == "error" { t.error } else { t.text_faint };
             self.scene.text(Point::new(inner.x, y), rec.line.as_str(), 11.0, color, Align::Left, inner);
         }
+    }
+
+    /// What a drag carries, riding just below the pointer: a small badge
+    /// naming the count, where the operating system would show a drag image.
+    fn drag_badge(&mut self) {
+        if !self.app.drag.is_dragging() {
+            return;
+        }
+        let Some(p) = self.pointer else {
+            return;
+        };
+        let (app, t) = (self.app, self.t);
+        let n = app.drag.sources().len();
+        let label = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+        let w = text_width(self.tm, &label, 12.0) + 14.0;
+        let r = Rect::new(p.x + 14.0, p.y + 16.0, w, 20.0).intersect(self.m.window);
+        if r.is_empty() {
+            return;
+        }
+        self.scene.rounded(r, t.field, 5.0);
+        self.scene.text(
+            Point::new(r.x + 7.0, r.center_y()),
+            label,
+            12.0,
+            t.text,
+            Align::Left,
+            self.m.window,
+        );
     }
 
     /// The right-click menu: a panel with its corner at the pointer, a row for

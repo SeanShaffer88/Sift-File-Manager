@@ -63,6 +63,9 @@ pub struct Frontend {
     inputs: Vec<InputEvent>,
     /// Remembers what it takes to recognise a paste that was never reported.
     paste_watch: input::PasteWatch,
+    /// The modifiers as last reported to the application, so a change is
+    /// sent once rather than every frame.
+    last_mods: sift_core::input::Mods,
     /// The window size last reported to the application.
     size: Option<(f32, f32)>,
     frames: u64,
@@ -83,6 +86,7 @@ impl Frontend {
             perf_line: String::new(),
             inputs: Vec::new(),
             paste_watch: input::PasteWatch::default(),
+            last_mods: sift_core::input::Mods::NONE,
             size: None,
             frames: 0,
         }
@@ -144,6 +148,13 @@ impl Frontend {
         // calling back into the context from here would deadlock.
         let (buffer, watch) = (&mut self.inputs, &mut self.paste_watch);
         ctx.input(|state| {
+            // Modifiers are state, not events, so a change while the pointer
+            // is down (Ctrl mid-drag) would otherwise never reach the core.
+            let m = input::mods(state.modifiers);
+            if self.last_mods != m {
+                self.last_mods = m;
+                buffer.push(InputEvent::Modifiers { mods: m });
+            }
             input::translate(state, buffer);
             // Ctrl+V with files on the clipboard reaches here as nothing but
             // the key coming back up; see `PasteWatch`.
@@ -169,6 +180,9 @@ impl Frontend {
         ctx.set_cursor_icon(match driver.cursor() {
             Cursor::Arrow => egui::CursorIcon::Default,
             Cursor::Text => egui::CursorIcon::Text,
+            Cursor::Move => egui::CursorIcon::Move,
+            Cursor::Copy => egui::CursorIcon::Copy,
+            Cursor::NoDrop => egui::CursorIcon::NoDrop,
         });
         let quit = driver.quit_requested();
         if quit {
