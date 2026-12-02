@@ -21,8 +21,8 @@ pub fn perform(effect: Effect, scanner: &dyn Scanner, cancel: &Cancel) -> Result
             Ok(Event::Loaded { generation, dir, result })
         }
         Effect::Reorder { generation, data, sort, filter, show_hidden } => {
-            let order = compute_order(&data, sort, &filter, show_hidden);
-            Ok(Event::Reordered { generation, order, sort, filter, show_hidden })
+            let (order, listed) = compute_order(&data, sort, &filter, show_hidden);
+            Ok(Event::Reordered { generation, order, listed, sort, filter, show_hidden })
         }
         other => Err(other),
     }

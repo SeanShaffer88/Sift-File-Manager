@@ -272,7 +272,8 @@ impl Row {
     }
 }
 
-/// Counts for the status bar, computed once per listing.
+/// Counts of everything in the folder, listed or not, computed once per listing.
+/// The status bar counts what is listed instead: see [`Listed`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Totals {
     pub dirs: usize,
@@ -280,6 +281,20 @@ pub struct Totals {
     /// Sum of the sizes that are known.
     pub bytes: u64,
     pub hidden: usize,
+}
+
+/// Counts of the rows that are listed, which is what the status bar describes.
+///
+/// It used to describe the folder. At the root of a system drive that read
+/// "29 folders · 16 files · 9.5 GB · 35 hidden" over a list of nine folders and
+/// one file of 942 KB: every number true of the folder, and none of them of
+/// anything the person could see.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Listed {
+    pub dirs: usize,
+    pub files: usize,
+    /// Sum of the sizes that are known.
+    pub bytes: u64,
 }
 
 /// A listing with its rows built: immutable once made, shared by reference between
@@ -382,17 +397,27 @@ pub fn matches_filter(name: &str, filter: &str) -> bool {
 }
 
 /// The display order for a sort, a filter and the hidden-files switch: indices into
-/// `data.entries`. Pure, so the same function serves the UI thread for small
-/// folders and a worker for large ones.
-pub fn compute_order(data: &ListingData, sort: Sort, filter: &str, show_hidden: bool) -> Vec<u32> {
+/// `data.entries`, and the counts of what they list. Pure, so the same function
+/// serves the UI thread for small folders and a worker for large ones.
+///
+/// The counts are taken here, in the pass that chooses the rows. Taken when an
+/// order is installed they would be a walk over a large listing on the UI thread.
+pub fn compute_order(data: &ListingData, sort: Sort, filter: &str, show_hidden: bool) -> (Vec<u32>, Listed) {
     let needle = filter.to_lowercase();
     let mut order: Vec<u32> = Vec::with_capacity(data.entries.len());
+    let mut listed = Listed::default();
     for (i, e) in data.entries.iter().enumerate() {
         if (show_hidden || !e.hidden) && name_matches(&e.name, &needle) {
             // A directory with more than u32::MAX entries is not a case this
             // application can meet; stop rather than wrap.
             let Ok(i) = u32::try_from(i) else { break };
             order.push(i);
+            if e.is_dir() {
+                listed.dirs += 1;
+            } else {
+                listed.files += 1;
+                listed.bytes = listed.bytes.saturating_add(e.size.unwrap_or(0));
+            }
         }
     }
     let entries = &data.entries;
@@ -419,7 +444,7 @@ pub fn compute_order(data: &ListingData, sort: Sort, filter: &str, show_hidden: 
             o.reverse()
         }
     });
-    order
+    (order, listed)
 }
 
 /// A listing as displayed: shared row data plus the current order.
@@ -427,6 +452,8 @@ pub fn compute_order(data: &ListingData, sort: Sort, filter: &str, show_hidden: 
 pub struct Model {
     pub data: Arc<ListingData>,
     order: Vec<u32>,
+    /// Counts of the rows in `order`, made with it.
+    listed: Listed,
     pub sort: Sort,
     pub filter: String,
     pub show_hidden: bool,
@@ -455,8 +482,8 @@ impl Model {
         show_hidden: bool,
     ) -> Model {
         let data = Arc::new(ListingData::build(listing, meta, now_ms));
-        let order = compute_order(&data, sort, filter, show_hidden);
-        Model { data, order, sort, filter: filter.to_string(), show_hidden }
+        let (order, listed) = compute_order(&data, sort, filter, show_hidden);
+        Model { data, order, listed, sort, filter: filter.to_string(), show_hidden }
     }
 
     /// A model with nothing in it, for before the first listing arrives.
@@ -497,6 +524,11 @@ impl Model {
         &self.order
     }
 
+    /// How many folders and files are listed, and the bytes of those files.
+    pub fn listed(&self) -> Listed {
+        self.listed
+    }
+
     /// Where the entry called `name` is displayed, if it is.
     pub fn position_of_name(&self, name: &str) -> Option<usize> {
         self.order.iter().position(|&i| self.data.entries[i as usize].name == name)
@@ -505,13 +537,15 @@ impl Model {
     /// Re-sort and re-filter in place. Cheap for small folders; large ones go
     /// through a worker and come back via [`Model::install_order`].
     pub fn reorder(&mut self, sort: Sort, filter: &str, show_hidden: bool) {
-        let order = compute_order(&self.data, sort, filter, show_hidden);
-        self.install_order(order, sort, filter, show_hidden);
+        let (order, listed) = compute_order(&self.data, sort, filter, show_hidden);
+        self.install_order(order, listed, sort, filter, show_hidden);
     }
 
-    /// Adopt an order computed elsewhere for these exact parameters.
-    pub fn install_order(&mut self, order: Vec<u32>, sort: Sort, filter: &str, show_hidden: bool) {
+    /// Adopt an order computed elsewhere for these exact parameters, with the
+    /// counts that were made with it.
+    pub fn install_order(&mut self, order: Vec<u32>, listed: Listed, sort: Sort, filter: &str, show_hidden: bool) {
         self.order = order;
+        self.listed = listed;
         self.sort = sort;
         if self.filter != filter {
             self.filter = filter.to_string();
@@ -610,6 +644,31 @@ mod tests {
         let m = sample();
         assert_eq!(names(&m), vec!["alpha", "Zeta", "a2.rs", "a10.rs", "b.txt"]);
         assert_eq!(m.data.totals, Totals { dirs: 2, files: 4, bytes: 4417, hidden: 1 });
+    }
+
+    #[test]
+    fn what_is_listed_is_counted_apart_from_what_the_folder_holds() {
+        let mut m = sample();
+        // `.secret` is in the folder and not in the list: one file and one byte fewer.
+        assert_eq!(m.listed(), Listed { dirs: 2, files: 3, bytes: 4416 });
+        assert_eq!(m.data.totals, Totals { dirs: 2, files: 4, bytes: 4417, hidden: 1 });
+
+        m.reorder(m.sort, "", true);
+        assert_eq!(m.listed(), Listed { dirs: 2, files: 4, bytes: 4417 }, "shown, it counts");
+
+        m.reorder(m.sort, ".rs", false);
+        assert_eq!(names(&m), vec!["a2.rs", "a10.rs"]);
+        assert_eq!(m.listed(), Listed { dirs: 0, files: 2, bytes: 4116 }, "a filter narrows the count with the list");
+
+        // The order does not change what is counted.
+        m.reorder(Sort { key: SortKey::Size, asc: false }, "", false);
+        assert_eq!(m.listed(), Listed { dirs: 2, files: 3, bytes: 4416 });
+
+        // An order made elsewhere arrives with its own counts.
+        let (order, listed) = compute_order(&m.data, m.sort, "alpha", false);
+        m.install_order(order, listed, m.sort, "alpha", false);
+        assert_eq!(names(&m), vec!["alpha"]);
+        assert_eq!(m.listed(), Listed { dirs: 1, files: 0, bytes: 0 });
     }
 
     #[test]

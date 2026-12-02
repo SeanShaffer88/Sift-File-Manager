@@ -28,7 +28,7 @@ use crate::ports::{ClipboardError, ClipboardFiles, ScanError, ShellError, ShellV
 use crate::scene::{Hit, HitMap};
 use crate::selection::Selection;
 use crate::textfield::TextField;
-use crate::view::{format_size, matches_filter, prefix_matches, ListingData, Model, Sort};
+use crate::view::{format_size, matches_filter, prefix_matches, Listed, ListingData, Model, Sort};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -149,7 +149,7 @@ pub enum Effect {
 #[derive(Debug, PartialEq)]
 pub enum Event {
     Loaded { generation: u64, dir: PathBuf, result: Result<Box<Model>, ScanError> },
-    Reordered { generation: u64, order: Vec<u32>, sort: Sort, filter: String, show_hidden: bool },
+    Reordered { generation: u64, order: Vec<u32>, listed: Listed, sort: Sort, filter: String, show_hidden: bool },
     ShellDone { verb: ShellVerb, path: PathBuf, result: Result<(), ShellError> },
     Clipboard(Result<String, ClipboardError>),
     Copied(Result<(), ClipboardError>),
@@ -757,11 +757,11 @@ impl App {
         let mut fx = Vec::new();
         match ev {
             Event::Loaded { generation, dir, result } => self.on_loaded(generation, dir, result),
-            Event::Reordered { generation, order, sort, filter, show_hidden } => {
+            Event::Reordered { generation, order, listed, sort, filter, show_hidden } => {
                 let wanted = self.pending_order.as_ref().is_some_and(|p| p.generation == generation);
                 if wanted {
                     let old = self.model.order().to_vec();
-                    self.model.install_order(order, sort, &filter, show_hidden);
+                    self.model.install_order(order, listed, sort, &filter, show_hidden);
                     self.pending_order = None;
                     self.adopt_order(&old);
                     self.log.push(self.now_ms, "reordered", format!("{} shown", self.model.len()));
@@ -1878,22 +1878,29 @@ impl App {
 
     /// Rebuild the status-bar strings. Called after anything that could change
     /// them, never from the paint path.
+    ///
+    /// The counts are of what is listed. What the folder holds and does not
+    /// list is said after them, as so many hidden: a count of nine folders over
+    /// a list of nine folders, where there used to be one of twenty-nine.
     fn refresh_summaries(&mut self) {
-        let t = self.model.data.totals;
+        let l = self.model.listed();
         let mut s = format!(
             "{} {} \u{00B7} {} {} \u{00B7} {}",
-            t.dirs,
-            if t.dirs == 1 { "folder" } else { "folders" },
-            t.files,
-            if t.files == 1 { "file" } else { "files" },
-            format_size(t.bytes)
+            l.dirs,
+            if l.dirs == 1 { "folder" } else { "folders" },
+            l.files,
+            if l.files == 1 { "file" } else { "files" },
+            format_size(l.bytes)
         );
-        let shown = self.model.len();
-        let all = self.model.data.entries.len();
+        // Left out for being hidden. A filter does not look among these either.
+        let hidden = if self.model.show_hidden { 0 } else { self.model.data.totals.hidden };
         if !self.model.filter.is_empty() {
-            s.push_str(&format!(" \u{00B7} {shown} of {all} match"));
-        } else if t.hidden > 0 && !self.model.show_hidden {
-            s.push_str(&format!(" \u{00B7} {} hidden", t.hidden));
+            let shown = self.model.len();
+            let among = self.model.data.entries.len() - hidden;
+            s.push_str(&format!(" \u{00B7} {shown} of {among} match"));
+        }
+        if hidden > 0 {
+            s.push_str(&format!(" \u{00B7} {hidden} hidden"));
         }
         if self.pending_order.is_some() {
             s.push_str(" \u{00B7} sorting\u{2026}");
