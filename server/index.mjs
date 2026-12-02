@@ -20,6 +20,13 @@ import { SUPPORTED_FORMATS, canExtract } from './lib/extract.mjs';
 import { isInside, resolveInside, humanBytes } from './lib/util.mjs';
 import { SearchEngine } from './lib/search.mjs';
 import { Watcher } from './lib/watch.mjs';
+import { previewInfo } from './lib/preview.mjs';
+import { planAddress, launchProgram } from './lib/launch.mjs';
+import { recordPick, suggestByFrecency } from './lib/frecency.mjs';
+import { saveSession, getSession, listSessions, deleteSession, gitStatusForFolder, folderSize, diskUsage } from './lib/browse.mjs';
+import { searchNames, updateNameIndex } from './lib/nameindex.mjs';
+import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
+import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -80,6 +87,10 @@ watcher.on('dirchange', ({ file, dir }) => {
     } catch {
       await indexCall('removeFile', { path: full });
     }
+    // The name index follows the same change, incrementally.
+    try {
+      updateNameIndex(db, [full]);
+    } catch { /* a failed name update is rebuilt later, never fatal */ }
   })().catch(() => {});
 });
 
@@ -226,6 +237,9 @@ route('GET', '/api/bootstrap', async () => {
       layout: getSetting(db, 'layout', 'list'),
       show_hidden: getSetting(db, 'show_hidden', false),
       tint: getSetting(db, 'tint', true),
+      copy_verify: getSetting(db, 'copy_verify', false),
+      copy_speed_cap_mb: getSetting(db, 'copy_speed_cap_mb', 0),
+      address_commands: getSetting(db, 'address_commands', true),
     },
     portability: portabilityInfo(),
     formats: SUPPORTED_FORMATS,
@@ -502,6 +516,14 @@ route('POST', '/api/omnibar', async (q, req) => {
     }
   }
   if (matched.length) out.kind = 'command';
+  // What this person picked before, for these letters, outranks a fresh guess.
+  out.frecency = suggestByFrecency(db, text);
+  // Fast file-name matches from the name index ride along with content search.
+  try {
+    out.names = searchNames(db, text, { limit: 6 }).map((h) => ({ ...h, rel: rel(h.path) }));
+  } catch {
+    out.names = [];
+  }
   // Always offer search: the omnibar accepts paths, queries and commands at once.
   const hits = await searchPool.call('search', {
     q: text,
@@ -585,7 +607,7 @@ route('POST', '/api/ops', async (q, req) => {
       }
     }
   }
-  const p = ops.submit({ kind: body.kind, sources, dest, total_bytes: body.total_bytes || 0, total_items: body.total_items || 0 });
+  const p = ops.submit({ kind: body.kind, sources, dest, total_bytes: body.total_bytes || 0, total_items: body.total_items || 0, options: body.options || {} });
   return { accepted: true, op: await p };
 });
 
@@ -609,6 +631,199 @@ route('POST', '/api/undo/:id', async (q) => {
   return r;
 });
 route('POST', '/api/redo/:stepId', async (q) => ops.redoStep(Number(q.stepId)));
+
+// --- DirectLook preview ------------------------------------------------------
+// Classification and one stat only; the bytes themselves travel over the
+// routes the overlay already uses (/api/file, /api/archive, /api/media).
+route('GET', '/api/preview', async (q) => {
+  const p = safe(q.path);
+  const info = await previewInfo(p);
+  return { ...info, path: rel(p) };
+});
+
+// Raw media bytes for the DirectLook player, with Range support so a video
+// can seek. Limited to the media types preview.mjs classifies as playable.
+route('GET', '/api/media', async (q, req, res) => {
+  const p = safe(q.path);
+  const info = await previewInfo(p);
+  if (!info.media_type) throw Object.assign(new Error('not a playable media file'), { status: 415 });
+  const range = req.headers.range;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (m) {
+      const start = m[1] ? Number(m[1]) : 0;
+      const end = m[2] ? Math.min(Number(m[2]), info.size - 1) : info.size - 1;
+      res.writeHead(206, {
+        'content-type': info.media_type,
+        'content-length': end - start + 1,
+        'content-range': `bytes ${start}-${end}/${info.size}`,
+        'accept-ranges': 'bytes',
+      });
+      fs.createReadStream(p, { start, end }).pipe(res);
+      return STREAMED;
+    }
+  }
+  res.writeHead(200, { 'content-type': info.media_type, 'content-length': info.size, 'accept-ranges': 'bytes' });
+  fs.createReadStream(p).pipe(res);
+  return STREAMED;
+});
+
+// --- archives as folders -------------------------------------------------------
+route('GET', '/api/archive', async (q) => {
+  const p = safe(q.path);
+  const w = new Worker(new URL('./workers/archive-worker.mjs', import.meta.url), {
+    workerData: { job: 'list', path: p },
+  });
+  const out = await new Promise((resolve, reject) => {
+    w.once('message', resolve);
+    w.once('error', reject);
+  });
+  await w.terminate();
+  if (!out.ok) throw Object.assign(new Error(out.error || 'cannot read archive'), { status: 400 });
+  return { ...out, path: rel(p) };
+});
+
+// Extract (one entry, or all) and create go through the operation queue, so
+// they are cancellable and undoable like every other mutation.
+route('POST', '/api/archive/extract', async (q, req) => {
+  const body = await readBody(req);
+  const archive = safe(body.path);
+  const dest = safe(body.dest || '/');
+  const op = await ops.submit({ kind: 'extract', sources: [archive], dest, options: { entry: body.entry || null } });
+  return { accepted: true, op };
+});
+route('POST', '/api/archive/create', async (q, req) => {
+  const body = await readBody(req);
+  const sources = (body.sources || []).map(safe);
+  const dest = safe(body.dest);
+  const op = await ops.submit({ kind: 'archive-create', sources, dest });
+  return { accepted: true, op };
+});
+
+// --- bulk rename + redo ---------------------------------------------------------
+route('POST', '/api/bulk-rename/preview', async (q, req) => {
+  const body = await readBody(req);
+  const paths = (body.paths || []).map(safe);
+  const plan = planBulkRename(paths, body);
+  return { plan: plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
+});
+route('POST', '/api/bulk-rename', async (q, req) => {
+  const body = await readBody(req);
+  const paths = (body.paths || []).map(safe);
+  const out = await executeBulkRename(ops, paths, body);
+  return { results: out.ops, plan: out.plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
+});
+route('POST', '/api/redo', async (q, req) => {
+  const body = await readBody(req);
+  const op = await ops.redo(Number(body.op_id));
+  return { ok: true, op };
+});
+
+// --- organizing rules -------------------------------------------------------------
+route('GET', '/api/rules', async () => {
+  ensureRulesTables(db);
+  return { rules: listRules(db) };
+});
+route('POST', '/api/rules', async (q, req) => {
+  const body = await readBody(req);
+  ensureRulesTables(db);
+  const rule = createRule(db, { name: body.name, conditions: body.conditions || {}, action: body.action || {}, enabled: false });
+  return { rule };
+});
+route('DELETE', '/api/rules/:id', async (q) => {
+  ensureRulesTables(db);
+  return deleteRule(db, Number(q.id));
+});
+route('POST', '/api/rules/:id/enabled', async (q, req) => {
+  const body = await readBody(req);
+  ensureRulesTables(db);
+  return setRuleEnabled(db, Number(q.id), !!body.enabled);
+});
+route('POST', '/api/rules/dry-run', async (q, req) => {
+  const body = await readBody(req);
+  ensureRulesTables(db);
+  const rule = getRule(db, Number(body.id));
+  if (!rule) throw Object.assign(new Error('no such rule'), { status: 404 });
+  // A rule's destDir is written the way the user writes paths — root-relative
+  // — so it is resolved against the workspace root before the walk.
+  if (rule.action?.destDir) rule.action = { ...rule.action, destDir: safe(rule.action.destDir) };
+  const steps = await dryRunRule(db, rule, safe(body.folder || '/'));
+  return { steps: steps.map((s) => ({ ...s, from: rel(s.from), to: s.to ? rel(s.to) : null })) };
+});
+route('POST', '/api/rules/apply', async (q, req) => {
+  const body = await readBody(req);
+  ensureRulesTables(db);
+  const rule = getRule(db, Number(body.id));
+  if (!rule) throw Object.assign(new Error('no such rule'), { status: 404 });
+  if (rule.action?.destDir) rule.action = { ...rule.action, destDir: safe(rule.action.destDir) };
+  const out = await applyRule(ops, rule, safe(body.folder || '/'));
+  return { steps: (out.steps || []).map((s) => ({ ...s, from: rel(s.from), to: s.to ? rel(s.to) : null })), ops: out.ops };
+});
+
+// --- sessions, git status, folder sizes, disk usage -------------------------
+route('GET', '/api/sessions', async () => ({ sessions: listSessions(db) }));
+route('POST', '/api/sessions', async (q, req) => {
+  const body = await readBody(req);
+  return saveSession(db, body.name, body.state || {});
+});
+route('GET', '/api/sessions/:name', async (q) => {
+  const s = getSession(db, q.name);
+  if (!s) throw Object.assign(new Error('no such session'), { status: 404 });
+  return s;
+});
+route('DELETE', '/api/sessions/:name', async (q) => deleteSession(db, q.name));
+
+route('GET', '/api/git-status', async (q) => gitStatusForFolder(safe(q.path || '/')));
+route('GET', '/api/folder-size', async (q) => folderSize(db, safe(q.path), { force: q.force === '1' }));
+route('GET', '/api/disk-usage', async (q) => {
+  const out = await diskUsage(safe(q.path || '/'));
+  return { ...out, path: rel(out.path), children: out.children.map((c) => ({ ...c, path: rel(c.path) })) };
+});
+
+// --- address-bar commands + frecency -----------------------------------------
+route('POST', '/api/address', async (q, req) => {
+  const body = await readBody(req);
+  const plan = await planAddress(String(body.text || ''), {
+    root: ROOT,
+    cwd: body.cwd ? safe(body.cwd) : ROOT,
+    home: os.homedir(),
+  });
+  if (plan.kind === 'place') return { ...plan, path: rel(plan.path) };
+  if (plan.kind === 'program') {
+    if (getSetting(db, 'address_commands', true) === false) {
+      return { ...plan, launched: false, note: 'address-bar commands are turned off in settings' };
+    }
+    const r = launchProgram(plan);
+    return { ...plan, launched: true, ...r };
+  }
+  return plan;
+});
+
+route('POST', '/api/frecency', async (q, req) => {
+  const body = await readBody(req);
+  recordPick(db, { item: body.item, query: body.query });
+  return { ok: true };
+});
+route('GET', '/api/frecency', async (q) => ({ suggestions: suggestByFrecency(db, q.q || '') }));
+
+// --- name index ---------------------------------------------------------------
+route('GET', '/api/names', async (q) => ({
+  hits: searchNames(db, q.q || '', { limit: Number(q.limit || 30) }).map((h) => ({ ...h, rel: rel(h.path) })),
+}));
+route('POST', '/api/names/rebuild', async (q, req) => {
+  const body = await readBody(req);
+  const roots = (body.roots || ['/']).map(safe);
+  const w = new Worker(new URL('./workers/nameindex-worker.mjs', import.meta.url), {
+    workerData: { dbFile: DB_FILE, roots },
+  });
+  const out = await new Promise((resolve, reject) => {
+    w.once('message', resolve);
+    w.once('error', reject);
+  });
+  await w.terminate();
+  if (!out.ok) throw new Error(out.error || 'name index rebuild failed');
+  return out;
+});
 
 // --- settings / utilities --------------------------------------------------
 route('POST', '/api/settings', async (q, req) => {

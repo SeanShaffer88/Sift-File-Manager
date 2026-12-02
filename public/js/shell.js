@@ -29,6 +29,10 @@ export class Shell {
     this.treeCache = new Map();
     this.treeOpen = new Set();
     this.menu = null;
+    this.closedTabs = []; // most recently closed last; Ctrl+Shift+T reopens
+    this.folderSizes = new Map(); // rel path -> measured bytes (on demand)
+    this.gitStatus = new Map(); // entry name -> porcelain code, for the open folder
+    this.groupBy = null; // null | 'type' | 'date' | 'size'
   }
 
   // ---------------------------------------------------------------- startup
@@ -187,6 +191,9 @@ export class Shell {
       if (this.app.windowTabsGuard()) return;
     }
     this.tabs.splice(i, 1);
+    // Remember it for Ctrl+Shift+T before it goes.
+    this.closedTabs.push({ cwd: tab.cwd, layout: tab.layout });
+    if (this.closedTabs.length > 20) this.closedTabs.shift();
     if (this.activeId === id) {
       const next = this.tabs[Math.max(0, i - 1)];
       if (next) this.activate(next.id);
@@ -268,9 +275,19 @@ export class Shell {
         e.dataTransfer.setData('text/sift-tab', String(id));
         el.classList.add('dragging');
       });
-      el.addEventListener('dragend', () => {
+      el.addEventListener('dragend', (e) => {
         el.classList.remove('dragging');
         strip.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+        // Dragged out of the window entirely: the tab moves to a new window
+        // carrying its folder, the way a browser tab tears off.
+        const outside = e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+        if (outside && (e.clientX !== 0 || e.clientY !== 0)) {
+          const t = this.tabs.find((x) => x.id === id);
+          if (t && this.tabs.length > 1) {
+            window.open(`/?tab=${encodeURIComponent(t.cwd)}`, '_blank');
+            this.closeTab(id);
+          }
+        }
       });
       el.addEventListener('dragover', (e) => {
         e.preventDefault();
@@ -339,6 +356,17 @@ export class Shell {
     this.paintBreadcrumbs(listing);
     this.paintTree(listing);
     this.renderMain();
+    // Git status for the open folder, when it sits inside a repository: the
+    // codes arrive after the list (git is a child process) and repaint it.
+    this.gitStatus = new Map();
+    this.app
+      .api(`/api/git-status?path=${encodeURIComponent(listing.dir)}`)
+      .then((g) => {
+        if (this.activeTab() !== tab) return;
+        this.gitStatus = new Map(Object.entries(g.entries || {}));
+        if (this.gitStatus.size) this.renderMain();
+      })
+      .catch(() => {});
     this.setBusy(false);
     const ms = performance.now() - t0;
     perf.mark('listing', ms, { n: listing.n });
@@ -356,6 +384,56 @@ export class Shell {
     const L = tab.listing;
     tab.order = sortOrder(L, this.sortKey, this.sortDir, true);
     tab.filtered = filterOrder(L, tab.order, tab.filter);
+    if (this.groupBy) {
+      // Grouping clusters the filtered order by bucket, keeping the current
+      // sort inside each bucket; the bucket itself is shown as a chip.
+      const buckets = new Map();
+      for (const i of tab.filtered) {
+        const row = L.get(i);
+        const key = this.groupLabel(row);
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(i);
+      }
+      tab.filtered = [...buckets.values()].flat();
+    }
+  }
+
+  /** The grouping bucket for a row, for groupBy = type | date | size. */
+  groupLabel(row) {
+    if (this.groupBy === 'type') {
+      if (row.dir) return 'Folders';
+      const ext = (row.name.split('.').pop() || '').toLowerCase();
+      if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp'].includes(ext)) return 'Images';
+      if (['mp4', 'webm', 'mkv', 'mov'].includes(ext)) return 'Video';
+      if (['mp3', 'wav', 'ogg', 'flac', 'm4a'].includes(ext)) return 'Audio';
+      if (['md', 'txt', 'pdf', 'docx', 'odt', 'rtf'].includes(ext)) return 'Documents';
+      if (['zip', 'tar', 'gz', '7z', 'rar'].includes(ext)) return 'Archives';
+      return 'Other';
+    }
+    if (this.groupBy === 'date') {
+      if (!row.mtime) return 'Unknown date';
+      const age = Date.now() - row.mtime;
+      const day = 86400000;
+      if (age < day) return 'Today';
+      if (age < 7 * day) return 'This week';
+      if (age < 30 * day) return 'This month';
+      return 'Older';
+    }
+    if (this.groupBy === 'size') {
+      if (row.dir) return 'Folders';
+      const s = row.size || 0;
+      if (s < 100 * 1024) return 'Small';
+      if (s < 10 * 1024 * 1024) return 'Medium';
+      if (s < 1024 * 1024 * 1024) return 'Large';
+      return 'Huge';
+    }
+    return '';
+  }
+
+  setGroupBy(mode) {
+    this.groupBy = mode || null;
+    this.applySort();
+    this.renderMain();
   }
 
   sortBy(key) {
@@ -565,8 +643,20 @@ export class Shell {
       onOpen: (row) => this.openRow(row, side),
       onContext: (row, vi, e) => this.app.showRowMenu(e, row, side),
       labelFor: (row) => row.name,
-      sizeText: (row) => (row.dir ? '—' : row.size == null ? '—' : fmtSize(row.size)),
-      tagsHtml: (row) => (row.tags || []).map((id) => tagChip(tagMap.get(id))).join(''),
+      sizeText: (row) => {
+        if (row.dir) {
+          const known = this.folderSizes.get((listing.prefix || '') + row.name);
+          return known != null ? fmtSize(known) : '—';
+        }
+        return row.size == null ? '—' : fmtSize(row.size);
+      },
+      tagsHtml: (row) => {
+        const chips = (row.tags || []).map((id) => tagChip(tagMap.get(id))).join('');
+        const git = this.gitStatus.get(row.name);
+        const gitChip = git ? `<span class="tagchip git" title="Git status ${escapeHtml(git)}">${escapeHtml(git.trim() || '·')}</span>` : '';
+        const groupChip = this.groupBy ? `<span class="tagchip group">${escapeHtml(this.groupLabel(row))}</span>` : '';
+        return gitChip + groupChip + chips;
+      },
       decorate: (el, row) => {
         if (row.dir) el.querySelector('.dirarrow').textContent = '›';
       },

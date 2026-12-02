@@ -227,6 +227,55 @@ and a cancel that actually cancels (the copy loop checks between chunks, so
 cancel is immediate rather than "after this 4 GB file"). The queue is visible at
 `Ctrl`+`J` and it never blocks navigation.
 
+### Archives open like folders
+
+ZIP and tar/tar.gz list their entries like a folder. `Space` previews the
+list, Extract runs through the operation queue — cancellable and undoable —
+and a selection can be packed into a new ZIP from the right-click menu.
+7z, RAR and password-protected archives are not supported: reading them
+needs a library, and this build ships none.
+
+### DirectLook
+
+`Space` on a file opens a full-screen preview: image, video, audio, text
+and code, an archive's contents, or a details card for anything else. The
+arrow keys walk the folder while it stays open. `Esc` closes it.
+
+### A name index next to the content index
+
+File names are stored once in a dictionary and searched fast from the
+palette, beside the content search. The index is kept current by the same
+watcher that keeps the content index current. A parser for the NTFS change
+journal is included and tested; reading the live journal needs a system
+call Node does not expose, so on Windows the watcher does the job instead.
+
+### Sessions, grouping, Git, sizes
+
+Sessions save a set of tabs under a name and open them again later.
+`Ctrl`+`Shift`+`T` reopens a closed tab, and a tab dragged out of the
+window opens in a new window. The list can be grouped by type, date or
+size. Inside a Git repository, changed files carry their status. A
+folder's size is calculated on demand and cached, and a disk-usage
+treemap shows what takes the space.
+
+### Bulk rename, redo, and organizing rules
+
+Rename many files from one pattern (`{name}`, `{ext}`, `{n}`, case,
+find/replace); a plan that would collide is refused before anything moves.
+`Ctrl`+`Y` redoes an undone operation, with the same guard discipline as
+undo. Organizing rules match files by name, extension, kind, size or age
+and move, rename or recycle them — a run first shows every step, then goes
+through the operation queue, so it can be undone. Rules never run by
+themselves unless one is turned on.
+
+### The palette remembers, and can start programs
+
+What you picked before, for the same letters, is offered first. Type a
+known program (`code`, `wt`, `cmd`, `powershell`) and, when no place
+matches first, it starts in the open folder. This can be turned off in
+Settings. Copies can also verify themselves byte by byte and run under a
+speed cap, both set in Settings.
+
 ---
 
 ## Architecture
@@ -448,7 +497,7 @@ A build that claims everything works is not worth trusting, so:
   that harness is not committed as a test dependency.
 - **Cancellation is cooperative.** A cancel lands between chunks (1 MB reads), not
   mid-syscall.
-- **The embedding finds paraphrases, not synonyms.** A feature-hashed encoder
+- **The embedding finds paraphrases, not synonyms.**A feature-hashed encoder
   matches lexical overlap with weights, so "cheap file manager" will not find a
   document that only ever says "inexpensive explorer" — it has no notion of
   synonymy, only of shared substrings. It reliably beats pure BM25 on word-order
@@ -456,6 +505,21 @@ A build that claims everything works is not worth trusting, so:
   real model is a one-function swap ([SEARCH.md](docs/SEARCH.md)); until then, the
   honest description of the retrieval is *"BM25 plus a fuzzy lexical second
   opinion"*, and the per-result badges tell you which one fired on each hit.
+- **Archives stop at ZIP and tar.** 7z, RAR and password-protected archives
+  need a library this build does not ship, so they are listed as files, not
+  folders.
+
+- **The NTFS change journal is parsed, not read.** The parser is tested on
+  synthetic records. Reading a live journal needs a system call Node's
+  built-ins do not expose, so the name index is kept current by the diff
+  watcher, like the content index.
+
+- **Native drag and drop exists only in the core.** The state machine —
+  targets, effects, drop plan — is written and tested in
+  `native/nodeps/core`. It is not wired to the native window, so the native
+  shell still has no drag and drop a person can use. The browser shell's
+  own drag and drop is unchanged.
+
 - **The 8 ms p99 budget is the one with the least headroom** — 5.8–6.2 ms, so
   ~1.3×, against 40× on the context menu. If this were shipped, that is the number
   to keep instrumented. It has already been broken once by a feature that looked
@@ -477,6 +541,24 @@ server/
     search.mjs           hybrid retrieval: BM25 + vectors + RRF + rerank
     indexer.mjs          extraction/embedding orchestration, incremental sync
     watch.mjs            diff poller + browsing-folder watch
+
+    archive.mjs          ZIP and tar as folders: list, read, extract, create
+
+    nameindex.mjs        the name dictionary + entries, prefix-first search
+
+    usn.mjs              NTFS change-journal record parser (pure, tested)
+
+    preview.mjs          DirectLook classification: kind from a name + a stat
+
+    browse.mjs           sessions, Git status, folder sizes, disk usage
+
+    launch.mjs           address-bar plans: place first, known programs after
+
+    frecency.mjs         palette picks, ranked by count discounted by age
+
+    bulkrename.mjs       plan a multi-rename, execute it through the ledger
+
+    rules.mjs            organizing rules: match, preview, apply via the queue
     ads.mjs              portable tag metadata (ADS / xattr / honest fallback)
   workers/
     pool.mjs             worker pool
@@ -528,9 +610,12 @@ ROADMAP.md               what comes next, in order, and what the latest release 
 
 ## Keyboard
 
-`Ctrl`+`T` new tab · `Ctrl`+`W` close tab · `Ctrl`+`1/2/3` layout ·
-`Ctrl`+`K` palette · `/` omnibar (`:` for a path) · `Ctrl`+`F` filter folder ·
-`Ctrl`+`Shift`+`F` search all · `Ctrl`+`Z` undo history · `Ctrl`+`J` queue ·
+`Ctrl`+`T` new tab · `Ctrl`+`W` close tab · `Ctrl`+`Shift`+`T` reopen
+closed tab · `Ctrl`+`1/2/3` layout ·
+`Ctrl`+`K` palette · `Alt`+`Space` launcher · `Space` DirectLook ·
+`/` omnibar (`:` for a path) · `Ctrl`+`F` filter folder ·
+`Ctrl`+`Shift`+`F` search all · `Ctrl`+`Z` undo history · `Ctrl`+`Y` redo ·
+`Ctrl`+`J` queue ·
 `Ctrl`+`Shift`+`N` new folder · `F2` rename · `Del` delete ·
 `Alt`+`←/→/↑` back/forward/up · `Ctrl`+`P` preview · `Ctrl`+`Shift`+`L` lock tab ·
 `Ctrl`+`B` tree · `Ctrl`+`L` omnibar · `Ctrl`+`,` settings · `Ctrl`+`A/C/X/V`

@@ -42,6 +42,17 @@ const COMMANDS = [
   { id: 'delete', label: 'Delete selection (to recycle)', keys: 'Del', icon: 'trash' },
   { id: 'copy', label: 'Copy selection', keys: 'Ctrl C', icon: 'copy' },
   { id: 'cut', label: 'Move selection', keys: 'Ctrl X', icon: 'move' },
+  { id: 'reopen-tab', label: 'Reopen closed tab', keys: 'Ctrl Shift T', icon: 'plus' },
+  { id: 'redo-last', label: 'Redo last undone operation', keys: 'Ctrl Y', icon: 'arrowRight' },
+  { id: 'save-session', label: 'Save session…', keys: '', icon: 'clock' },
+  { id: 'open-session', label: 'Open session…', keys: '', icon: 'clock' },
+  { id: 'disk-usage', label: 'Disk usage (treemap)', keys: '', icon: 'db' },
+  { id: 'bulk-rename', label: 'Bulk rename selection…', keys: '', icon: 'pencil' },
+  { id: 'rules', label: 'Organizing rules…', keys: '', icon: 'filter' },
+  { id: 'group-type', label: 'Group list by type', keys: '', icon: 'list' },
+  { id: 'group-date', label: 'Group list by date', keys: '', icon: 'list' },
+  { id: 'group-size', label: 'Group list by size', keys: '', icon: 'list' },
+  { id: 'group-off', label: 'Turn grouping off', keys: '', icon: 'list' },
 ];
 
 class App {
@@ -93,8 +104,9 @@ class App {
     });
     document.addEventListener('click', () => this.closeMenus());
 
-    this.shell.newTab('/');
-    await this.shell.navigate('/', { fromTab: true });
+    const startTab = new URLSearchParams(location.search).get('tab') || '/';
+    this.shell.newTab(startTab);
+    await this.shell.navigate(startTab, { fromTab: true });
     this.updateIndexBadge();
     setInterval(() => this.poll(), 1200);
     if ((this.bootstrap.index?.db?.files || 0) === 0) {
@@ -282,6 +294,54 @@ class App {
       case 'new-tab-path':
         s.newTab(arg);
         break;
+      case 'reopen-tab': {
+        const closed = s.closedTabs?.pop();
+        if (!closed) return this.toast('info', 'No closed tab', 'Nothing to reopen.');
+        s.newTab(closed.cwd, { layout: closed.layout || undefined });
+        break;
+      }
+      case 'redo-last': {
+        // Redo the most recently undone operation; the server applies the
+        // same guard discipline as undo and refuses if the world changed.
+        const h = await this.api('/api/ops/history?limit=40');
+        const undone = (h.history || []).find((o) => o.status === 'undone');
+        if (!undone) return this.toast('info', 'Nothing to redo', 'Redo applies to the last undone operation.');
+        try {
+          const r = await this.api('/api/redo', { method: 'POST', body: { op_id: undone.id } });
+          this.toast('ok', 'Redone', `Operation #${undone.id} re-applied as #${r.op?.id ?? ''}.`);
+          s.navigate(tab.cwd, { fromTab: true });
+        } catch (e) {
+          this.toast('warn', 'Redo refused', e.message);
+        }
+        break;
+      }
+      case 'save-session':
+        this.saveSessionDialog();
+        break;
+      case 'open-session':
+        this.openSessionDialog();
+        break;
+      case 'disk-usage':
+        this.showDiskUsage(tab?.cwd || '/');
+        break;
+      case 'bulk-rename':
+        this.bulkRenameDialog();
+        break;
+      case 'rules':
+        this.showRules();
+        break;
+      case 'group-type':
+        s.setGroupBy('type');
+        break;
+      case 'group-date':
+        s.setGroupBy('date');
+        break;
+      case 'group-size':
+        s.setGroupBy('size');
+        break;
+      case 'group-off':
+        s.setGroupBy(null);
+        break;
       case 'palette':
         this.showPalette('');
         break;
@@ -294,6 +354,197 @@ class App {
       default:
         console.warn('unknown command', id);
     }
+  }
+
+  // ------------------------------------------------- sessions / disk / rules
+  saveSessionDialog() {
+    const s = this.shell;
+    const sheet = this.sheet({
+      title: 'Save session',
+      sub: 'Saves every open tab and the dual-pane state under a name.',
+      body: `<label class="fld"><span>Name</span><input id="sess-name" placeholder="morning" /></label>`,
+      foot: [
+        { spacer: true },
+        { label: 'Cancel', ghost: true },
+        {
+          label: 'Save',
+          primary: true,
+          action: async () => {
+            const name = sheet.querySelector('#sess-name').value.trim();
+            if (!name) return false;
+            const state = {
+              tabs: s.tabs.map((t) => ({ cwd: t.cwd, layout: t.layout })),
+              layout: s.layout,
+              dual: s.layout === 'dual' ? { other: s.rightTab?.cwd || null } : null,
+            };
+            await this.api('/api/sessions', { method: 'POST', body: { name, state } });
+            this.toast('ok', 'Session saved', name);
+          },
+        },
+      ],
+    });
+    sheet.querySelector('#sess-name')?.focus();
+  }
+
+  async openSessionDialog() {
+    const r = await this.api('/api/sessions');
+    const rows = (r.sessions || [])
+      .map((x) => `<div class="dl-row"><span>${escapeHtml(x.name)}</span><span>${x.tabs} tab(s)</span><button class="btn small" data-open="${escapeHtml(x.name)}">Open</button><button class="btn small ghost" data-del="${escapeHtml(x.name)}">Delete</button></div>`)
+      .join('');
+    const sheet = this.sheet({
+      title: 'Sessions',
+      body: rows || '<div class="empty"><div class="big">No saved sessions</div></div>',
+      foot: [{ spacer: true }, { label: 'Close', primary: true }],
+    });
+    sheet.querySelectorAll('[data-open]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const state = await this.api(`/api/sessions/${encodeURIComponent(b.dataset.open)}`);
+        this.closeOverlay();
+        for (const t of state.tabs || []) this.shell.newTab(t.cwd, { layout: t.layout || undefined });
+        if (state.layout) this.shell.setLayout(state.layout);
+      })
+    );
+    sheet.querySelectorAll('[data-del]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        await this.api(`/api/sessions/${encodeURIComponent(b.dataset.del)}`, { method: 'DELETE' });
+        this.openSessionDialog();
+      })
+    );
+  }
+
+  async showDiskUsage(rel) {
+    let d;
+    try {
+      d = await this.api(`/api/disk-usage?path=${encodeURIComponent(rel)}`);
+    } catch (e) {
+      return this.toast('warn', 'Disk usage failed', e.message);
+    }
+    const total = d.total || 1;
+    const boxes = (d.children || [])
+      .slice(0, 40)
+      .map((c) => {
+        const pct = Math.max(2, Math.round((c.size / total) * 100));
+        return `<button class="tm-box" data-path="${escapeHtml(c.path)}" data-dir="${c.dir ? 1 : ''}" style="flex:${pct} 1 ${pct}%" title="${escapeHtml(c.name)} — ${fmtSize(c.size)}"><span>${escapeHtml(c.name)}</span><span class="tm-size">${fmtSize(c.size)}</span></button>`;
+      })
+      .join('');
+    const sheet = this.sheet({
+      title: `Disk usage — ${rel}`,
+      sub: `${fmtSize(d.total)} total. Click a folder to look inside it.`,
+      body: `<div class="tm">${boxes || '<div class="empty"><div class="big">Empty folder</div></div>'}</div>`,
+      wide: true,
+      foot: [{ spacer: true }, { label: 'Close', primary: true }],
+    });
+    sheet.querySelectorAll('.tm-box').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (b.dataset.dir) this.showDiskUsage(b.dataset.path);
+        else this.toast('info', b.title, '');
+      })
+    );
+  }
+
+  bulkRenameDialog() {
+    const paths = this.selectedPaths();
+    if (!paths.length) return this.toast('warn', 'Nothing selected', 'Select the files to rename first.');
+    const sheet = this.sheet({
+      title: `Bulk rename — ${paths.length} item(s)`,
+      sub: 'Tokens: {name} {ext} {n}. Renames run through the operation ledger, so they can be undone.',
+      body: `
+        <label class="fld"><span>Pattern</span><input id="br-pattern" value="{name}{ext}" /></label>
+        <label class="fld"><span>Find</span><input id="br-find" /></label>
+        <label class="fld"><span>Replace</span><input id="br-replace" /></label>
+        <label class="fld"><span>Case</span><select id="br-case"><option value="">keep</option><option>lower</option><option>upper</option><option>title</option></select></label>
+        <div id="br-preview" class="dl-list"></div>`,
+      foot: [
+        { spacer: true },
+        {
+          label: 'Preview',
+          ghost: true,
+          keepOpen: true,
+          action: async () => {
+            const body = this._bulkBody(sheet, paths);
+            const r = await this.api('/api/bulk-rename/preview', { method: 'POST', body });
+            sheet.querySelector('#br-preview').innerHTML = (r.plan || [])
+              .map((p) => `<div class="dl-row"><span>${escapeHtml(p.from.split('/').pop())}</span><span>→ ${escapeHtml(p.to.split('/').pop())}</span></div>`)
+              .join('');
+          },
+        },
+        {
+          label: 'Rename',
+          primary: true,
+          action: async () => {
+            const r = await this.api('/api/bulk-rename', { method: 'POST', body: this._bulkBody(sheet, paths) });
+            this.toast('ok', 'Renamed', `${(r.results || []).length} item(s) — undo from Ctrl+Z.`);
+            this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+          },
+        },
+      ],
+    });
+  }
+
+  _bulkBody(sheet, paths) {
+    return {
+      paths,
+      pattern: sheet.querySelector('#br-pattern').value,
+      find: sheet.querySelector('#br-find').value,
+      replace: sheet.querySelector('#br-replace').value,
+      case: sheet.querySelector('#br-case').value || undefined,
+    };
+  }
+
+  async showRules() {
+    const tab = this.shell.activeTab();
+    const r = await this.api('/api/rules');
+    const rows = (r.rules || [])
+      .map(
+        (x) => `<div class="dl-row"><span>${escapeHtml(x.name)}${x.enabled ? '' : ' (off)'}</span><span>${escapeHtml(JSON.stringify(x.action))}</span>
+          <button class="btn small" data-dry="${x.id}">Preview</button><button class="btn small" data-apply="${x.id}">Apply here</button></div>`
+      )
+      .join('');
+    const sheet = this.sheet({
+      title: 'Organizing rules',
+      sub: 'Rules never run by themselves unless you turn one on. A run goes through the operation queue, so it can be undone.',
+      body: `
+        ${rows || '<div class="empty"><div class="big">No rules yet</div></div>'}
+        <label class="fld"><span>New rule name</span><input id="rl-name" placeholder="sort downloads" /></label>
+        <label class="fld"><span>Extension (optional)</span><input id="rl-ext" placeholder=".pdf" /></label>
+        <label class="fld"><span>Move to folder (relative)</span><input id="rl-dest" placeholder="/Sorted" /></label>
+        <div id="rl-out" class="dl-list"></div>`,
+      foot: [
+        { spacer: true },
+        {
+          label: 'Add rule',
+          primary: true,
+          keepOpen: true,
+          action: async () => {
+            const name = sheet.querySelector('#rl-name').value.trim();
+            const ext = sheet.querySelector('#rl-ext').value.trim();
+            const dest = sheet.querySelector('#rl-dest').value.trim();
+            if (!name || !dest) return false;
+            await this.api('/api/rules', {
+              method: 'POST',
+              body: { name, conditions: ext ? { ext } : {}, action: { type: 'move', destDir: dest } },
+            });
+            this.showRules();
+          },
+        },
+        { label: 'Close', ghost: true },
+      ],
+    });
+    const wire = (attr, run) =>
+      sheet.querySelectorAll(`[${attr}]`).forEach((b) =>
+        b.addEventListener('click', async () => {
+          const out = await run(Number(b.getAttribute(attr)));
+          sheet.querySelector('#rl-out').innerHTML = (out.steps || out.applied || [])
+            .map((x) => `<div class="dl-row"><span>${escapeHtml(x.from || '')}</span><span>→ ${escapeHtml(x.to || '')}</span></div>`)
+            .join('') || '<div class="dl-row">nothing matched</div>';
+        })
+      );
+    wire('data-dry', (id) => this.api('/api/rules/dry-run', { method: 'POST', body: { id, folder: tab.cwd } }));
+    wire('data-apply', async (id) => {
+      const out = await this.api('/api/rules/apply', { method: 'POST', body: { id, folder: tab.cwd } });
+      this.shell.navigate(tab.cwd, { fromTab: true });
+      return { steps: out.steps || [] };
+    });
   }
 
   // ------------------------------------------------------------- operations
@@ -359,7 +610,22 @@ class App {
       conflicts: preview.conflicts,
     });
     if (!ok) return;
-    const r = await this.api('/api/ops', { method: 'POST', body: { kind: op, sources: paths, dest: destRel } });
+    const r = await this.api('/api/ops', {
+      method: 'POST',
+      body: {
+        kind: op,
+        sources: paths,
+        dest: destRel,
+        options:
+          op === 'copy'
+            ? {
+                verify: !!this.settings.copy_verify,
+                speedCapBytes: Math.max(0, Number(this.settings.copy_speed_cap_mb || 0)) * 1024 * 1024,
+                parallel: true,
+              }
+            : {},
+      },
+    });
     if (op === 'move') this.clipboard = null;
     await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
     this.toast(r.op.status === 'done' ? 'ok' : 'err', r.op.status === 'done' ? 'Done' : 'Operation failed', r.op.error || '');
@@ -439,6 +705,69 @@ class App {
     }
     host.innerHTML = head + body;
     if (focus) host.scrollIntoView({ block: 'nearest' });
+  }
+
+  // -------------------------------------------------------------- DirectLook
+  // Space opens a full-screen preview; the arrow keys walk the folder while
+  // it stays open, the way Quick Look does. Esc (or Space again) closes it.
+  async showDirectLook(path) {
+    let info;
+    try {
+      info = await this.api(`/api/preview?path=${encodeURIComponent(path)}`);
+    } catch (e) {
+      this.toast('warn', 'Cannot preview', e.message);
+      return;
+    }
+    this.closeOverlay();
+    const ov = document.createElement('div');
+    ov.className = 'overlay directlook';
+    ov.innerHTML = `
+      <div class="dl-card" role="dialog" aria-label="Preview">
+        <div class="dl-head">
+          <div class="dl-title">${escapeHtml(info.name)}</div>
+          <div class="dl-sub">${info.is_dir ? 'folder' : fmtSize(info.size)}${info.mtime ? ` · ${fmtDate(info.mtime)}` : ''} · ${escapeHtml(info.kind)}</div>
+          <button class="iconbtn" data-x>${icons.x}</button>
+        </div>
+        <div class="dl-body"></div>
+        <div class="dl-foot"><span><span class="k">↑↓</span>next / previous</span><span><span class="k">Esc</span>close</span></div>
+      </div>`;
+    document.body.appendChild(ov);
+    this.overlay = ov;
+    this.directLook = { path };
+    ov.querySelector('[data-x]').addEventListener('click', () => this.closeOverlay());
+    ov.addEventListener('mousedown', (e) => {
+      if (e.target === ov) this.closeOverlay();
+    });
+    const body = ov.querySelector('.dl-body');
+    const details = `<div class="dl-details"><div class="big">${escapeHtml(info.name)}</div><div class="sub">${info.is_dir ? 'Folder' : escapeHtml(info.ext || 'file')} · ${fmtSize(info.size)}${info.mtime ? ` · modified ${fmtDate(info.mtime)}` : ''}</div></div>`;
+    try {
+      if (info.kind === 'image') {
+        body.innerHTML = `<img src="/api/raw?path=${encodeURIComponent(path)}" alt="" />`;
+      } else if (info.kind === 'video') {
+        body.innerHTML = `<video src="/api/media?path=${encodeURIComponent(path)}" controls autoplay></video>`;
+      } else if (info.kind === 'audio') {
+        body.innerHTML = `<audio src="/api/media?path=${encodeURIComponent(path)}" controls autoplay></audio>`;
+      } else if (info.kind === 'text') {
+        const d = await this.api(`/api/file?path=${encodeURIComponent(path)}`);
+        body.innerHTML = d.binary || d.too_large ? details : `<pre>${escapeHtml((d.text || '').slice(0, 120000))}</pre>`;
+      } else if (info.kind === 'archive') {
+        const d = await this.api(`/api/archive?path=${encodeURIComponent(path)}`);
+        body.innerHTML = `<div class="dl-list">${(d.entries || []).map((en) => `<div class="dl-row"><span>${escapeHtml(en.name)}</span><span>${en.dir ? '' : fmtSize(en.size)}</span></div>`).join('') || '<div class="dl-row">empty archive</div>'}</div>`;
+      } else {
+        body.innerHTML = details;
+      }
+    } catch {
+      body.innerHTML = details;
+    }
+  }
+
+  directLookStep(dir) {
+    const list = this.shell['_list'];
+    if (!list) return;
+    list.moveCursor(dir);
+    const cur = list.cursorRow();
+    const tab = this.shell.activeTab();
+    if (cur && tab?.listing) this.showDirectLook(tab.listing.prefix + cur.row.name);
   }
 
   // ------------------------------------------------------------------ search
@@ -572,8 +901,9 @@ class App {
   }
 
   // ----------------------------------------------------------------- palette
-  showPalette(prefill = '') {
+  showPalette(prefill = '', { launcher = false } = {}) {
     this.closeOverlay();
+    this.paletteLauncher = launcher;
     this.paletteSel = 0;
     this.paletteItems = [];
     const ov = document.createElement('div');
@@ -663,9 +993,24 @@ class App {
         groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--text-3)">${icons[a.icon] || icons.gear}</span><div class="pi-main"><div class="pi-label">${escapeHtml(a.label)}</div></div>${a.hint ? `<span class="pi-key">${escapeHtml(a.hint)}</span>` : ''}</div>`);
       }
     }
+    const frec = (r.frecency || []).filter((f) => String(f.item).startsWith('/'));
+    if (frec.length) {
+      groupsHtml.push(`<div class="pal-group">Picked before</div>`);
+      for (const f of frec) {
+        const idx = items.push({ kind: 'path', rel: f.item, label: f.item }) - 1;
+        groupsHtml.push(`<div class="pal-item" data-idx="${idx}"><span style="color:var(--text-3)">${icons.clock || icons.file}</span><div class="pi-main"><div class="pi-label">${escapeHtml(f.item)}</div><div class="pi-hint">picked ${f.picks}×</div></div></div>`);
+      }
+    }
+    const names = r.names || [];
+    if (names.length) {
+      groupsHtml.push(`<div class="pal-group">Names</div>`);
+      for (const n of names) {
+        const idx = items.push({ kind: 'path', rel: n.rel, is_dir: n.is_dir, label: n.name }) - 1;
+        groupsHtml.push(`<div class="pal-item" data-idx="${idx}"><span style="color:var(--text-3)">${n.is_dir ? icons.folder : icons.file}</span><div class="pi-main"><div class="pi-label">${escapeHtml(n.name)}</div><div class="pi-hint">${escapeHtml(n.rel || '')}</div></div></div>`);
+      }
+    }
     const hits = r.search?.hits || [];
-    if (hits.length) {
-      groupsHtml.push(`<div class="pal-group">Search — ${r.search.took_ms} ms, RRF fusion</div>`);
+    if (hits.length) {      groupsHtml.push(`<div class="pal-group">Search — ${r.search.took_ms} ms, RRF fusion</div>`);
       for (const h of hits) {
         const idx = items.push({ kind: 'file', path: h.path, chunk: h.chunk_id, label: h.name }) - 1;
         const snip = (h.snippet || '').replace(/</g, '&lt;').replace(/\u0001/g, '<mark>').replace(/\u0002/g, '</mark>');
@@ -716,7 +1061,31 @@ class App {
 
   async runPalette(i, newTab) {
     const item = this.paletteItems[i];
-    if (!item) return;
+    if (!item) {
+      // Nothing matched: the text may be an address-bar command (a place, or
+      // a known program to start in this folder).
+      const text = this.palInput?.value?.trim();
+      if (!text) return;
+      this.closeOverlay();
+      try {
+        const plan = await this.api('/api/address', {
+          method: 'POST',
+          body: { text, cwd: this.shell.activeTab()?.cwd || '/' },
+        });
+        if (plan.kind === 'place') return this.shell.navigate(plan.path);
+        if (plan.kind === 'program' && plan.launched) return this.toast('ok', 'Started', plan.program);
+        if (plan.kind === 'shell') return this.toast('info', 'Shell place', plan.target);
+        this.toast('info', 'No match', 'No place, command or search hit for that text.');
+      } catch (e) {
+        this.toast('warn', 'Address failed', e.message);
+      }
+      return;
+    }
+    // Record the pick before the overlay (and its input) goes away: frecency
+    // ranks what was chosen for these letters next time.
+    const query = this.palInput?.value?.trim() || '';
+    const picked = item.kind === 'path' ? item.rel : item.kind === 'file' ? item.path : '';
+    if (picked) this.api('/api/frecency', { method: 'POST', body: { item: picked, query } }).catch(() => {});
     this.closeOverlay();
     if (item.kind === 'command') return this.command(item.id);
     if (item.kind === 'path') {
@@ -742,7 +1111,50 @@ class App {
     const items = [
       { label: row.dir ? 'Open' : 'Preview', icon: row.dir ? 'folderOpen' : 'eye', run: () => (row.dir ? (side === 'right' ? this.shell.navigateRight(path) : this.shell.navigate(path)) : this.openFile(path)) },
       ...(row.dir ? [{ label: 'Open in new tab', icon: 'plus', run: () => this.shell.newTab(path) }] : []),
+      ...(row.dir
+        ? [
+            {
+              label: 'Calculate size',
+              icon: 'cpu',
+              run: async () => {
+                const r = await this.api(`/api/folder-size?path=${encodeURIComponent(path)}`);
+                this.shell.folderSizes.set(path, r.size);
+                this.shell.renderMain();
+                this.toast('ok', 'Folder size', `${path.split('/').pop()}: ${fmtSize(r.size)} in ${r.files} file(s)${r.cached ? ' (cached)' : ''}.`);
+              },
+            },
+            { label: 'Disk usage…', icon: 'db', run: () => this.showDiskUsage(this.shell.activeTab().rel === '/' ? path : path) },
+          ]
+        : []),
       ...(row.dir && this.shell.layout === 'dual' ? [{ label: 'Open in other pane', icon: 'panes', run: () => (side === 'left' ? this.shell.navigateRight(path) : this.shell.navigate(path)) }] : []),
+      ...(/\\.(zip|tar|tgz)$|\\.tar\\.gz$/i.test(row.name)
+        ? [
+            {
+              label: 'Extract here',
+              icon: 'archive',
+              run: async () => {
+                const dest = path.replace(/\\.(tar\\.gz|zip|tar|tgz)$/i, '');
+                const r = await this.api('/api/archive/extract', { method: 'POST', body: { path, dest } });
+                this.toast(r.op.status === 'done' ? 'ok' : 'err', r.op.status === 'done' ? 'Extracted' : 'Extract failed', r.op.error || `${r.op.items} file(s) — undo from Ctrl+Z.`);
+                this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+              },
+            },
+          ]
+        : []),
+      ...(paths.length
+        ? [
+            {
+              label: 'Create ZIP from selection',
+              icon: 'archive',
+              run: async () => {
+                const dest = `${this.shell.activeTab().cwd === '/' ? '' : this.shell.activeTab().cwd}/sift-archive.zip`;
+                const r = await this.api('/api/archive/create', { method: 'POST', body: { sources: paths, dest } });
+                this.toast(r.op.status === 'done' ? 'ok' : 'err', r.op.status === 'done' ? 'ZIP created' : 'ZIP failed', r.op.error || dest);
+                this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+              },
+            },
+          ]
+        : []),
       { separator: true },
       {
         label: 'Tag',
@@ -1035,6 +1447,7 @@ class App {
     this.overlay = null;
     this.sheetKind = null;
     this.palInput = null;
+    this.directLook = null;
   }
 
   prompt({ title, label, value = '', sub, confirm = 'OK' }) {
@@ -1304,6 +1717,12 @@ class App {
       <div class="rowline"><div class="rl-main"><div class="rl-title">Tag portability layer</div><div class="rl-sub">${escapeHtml(this.portability?.layer || '')}</div></div><span class="badge ${this.portability?.portable === true ? 'ok' : 'warn'}">${this.portability?.portable === true ? 'portable' : 'best-effort'}</span></div>
       <div class="hint" style="margin:-4px 0 10px">${escapeHtml(this.portability?.detail || '')}</div>
       <div class="pv-section">Performance</div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Verify copies byte by byte</div><div class="rl-sub">After a copy, hash both sides and fail the item if they differ. Slower, and honest.</div></div>
+        <div class="seg"><button class="pill toggle ${s.copy_verify ? 'on' : ''}" data-verify-set="1">On</button><button class="pill toggle ${!s.copy_verify ? 'on' : ''}" data-verify-set="">Off</button></div></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Copy speed cap (MB/s, 0 = no cap)</div><div class="rl-sub">Throttles copies between chunks, so a big copy need not saturate the disk.</div></div>
+        <input id="set-speedcap" type="number" min="0" step="1" value="${Number(s.copy_speed_cap_mb || 0)}" style="width:80px" /></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Address-bar commands</div><div class="rl-sub">Typing a known program (cmd, code, wt…) in the palette starts it in the open folder, when no place matches first.</div></div>
+        <div class="seg"><button class="pill toggle ${s.address_commands !== false ? 'on' : ''}" data-address-set="1">On</button><button class="pill toggle ${s.address_commands === false ? 'on' : ''}" data-address-set="">Off</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Worker isolation</div><div class="rl-sub">Directory enumeration, extraction and search all run off the UI thread.</div></div><span class="badge ok">${this.bootstrap?.capabilities?.workers ? 'active' : 'off'}</span></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Supported formats</div><div class="rl-sub">${Object.entries(this.bootstrap?.formats || {}).map(([k, v]) => `${k} (${v.length})`).join(' · ')}</div></div></div>`;
     this.sheet({
@@ -1322,6 +1741,17 @@ class App {
           this.showSettings();
         }));
         sheet.querySelector('[data-act3="reindex"]')?.addEventListener('click', () => this.command('reindex'));
+        sheet.querySelectorAll('[data-verify-set]').forEach((b) => b.addEventListener('click', () => {
+          this.saveSetting('copy_verify', b.dataset.verifySet === '1');
+          this.showSettings();
+        }));
+        sheet.querySelectorAll('[data-address-set]').forEach((b) => b.addEventListener('click', () => {
+          this.saveSetting('address_commands', b.dataset.addressSet === '1');
+          this.showSettings();
+        }));
+        sheet.querySelector('#set-speedcap')?.addEventListener('change', (e) => {
+          this.saveSetting('copy_speed_cap_mb', Math.max(0, Number(e.target.value) || 0));
+        });
         sheet.querySelector('[data-act3="clear"]')?.addEventListener('click', async () => {
           await this.api('/api/index/clear', { method: 'POST', body: {} });
           this.toast('ok', 'Index cleared', 'Tags and colours are untouched — the index is a rebuildable cache.');
@@ -1568,6 +1998,41 @@ class App {
       return;
     }
     if (typing) return;
+
+    // DirectLook owns the arrows and Space while it is open.
+    if (this.directLook) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        return this.directLookStep(1);
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        return this.directLookStep(-1);
+      }
+      if (e.key === ' ') {
+        e.preventDefault();
+        return this.closeOverlay();
+      }
+    }
+    if (e.altKey && e.key === ' ') {
+      e.preventDefault();
+      return this.showPalette('', { launcher: true });
+    }
+    if (e.key === ' ' && !mod) {
+      const cur = this.shell['_list']?.cursorRow();
+      if (cur) {
+        e.preventDefault();
+        return this.showDirectLook(this.shell.activeTab().listing.prefix + cur.row.name);
+      }
+    }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      return this.command('reopen-tab');
+    }
+    if (mod && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      return this.command('redo-last');
+    }
 
     if (mod && e.key.toLowerCase() === 'k') {
       e.preventDefault();

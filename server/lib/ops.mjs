@@ -13,9 +13,41 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { normKey } from './db.mjs';
+import { extractEntry, listArchive, createZip } from './archive.mjs';
 
 const TRASH_DIR = '.sift-trash';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Streamed sha256 of a file: never loads the whole file into memory. */
+export function hashFileSha256(p) {
+  return new Promise((resolve, reject) => {
+    const h = createHash('sha256');
+    const rs = fs.createReadStream(p);
+    rs.on('data', (c) => h.update(c));
+    rs.on('error', reject);
+    rs.on('end', () => resolve(h.digest('hex')));
+  });
+}
+
+/**
+ * Verify a copy against its source. Resolves true on a match; throws with a
+ * clear message on a mismatch, so a caller can fail the item honestly instead
+ * of reporting a corrupt copy as done.
+ */
+export async function verifyFileCopy(src, target) {
+  const [a, b] = await Promise.all([hashFileSha256(src), hashFileSha256(target)]);
+  if (a !== b) {
+    throw new Error(
+      `verification failed for ${path.basename(src)}: copy does not match source (sha256 ${b} != ${a})`
+    );
+  }
+  return true;
+}
 
 async function fingerprint(p) {
   try {
@@ -172,7 +204,7 @@ export class OperationEngine extends EventEmitter {
           spec.dest || null,
           spec.sources?.length || 1,
           JSON.stringify({ options: spec.options || {} }),
-          spec.kind === 'delete' || spec.kind === 'copy' || spec.kind === 'move' || spec.kind === 'mkdir' || spec.kind === 'rename' ? 1 : 0
+          spec.kind === 'delete' || spec.kind === 'copy' || spec.kind === 'move' || spec.kind === 'mkdir' || spec.kind === 'rename' || spec.kind === 'extract' || spec.kind === 'archive-create' ? 1 : 0
         ).lastInsertRowid
     );
     const op = { id, ...spec, cancelRequested: false };
@@ -264,6 +296,8 @@ export class OperationEngine extends EventEmitter {
       else if (op.kind === 'rename') result = await this._rename(op);
       else if (op.kind === 'delete') result = await this._deleteMany(op);
       else if (op.kind === 'mkdir') result = await this._mkdir(op);
+      else if (op.kind === 'extract') result = await this._extract(op);
+      else if (op.kind === 'archive-create') result = await this._archiveCreate(op);
       else throw new Error(`unknown operation ${op.kind}`);
 
       const cancelled = result?.cancelled || this._isCancelled(op);
@@ -314,18 +348,58 @@ export class OperationEngine extends EventEmitter {
     return { bytes, items };
   }
 
+  // Copy options ride on op.options: submit() spreads the spec into the op
+  // (and persists the same options in the op row's detail JSON), so helpers
+  // below read them from the op rather than threading new parameters through
+  // every caller. A null op (undo's internal copy) means no options.
+  _copyOptions(op) {
+    const o = op?.options || {};
+    return {
+      verify: !!o.verify,
+      speedCapBytes: Number(o.speedCapBytes) > 0 ? Number(o.speedCapBytes) : 0,
+    };
+  }
+
   async _copyOne(op, src, target, onBytes, _opId, isCancelled) {
     const st = await fsp.lstat(src);
     let items = 0;
     if (st.isDirectory()) {
       await fsp.mkdir(target, { recursive: true });
       const entries = await fsp.readdir(src);
-      for (const e of entries) {
-        if (isCancelled()) return { items, cancelled: true };
-        const r = await this._copyOne(op, path.join(src, e), path.join(target, e), onBytes, _opId, isCancelled);
-        items += r.items;
-        if (r.cancelled) return { items, cancelled: true };
-      }
+      // Bounded parallelism for directory entries: many small files are
+      // latency-bound, so 4 workers copying at once is a large win. This is
+      // safe here because undo steps are recorded by _copyMany per top-level
+      // source *after* the whole tree lands — entry order inside the tree
+      // does not affect undo-step ordering, byte/item accounting is just
+      // addition, and cancellation is a shared flag every worker checks
+      // before picking up the next entry. A worker that fails stops the
+      // others from starting new entries and its error is rethrown, so the
+      // operation still fails honestly rather than half-reporting success.
+      const CONCURRENCY = 4;
+      let next = 0;
+      let firstError = null;
+      let cancelled = false;
+      const worker = async () => {
+        while (next < entries.length) {
+          if (firstError) return;
+          if (isCancelled()) {
+            cancelled = true;
+            return;
+          }
+          const e = entries[next++];
+          const r = await this._copyOne(op, path.join(src, e), path.join(target, e), onBytes, _opId, isCancelled).catch(
+            (err) => {
+              if (!firstError) firstError = err;
+              return { items: 0, cancelled: false };
+            }
+          );
+          items += r.items;
+          if (r.cancelled) cancelled = true;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, entries.length) }, worker));
+      if (firstError) throw firstError;
+      if (cancelled) return { items, cancelled: true };
       await fsp.utimes(target, st.atime, st.mtime).catch(() => {});
       return { items, cancelled: false };
     }
@@ -335,39 +409,45 @@ export class OperationEngine extends EventEmitter {
       return { items: 1, cancelled: false };
     }
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await this._streamCopy(src, target, onBytes, isCancelled);
+    await this._streamCopy(src, target, onBytes, isCancelled, op);
+    // options.verify: hash source and copy and compare. A mismatch throws,
+    // which fails the whole operation — a corrupt copy is never "done".
+    if (this._copyOptions(op).verify) await verifyFileCopy(src, target);
     await fsp.utimes(target, st.atime, st.mtime).catch(() => {});
     return { items: 1, cancelled: false };
   }
 
-  _streamCopy(src, target, onBytes, isCancelled) {
-    return new Promise((resolve, reject) => {
-      const rs = fs.createReadStream(src, { highWaterMark: 1024 * 1024 });
-      const ws = fs.createWriteStream(target);
-      let closed = false;
-      const fail = (e) => {
-        if (closed) return;
-        closed = true;
-        rs.destroy();
-        ws.destroy();
-        reject(e);
-      };
-      rs.on('data', (chunk) => {
-        if (isCancelled()) {
-          fail(Object.assign(new Error('cancelled'), { cancelled: true }));
-          return;
-        }
-        onBytes(chunk.length);
-      });
-      rs.on('error', fail);
-      ws.on('error', fail);
-      ws.on('finish', () => {
-        if (closed) return;
-        closed = true;
-        resolve();
-      });
-      rs.pipe(ws);
+  async _streamCopy(src, target, onBytes, isCancelled, op = null) {
+    const { speedCapBytes } = this._copyOptions(op);
+    const started = Date.now();
+    let copied = 0;
+    // The gate transform is where throttling, pause and cancel live: holding
+    // a chunk here holds the whole pipeline through backpressure, and the
+    // throttle wait is sliced so a pause or cancel is still noticed promptly
+    // instead of only after the full delay.
+    const gate = new Transform({
+      transform: (chunk, _enc, cb) => {
+        (async () => {
+          if (isCancelled()) throw Object.assign(new Error('cancelled'), { cancelled: true });
+          if (op) await this._waitWhilePaused(op);
+          if (isCancelled()) throw Object.assign(new Error('cancelled'), { cancelled: true });
+          copied += chunk.length;
+          onBytes(chunk.length);
+          if (speedCapBytes > 0) {
+            // Ahead of the cap? Wait out the difference, in short slices.
+            let aheadMs = (copied / speedCapBytes) * 1000 - (Date.now() - started);
+            while (aheadMs > 0) {
+              await sleep(Math.min(aheadMs, 50));
+              if (isCancelled()) throw Object.assign(new Error('cancelled'), { cancelled: true });
+              if (op) await this._waitWhilePaused(op);
+              aheadMs = (copied / speedCapBytes) * 1000 - (Date.now() - started);
+            }
+          }
+          cb(null, chunk);
+        })().catch(cb);
+      },
     });
+    await pipeline(fs.createReadStream(src, { highWaterMark: 1024 * 1024 }), gate, fs.createWriteStream(target));
   }
 
   // ------------------------------------------------------------------ move
@@ -480,6 +560,41 @@ export class OperationEngine extends EventEmitter {
       .prepare("INSERT OR REPLACE INTO setting(key,value) VALUES('last_trash',?)")
       .run(JSON.stringify({ batchId, at: Date.now(), items: manifest.items.length }));
     return { bytes, items, cancelled: this._isCancelled(op) };
+  }
+
+  // --------------------------------------------------------------- archives
+  // Extract one entry (options.entry) or every entry of an archive into
+  // op.dest. Each written file gets a 'remove' undo step, like a copy.
+  async _extract(op) {
+    const archive = op.sources[0];
+    if (!archive || !op.dest) throw new Error('extract requires an archive and a destination folder');
+    await fsp.mkdir(op.dest, { recursive: true });
+    const listing = listArchive(archive);
+    const wanted = op.options?.entry ? [op.options.entry] : listing.entries.filter((e) => !e.dir).map((e) => e.name);
+    let bytes = 0;
+    let items = 0;
+    let seq = 0;
+    for (const name of wanted) {
+      if (this._isCancelled(op)) return { cancelled: true, bytes, items };
+      const written = extractEntry(archive, name, op.dest);
+      const st = await fsp.lstat(written);
+      bytes += st.size;
+      items++;
+      this._addStep(op, seq++, 'remove', { path: written }, { path: written, expect: await fingerprint(written) });
+      this._progress(op, { done_bytes: bytes, done_items: items, current: name });
+    }
+    return { bytes, items };
+  }
+
+  // Create a ZIP at op.dest from op.sources. Undo removes the new archive;
+  // the sources are never touched.
+  async _archiveCreate(op) {
+    if (!op.dest) throw new Error('archive-create requires a destination .zip path');
+    createZip(op.sources, op.dest);
+    const st = await fsp.lstat(op.dest);
+    this._addStep(op, 0, 'remove', { path: op.dest }, { path: op.dest, expect: await fingerprint(op.dest) });
+    this._progress(op, { done_bytes: st.size, done_items: op.sources.length, current: path.basename(op.dest) });
+    return { bytes: st.size, items: op.sources.length };
   }
 
   // ------------------------------------------------------------------ mkdir
@@ -678,6 +793,85 @@ export class OperationEngine extends EventEmitter {
     await fsp.rename(payload.to, payload.from);
     this.db.prepare("UPDATE undo_step SET status='pending', applied_at=NULL WHERE id=?").run(stepId);
     return { ok: true, step_id: stepId };
+  }
+
+  /**
+   * Redo a whole operation that was fully undone: re-apply it as a NEW
+   * submitted operation (so it gets its own ledger row and its own undo
+   * steps), but only after checking the preconditions the undo left behind.
+   * Undo put the world back the way the original operation found it, so redo
+   * requires exactly that state: the sources the original consumed must
+   * exist again, and the targets it created must be free. If anything has
+   * changed since the undo, redo refuses with a clear reason rather than
+   * clobbering whatever is there now.
+   */
+  async redo(opId) {
+    const row = this.db.prepare('SELECT * FROM op WHERE id=?').get(opId);
+    if (!row) throw new Error('no such operation');
+    if (row.status !== 'undone') {
+      throw new Error(`only undone operations can be redone (this one is ${row.status})`);
+    }
+    const kind = row.kind;
+    // The op row stores a single source bare, several as a JSON array.
+    let sources = [];
+    if (row.source) {
+      try {
+        const parsed = JSON.parse(row.source);
+        sources = Array.isArray(parsed) ? parsed : [row.source];
+      } catch {
+        sources = [row.source];
+      }
+    }
+    let options = {};
+    try {
+      options = JSON.parse(row.detail || '{}')?.options || {};
+    } catch {
+      options = {};
+    }
+    const dest = row.dest || null;
+
+    const exists = async (p) => (await fingerprint(p)).exists;
+    const requireSource = async (p) => {
+      if (!(await exists(p))) {
+        throw new Error(`cannot redo ${kind}: source no longer exists: ${path.basename(p)}`);
+      }
+    };
+    const requireFree = async (p) => {
+      if (await exists(p)) {
+        throw new Error(`cannot redo ${kind}: destination already exists: ${path.basename(p)}`);
+      }
+    };
+
+    if (kind === 'copy' || kind === 'move') {
+      if (!dest) throw new Error(`cannot redo ${kind}: the original operation had no destination folder`);
+      for (const src of sources) {
+        // Undo of a copy removed the copy (source was never consumed, but it
+        // must still be there to copy again); undo of a move put the item
+        // back at the source. Either way: source present, target free.
+        await requireSource(src);
+        await requireFree(path.join(dest, path.basename(src)));
+      }
+    } else if (kind === 'rename') {
+      const from = sources[0];
+      if (!from || !dest) throw new Error('cannot redo rename: the original operation is missing its source or new name');
+      await requireSource(from);
+      // Resolve the target the same way _rename does.
+      const looksLikePath = path.isAbsolute(dest) || dest.includes(path.sep) || dest.includes('/');
+      const target = looksLikePath && path.isAbsolute(dest) ? dest : path.join(path.dirname(from), path.basename(dest));
+      if (normKey(target) !== normKey(from)) await requireFree(target);
+    } else if (kind === 'delete') {
+      // Undo restored the deleted items to their original paths; redoing the
+      // delete requires them to still be there.
+      for (const src of sources) await requireSource(src);
+    } else if (kind === 'mkdir') {
+      const target = dest || sources[0];
+      if (!target) throw new Error('cannot redo mkdir: the original operation had no path');
+      await requireFree(target);
+      return this.submit({ kind, sources: [target], dest: target, options });
+    } else {
+      throw new Error(`redo is not supported for ${kind}`);
+    }
+    return this.submit({ kind, sources, dest, options });
   }
 
   liveOps() {
