@@ -520,6 +520,37 @@ fn a_change_of_display_scale_forgets_the_old_widths() {
 /// The display scales Windows offers up to 200%.
 const SCALES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
 
+/// What is wrong with how crumb `i` was drawn, if anything.
+///
+/// Right means three things: the run of text under the crumb's own region of
+/// the address bar is its label, letter for letter; and every glyph of it lies
+/// inside that region, so the region's edge does not cut into it. That is as
+/// near to "it can be read" as a test without pixels gets. The second half is
+/// not idle: the layout places text by adding up the widths of its characters,
+/// while egui sets it with kerning and on the pixel grid, so the two widths
+/// are close and not equal.
+fn crumb_fault(rig: &Rig, out: &FullOutput, i: usize) -> Option<String> {
+    let label = &rig.driver.app().crumbs()[i].label;
+    let Some(region) = rig.driver.hits().rect_of(Hit::Crumb(i)) else {
+        return Some("has no region".to_string());
+    };
+    let region = egui::Rect::from_min_size(pos2(region.x, region.y), vec2(region.w, region.h));
+    let same = |a: egui::Pos2, b: egui::Pos2| (a - b).length() < 0.01;
+    // Only a crumb's label is clipped to exactly the crumb's region.
+    let run = out.shapes.iter().find_map(|s| match &s.shape {
+        Shape::Text(t) if same(s.clip_rect.min, region.min) && same(s.clip_rect.max, region.max) => {
+            Some((t.galley.text().to_string(), t.visual_bounding_rect()))
+        }
+        _ => None,
+    });
+    match run {
+        None => Some("nothing drawn".to_string()),
+        Some((text, _)) if text != *label => Some(format!("drawn as {text:?}")),
+        Some((_, ink)) if !region.contains_rect(ink) => Some(format!("its ink {ink:?} leaves its region {region:?}")),
+        Some(_) => None,
+    }
+}
+
 /// What the first Windows desktop to run this showed: a home folder on `C:`
 /// with a gap in the address bar where `C:\` belongs. The crumb was there, as
 /// wide as its label, and the label was not drawn. The core's fixed-width test
@@ -539,8 +570,8 @@ fn the_address_bar_names_every_drive_at_every_display_scale() {
             let out = rig.frame(Vec::new());
             assert_eq!(rig.driver.app().crumbs().len(), 1, "{root} is one crumb");
             assert_eq!(rig.driver.app().crumbs()[0].label, root);
-            if !texts(&out).contains(&root) {
-                blank.push(format!("{root} at {scale}"));
+            if let Some(fault) = crumb_fault(&rig, &out, 0) {
+                blank.push(format!("{root} at {scale}: {fault}"));
             }
         }
     }
@@ -568,14 +599,12 @@ fn a_folder_keeps_its_whole_name_in_the_address_bar() {
             rig.frame(Vec::new());
             let out = rig.frame(Vec::new());
             assert_eq!(rig.driver.app().crumbs().len(), 1, "{name} is one crumb");
-            let drawn = texts(&out);
-            if !drawn.iter().any(|t| t == name) {
-                let instead: Vec<&String> = drawn.iter().filter(|t| t.ends_with('\u{2026}')).collect();
-                wrong.push(format!("{name} at {scale}: {instead:?}"));
+            if let Some(fault) = crumb_fault(&rig, &out, 0) {
+                wrong.push(format!("{name} at {scale}: {fault}"));
             }
         }
     }
-    assert!(wrong.is_empty(), "names not drawn whole, and what was drawn instead: {wrong:?}");
+    assert!(wrong.is_empty(), "names not drawn whole: {wrong:?}");
 }
 
 /// And for a trail of several crumbs: with room for all of them, each is drawn
@@ -588,10 +617,11 @@ fn a_trail_with_room_is_drawn_whole_at_every_display_scale() {
         rig.ctx.set_pixels_per_point(scale);
         rig.frame(Vec::new());
         let out = rig.frame(Vec::new());
-        let drawn = texts(&out);
-        for crumb in rig.driver.app().crumbs() {
-            if !drawn.contains(&crumb.label) {
-                wrong.push(format!("{:?} at {scale}", crumb.label));
+        let crumbs = rig.driver.app().crumbs();
+        assert_eq!(crumbs.len(), 3, "the root, w and src");
+        for (i, crumb) in crumbs.iter().enumerate() {
+            if let Some(fault) = crumb_fault(&rig, &out, i) {
+                wrong.push(format!("{:?} at {scale}: {fault}", crumb.label));
             }
         }
     }
