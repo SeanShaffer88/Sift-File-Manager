@@ -409,7 +409,19 @@ export class OperationEngine extends EventEmitter {
       return { items: 1, cancelled: false };
     }
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await this._streamCopy(src, target, onBytes, isCancelled, op);
+    try {
+      await this._streamCopy(src, target, onBytes, isCancelled, op);
+    } catch (e) {
+      if (!e?.cancelled) throw e;
+      // Stopped part-way through a file. What has been written is the start of
+      // the file under the file's own name, and that is worse than nothing: it
+      // looks like the copy. It is removed, and the operation ends "cancelled".
+      // Until 1.6.1 it was left where it was and the operation ended "failed",
+      // with the error "cancelled": the one test of cancelling cancelled an
+      // operation that did not exist, and passed on either answer.
+      await fsp.rm(target, { force: true }).catch(() => {});
+      return { items: 0, cancelled: true };
+    }
     // options.verify: hash source and copy and compare. A mismatch throws,
     // which fails the whole operation — a corrupt copy is never "done".
     if (this._copyOptions(op).verify) await verifyFileCopy(src, target);
