@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.3.1 on `main`, which is not a release; the latest release is
+**Version:** 1.4.0 on `main`, which is not a release; the latest release is
 1.3.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
@@ -49,10 +49,11 @@ first time turned up (items 20 to 24). The registry has 40 commands. The count
 is 443 on Linux and 486 on Windows. It was released before any person had used
 a file operation, and [ROADMAP.md](../ROADMAP.md) begins with that.
 
-1.3.1 is the number `main` carries now. It is one change, to what the status
-bar counts (item 25), found when the author of Sift opened 1.3.0 and sent two
-pictures of it: 446 on Linux, 489 on Windows. It is not released, for the
-reason 1.2.1 was not.
+1.4.0 is the number `main` carries now, and it is not released. It is what
+came of the author of Sift opening 1.3.0 and sending two pictures of it: the
+status bar counts what is listed (item 25), and there is a right-click menu
+(item 26). The registry still has 40 commands, because the menu adds none.
+The count is 472 on Linux and 515 on Windows.
 
 ## The rules it is built on
 
@@ -214,8 +215,8 @@ The day 1.3.0 was released he opened that as well, and sent two pictures: a
 home folder, and the root of a drive. The drive is drawn in the address bar in
 both, as the first step of a path and on its own, so the fix has now been
 seen. The status bar was counting what it did not list (item 25). And no file
-operation was tried: what he looked for was a right-click menu and drag and
-drop, as File Explorer has them, and Sift has neither.
+operation was tried: what he expected was a right-click menu and drag and
+drop, as File Explorer has them, and Sift had neither.
 
 That is the weakest of the three sources and the only one that has looked. It
 is three pictures: one machine, one graphics card, one display scale, two
@@ -690,6 +691,36 @@ Most of what follows was found by running something rather than by reading it.
     the worker that orders it, and installing an order costs the thread that
     draws nothing more. A filter is said to match out of what is not hidden,
     because it does not look among what is.
+26. **A file manager that could be asked only by key.** 1.3.0 put every file
+    operation behind a key or the command palette, and its notes said so. The
+    first person to open it expected what File Explorer offers, which is to
+    right-click files and folders and to drag and drop them. It offered
+    neither, and he tried no file operation at all. No test could have found
+    this: every command worked, by the only road there was to it. The menu that followed
+    adds no operation. Each entry is a command that was there, run the way
+    its key runs it. What is new, and tested, is everything around that:
+    - *What a right-click selects is what Explorer's selects.* A row that is
+      not selected becomes the selection. A row inside a selection leaves it
+      as it is, and becomes the one a rename or an open is about. The empty
+      part of the list selects nothing, and its menu is about the folder.
+    - *Paste is in the folder's menu and not in a row's.* Explorer's Paste on
+      a folder means "into this folder", and Sift's pastes into the folder on
+      screen. Offered on a row it would have read as one and done the other.
+    - *No key reaches the list under an open menu.* The menu has the keyboard
+      until it closes, so `Del` pressed at a menu is never a delete.
+    - *A menu is never about rows other than the ones it opened on.* A folder
+      asked for, a folder arriving, another order or another window size
+      closes it. The second of those was missed at first: a menu opened while
+      a folder was on its way stayed open when the folder arrived, over rows
+      it had not been opened on. A list left out of date by a file operation
+      waits for the menu, as it already waited for a name being typed.
+    - *Whether an entry can be chosen is asked when it is drawn and when it is
+      clicked*, not kept from when the menu opened.
+    - *A corner of the menu stays at the pointer.* Where there is no room
+      below or to the right it goes above or to the left, as a menu on
+      Windows does. Moved back under the pointer instead, which is what it
+      did at first, it left the pointer over an entry nobody had chosen.
+    Nobody has seen it on a screen. It was looked at in pictures (item 21).
 
 ## What is deliberately not done
 
@@ -706,10 +737,9 @@ The ones that shape what comes next:
   put to the person, in a dialog the shell does not have yet. Until then Sift
   also does not delete on a network place, or anything larger than the Recycle
   Bin of its drive (item 23).
-- **A right-click menu, and drag and drop.** Neither is written, and the first
-  person to use Sift looked for both before anything else: every file
-  operation is behind a key or the command palette. They lead the roadmap,
-  beginning with a menu of what Sift can already do.
+- **Drag and drop.** The first person to use Sift expected it, and a
+  right-click menu, before anything else. The menu is written (item 26).
+  Drag and drop leads the roadmap.
 - **The real context menu** (`IContextMenu` and `TrackPopupMenuEx`). It is the
   strongest reason to be native at all: the menu belongs to the shell's own
   handlers.
@@ -724,9 +754,9 @@ The ones that shape what comes next:
 - **Code signing.** Windows may warn before running the setup program, and say
   the publisher is unknown. It did not for the one person who has run it.
 - **A person using it.** One person has installed it, opened it twice, and
-  sent three pictures, which found items 19 and 25. No file operation has been
-  used by anyone: he looked for a right-click menu, and they are behind keys.
-  The layout
+  sent three pictures, which found items 19, 25 and 26. No file operation has
+  been used by anyone: he expected a right-click menu, and in 1.3.0 they are
+  behind keys. Nobody has seen the menu that came of it. The layout
   is otherwise tested as geometry, not as pixels. The setup program's dialogs
   have been read by a script, and passed through by that one person, who has
   not said how they read.
@@ -746,5 +776,6 @@ ornament alone — is the right fix, and `tools/make-icons.sh` is where it belon
 
 [ROADMAP.md](../ROADMAP.md) is the one list of what comes next, in order. It
 begins with what 1.3.0 was released without: a person using the file
-operations on Windows. Next on it are a right-click menu and drag and drop,
-which the first person to open 1.3.0 looked for and did not find.
+operations on Windows. The first person to open 1.3.0 expected a
+right-click menu and drag and drop and found neither. The menu is now on
+`main`; drag and drop is next on the list.

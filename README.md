@@ -16,10 +16,11 @@ No dependencies. Node 22 built-ins only (`node:sqlite`, `worker_threads`,
 On Windows there is also something to install: from 1.1.0 on, every
 [release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
 `Sift-Setup-<version>-x64.exe`. It installs the [native shell](#a-native-shell-and-how-it-can-be-verified),
-which is a preview — it browses and opens files and, since 1.3.0, renames,
-copies, moves and deletes them, by key only: it has no right-click menu and no
-drag and drop yet, and no person has used a file operation — and not the
-application described below, which runs from source as above.
+which is a preview, and not the application described below, which runs from
+source as above. The native shell browses and opens files and, since 1.3.0,
+renames, copies, moves and deletes them: in 1.3.0 by key only, and on `main`
+from a right-click menu as well, which is not released yet. It has no drag
+and drop, and no person has used a file operation.
 
 ![Sift](docs/shots/01-home.png)
 
@@ -400,9 +401,10 @@ empty boxes.
 
 Since 1.3.0 it also changes files: rename, new folder, delete to the Recycle
 Bin, copy and move. **Nobody has used those.** The one person who has opened
-1.3.0 looked for a right-click menu and for drag and drop, and it has neither:
-every file operation is behind a key, and the [roadmap](ROADMAP.md) now begins
-with the menu. What
+1.3.0 expected a right-click menu and drag and drop, and it has neither:
+every file operation in it is behind a key. `main` now has the menu, which
+nobody has seen on a screen, and the [roadmap](ROADMAP.md) begins with drag
+and drop. What
 stands behind them is tests on a Windows machine, against the real Recycle Bin
 and the real clipboard, and one of those tests is the best argument here for
 writing them. It was written to ask a question and not to assert an answer:

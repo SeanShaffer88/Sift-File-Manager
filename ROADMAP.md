@@ -9,7 +9,7 @@ plan and not a promise: nothing on it has a date.
 | | |
 |---|---|
 | Latest release | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. A setup program installs it. Every file operation is behind a key or the command palette, and no person has used one yet. |
-| On `main`, not released | **1.3.1.** The status bar counts what is listed, where it counted everything in the folder. |
+| On `main`, not released | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Nobody has seen either on a screen. |
 | The release before | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
 | The engine and the browser shell | As they were in 1.1.0. They run from source with Node 22. |
 
@@ -25,14 +25,19 @@ Tests find what somebody thought to ask.
 two pictures: a home folder, and the root of a drive. The address bar draws
 the drive in both, which is ticked below. The status bar was counting things
 it did not list, which is fixed on `main` ([NATIVE.md](docs/NATIVE.md), item
-25). And no file operation was tried. What was looked for is what File
-Explorer offers, a right-click menu and drag and drop, and Sift has neither:
-everything on the list below is behind a key. That is why
-[what comes next](#next-in-order) begins where it now does.
+25). And no file operation was tried. What was expected is what File
+Explorer offers, a right-click menu and drag and drop, and 1.3.0 has neither:
+everything on the list below was behind a key. `main` now has the menu
+(NATIVE.md, item 26), and [what comes next](#next-in-order) begins with drag
+and drop.
 
-So the list stands, for whoever uses it next:
+So the list stands, for whoever uses it next, with the menu added to it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
+   - [ ] a right-click on a file opens a menu at the pointer, and *Rename*,
+         *Copy* and *Delete to the Recycle Bin* in it do what they say
+   - [ ] a right-click on the empty part of the list offers *New folder* and
+         *Paste*, and they work
    - [ ] `F2` renames, `Esc` gives up, and a name that is taken is refused
    - [ ] `Ctrl`+`Shift`+`N` makes a folder and lets it be named
    - [ ] `Del` sends to the Recycle Bin, and the item can be restored from there
@@ -52,41 +57,40 @@ So the list stands, for whoever uses it next:
 ## Next, in order
 
 For the native shell. Each is its own piece of work, and the order is by what
-a person using it would miss first. The first two lead because the first
-person to use it looked for them before anything else. A file manager is used
-with the mouse, and this one could be asked to change a file only by key.
+a person using it would miss first. The first person to use it expected a
+right-click menu and drag and drop before anything else: a file manager
+is used with the mouse, and 1.3.0 could be asked to change a file only by
+key. The menu is on `main`. Drag and drop leads what is left.
 
-1. **A right-click menu.** On a file, a folder, several things selected, or
-   the empty part of the list: open, rename, copy, cut, paste, delete, new
-   folder. Sift can do all of these already. The menu is so that doing them
-   does not depend on knowing a key.
-2. **Drag and drop.** Inside the window first: onto a folder in the list, a
+1. **Drag and drop.** Inside the window first: onto a folder in the list, a
    place in the sidebar, a step of the address bar. Then between Sift and
    Explorer, in both directions.
-3. **Explorer's own entries in that menu**: Open with, Send to, Properties,
-   and what other programs add. That is the shell's `IContextMenu`, which is
-   not written.
-4. **Undo for rename, copy and move.** A delete can be taken back from the
+2. **Explorer's own entries in the right-click menu**: Open with, Send to,
+   Properties, and what other programs add. The menu has Sift's commands
+   only. The rest is the shell's `IContextMenu`, which is not written, and
+   which cannot be tested without a window. With it: a menu on the sidebar
+   and the address bar, and the Menu key.
+3. **Undo for rename, copy and move.** A delete can be taken back from the
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.
-5. **Names in every script.** Names outside Latin, Greek and Cyrillic are
+4. **Names in every script.** Names outside Latin, Greek and Cyrillic are
    drawn as empty boxes. The fix is the system's fonts as fallbacks, which
    needs no new dependency.
-6. **The time a frame takes, measured on a real device.** The 8 ms target is
+5. **The time a frame takes, measured on a real device.** The 8 ms target is
    not claimed for the native shell, because nothing measures the GPU's share.
-7. **Live refresh.** A folder another program changes is not read again
+6. **Live refresh.** A folder another program changes is not read again
    until `F5`.
-8. **Replacing, merging and deleting outright, when asked for.** All three are
+7. **Replacing, merging and deleting outright, when asked for.** All three are
    left out on purpose. Each needs a question put to the person, in a dialog
    the shell does not have yet. This is also what would let Sift delete on a
    network place, and delete what is larger than the Recycle Bin.
-9. **Progress for a delete**, and a way to stop one.
-10. **A screen reader can read it.** The interface is drawn, not built from
-    controls, and exposes nothing. This is not a small gap.
-11. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
+8. **Progress for a delete**, and a way to stop one.
+9. **A screen reader can read it.** The interface is drawn, not built from
+   controls, and exposes nothing. This is not a small gap.
+10. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
     Windows' basic display driver, many virtual machines, some remote sessions.
-12. **Code signing** for the setup program.
-13. **Tags and colours changed from the native shell.** They are read-only
+11. **Code signing** for the setup program.
+12. **Tags and colours changed from the native shell.** They are read-only
     there, from a snapshot the engine exports.
 
 For the engine and the browser shell, known gaps with no place in the order
