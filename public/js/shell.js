@@ -656,7 +656,10 @@ export class Shell {
         const git = this.gitStatus.get(row.name);
         const gitChip = git ? `<span class="tagchip git" title="Git status ${escapeHtml(git)}">${escapeHtml(git.trim() || '·')}</span>` : '';
         const groupChip = this.groupBy ? `<span class="tagchip group">${escapeHtml(this.groupLabel(row))}</span>` : '';
-        return gitChip + groupChip + chips;
+        // A symbolic link is an entry of its own. Sift renames, moves and
+        // deletes the link, and does not go through it to outside this folder.
+        const linkChip = row.link ? '<span class="tagchip link" title="A symbolic link. Renaming, moving or deleting it acts on the link, not on what it points at.">link</span>' : '';
+        return linkChip + gitChip + groupChip + chips;
       },
       decorate: (el, row) => {
         if (row.dir) el.querySelector('.dirarrow').textContent = '›';

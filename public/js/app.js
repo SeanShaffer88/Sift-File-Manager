@@ -54,6 +54,10 @@ const COMMANDS = [
   { id: 'group-date', label: 'Group list by date', keys: '', icon: 'list' },
   { id: 'group-size', label: 'Group list by size', keys: '', icon: 'list' },
   { id: 'group-off', label: 'Turn grouping off', keys: '', icon: 'list' },
+  { id: 'toggle-hidden', label: 'Show / hide hidden files', keys: 'Ctrl H', icon: 'eye' },
+  { id: 'tags-read-back', label: 'Tags: read back from the files', keys: '', icon: 'tag' },
+  { id: 'tags-forget-missing', label: 'Tags: forget files that are gone…', keys: '', icon: 'tag' },
+  { id: 'empty-trash', label: 'Empty the recycle area…', keys: '', icon: 'trash' },
 ];
 
 class App {
@@ -237,6 +241,18 @@ class App {
         break;
       case 'toggle-theme':
         this.saveSetting('theme', this.settings.theme === 'dark' ? 'light' : 'dark');
+        break;
+      case 'toggle-hidden':
+        await this.setShowHidden(this.settings.show_hidden !== true);
+        break;
+      case 'tags-read-back':
+        await this.readTagsBack(false);
+        break;
+      case 'tags-forget-missing':
+        await this.readTagsBack(true);
+        break;
+      case 'empty-trash':
+        await this.emptyTrashDialog();
         break;
       case 'toggle-preview':
         this.saveSetting('preview', this.settings.preview === false);
@@ -1699,6 +1715,100 @@ class App {
     });
   }
 
+  /** Names that begin with a dot: shown or not. The server does the leaving out. */
+  async setShowHidden(on) {
+    this.settings.show_hidden = !!on;
+    try {
+      await this.api('/api/settings', { method: 'POST', body: { show_hidden: !!on } });
+      const tab = this.shell.activeTab();
+      await this.shell.navigate(tab.cwd, { fromTab: true });
+      const hidden = tab.listing?.counts?.hidden || 0;
+      this.toast('ok', on ? 'Hidden files are shown' : 'Hidden files are hidden', on ? 'Names that begin with a dot are listed.' : hidden ? `${hidden.toLocaleString()} in this folder.` : 'Names that begin with a dot are left out.');
+    } catch (e) {
+      this.toast('err', 'Could not change that', e.message);
+    }
+  }
+
+  /**
+   * Ask the engine to read tags out of the files now. With `forget`, also to
+   * drop its records of tagged files that are not there, after saying how many.
+   */
+  async readTagsBack(forget) {
+    try {
+      let r = await this.api('/api/tags/reconcile', { method: 'POST', body: {} });
+      if (r.supported === false) {
+        this.toast('warn', 'Tags cannot be read from files here', r.reason || 'This volume does not hold them.');
+        if (!forget) return;
+      }
+      if (forget) {
+        if (!r.missing) {
+          this.toast('ok', 'Nothing to forget', 'Every tagged file the database knows of is where it says.');
+        } else {
+          const ok = await this.confirmSheet({
+            title: 'Forget tags of files that are gone',
+            sub: `${r.missing.toLocaleString()} tagged file${r.missing === 1 ? ' is' : 's are'} not where the database has ${r.missing === 1 ? 'it' : 'them'}. A file another program moved has been found again by the tags it carries; these have not. They may be deleted, or on a drive that is not connected, or in a branch that is not checked out.`,
+            note: 'Forgetting removes the record, not a file. If one of them comes back carrying its tags, they are read again. If it comes back without, they are gone.',
+            confirm: 'Forget them',
+            danger: true,
+          });
+          if (!ok) return;
+          r = await this.api('/api/tags/reconcile', { method: 'POST', body: { forget: true } });
+          this.toast('ok', 'Forgotten', `${(r.forgotten || 0).toLocaleString()} record${r.forgotten === 1 ? '' : 's'} removed.`);
+        }
+      } else {
+        const parts = [];
+        if (r.adopted) parts.push(`${r.adopted.toLocaleString()} file${r.adopted === 1 ? '' : 's'} read back`);
+        if (r.created_tags) parts.push(`${r.created_tags} tag${r.created_tags === 1 ? '' : 's'} made`);
+        if (r.repaired) parts.push(`${r.repaired} given their copy again`);
+        if (r.differing) parts.push(`${r.differing} where file and database disagree, left alone`);
+        if (r.missing) parts.push(`${r.missing} tagged file${r.missing === 1 ? '' : 's'} not found`);
+        this.toast('ok', 'Tags read back from the files', parts.length ? parts.join(' · ') : `Nothing new in ${(r.seen || 0).toLocaleString()} files.`);
+      }
+      if (r.tags) this.tags = r.tags;
+      await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+    } catch (e) {
+      this.toast('err', 'Tags could not be read back', e.message);
+    }
+  }
+
+  confirmSheet({ title, sub, note, confirm = 'OK', danger = false, extra = null }) {
+    return new Promise((resolve) => {
+      const body = `
+        ${sub ? `<div class="hint" style="font-size:12.5px;color:var(--text-1);margin-bottom:10px">${escapeHtml(sub)}</div>` : ''}
+        ${note ? `<div class="hint" style="margin-top:10px">${escapeHtml(note)}</div>` : ''}`;
+      const foot = [{ label: 'Cancel', ghost: true, action: () => resolve(false) }];
+      if (extra) foot.push({ label: extra.label, action: () => resolve(extra.value) });
+      foot.push({ label: confirm, danger, primary: !danger, action: () => resolve(true) });
+      this.sheet({ title, body, foot });
+    });
+  }
+
+  /** What the recycle area holds, and a way to delete it for good. */
+  async emptyTrashDialog() {
+    try {
+      const info = await this.api('/api/trash');
+      if (!info.deletions) {
+        this.toast('ok', 'The recycle area is empty', info.dir);
+        return;
+      }
+      const day = (t) => new Date(t).toLocaleDateString();
+      const span = info.oldest_at === info.newest_at || day(info.oldest_at) === day(info.newest_at) ? `on ${day(info.newest_at)}` : `between ${day(info.oldest_at)} and ${day(info.newest_at)}`;
+      const choice = await this.confirmSheet({
+        title: 'Empty the recycle area',
+        sub: `${info.files.toLocaleString()} file${info.files === 1 ? '' : 's'}, ${fmtSize(info.bytes)}, from ${info.deletions.toLocaleString()} deletion${info.deletions === 1 ? '' : 's'} ${span}. They are in ${info.dir}.`,
+        note: 'Emptying deletes them for good. It cannot be undone, and the deletions can no longer be undone either. Nothing empties the recycle area unless you do.',
+        confirm: 'Empty it',
+        danger: true,
+        extra: { label: 'Only what is older than 30 days', value: 'old' },
+      });
+      if (!choice) return;
+      const r = await this.api('/api/trash/empty', { method: 'POST', body: choice === 'old' ? { older_than_days: 30 } : {} });
+      this.toast('ok', r.removed ? 'Recycle area emptied' : 'Nothing was old enough', r.removed ? `${r.files.toLocaleString()} file${r.files === 1 ? '' : 's'}, ${fmtSize(r.bytes)} deleted for good${r.kept ? ` · ${r.kept} deletion${r.kept === 1 ? '' : 's'} kept` : ''}.` : `${r.kept} deletion${r.kept === 1 ? '' : 's'} kept.`);
+    } catch (e) {
+      this.toast('err', 'The recycle area was not emptied', e.message);
+    }
+  }
+
   showSettings() {
     const s = this.settings;
     const idx = this.indexStatus || this.bootstrap?.index || {};
@@ -1708,6 +1818,13 @@ class App {
         <div class="seg"><button class="pill toggle ${s.theme === 'dark' ? 'on' : ''}" data-theme-set="dark">Dark</button><button class="pill toggle ${s.theme === 'light' ? 'on' : ''}" data-theme-set="light">Light</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Row density</div><div class="rl-sub">Compact fits more rows per screen</div></div>
         <div class="seg"><button class="pill toggle ${s.density === 'comfortable' ? 'on' : ''}" data-density-set="comfortable">Comfortable</button><button class="pill toggle ${s.density === 'compact' ? 'on' : ''}" data-density-set="compact">Compact</button></div></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Hidden files</div><div class="rl-sub">Names that begin with a dot. Windows' own hidden attribute is not read here.</div></div>
+        <div class="seg"><button class="pill toggle ${s.show_hidden === true ? 'on' : ''}" data-hidden-set="1">Shown</button><button class="pill toggle ${s.show_hidden !== true ? 'on' : ''}" data-hidden-set="">Hidden</button></div></div>
+      <div class="pv-section">Files</div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Recycle area</div><div class="rl-sub">What Sift deletes is kept until you empty it. It is not the system's trash.</div></div>
+        <button class="btn ghost" data-act3="empty-trash">Empty…</button></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Tags in the files</div><div class="rl-sub">A file's tags are written into the file, and read back from it when it turns up somewhere the database does not know.</div></div>
+        <button class="btn ghost" data-act3="tags-read-back">Read back now</button><button class="btn ghost" data-act3="tags-forget-missing">Forget missing…</button></div>
       <div class="pv-section">Index &amp; privacy</div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Local-only extraction and embedding</div><div class="rl-sub">No network calls. Extraction and vectors run in worker threads on this machine.</div></div><span class="badge ok">enforced</span></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Indexed corpus</div><div class="rl-sub">${(idx.db?.files || 0).toLocaleString()} files · ${(idx.db?.chunks || 0).toLocaleString()} chunks · ${(idx.db?.vectors || 0).toLocaleString()} vectors</div></div>
@@ -1739,6 +1856,13 @@ class App {
           this.showSettings();
         }));
         sheet.querySelector('[data-act3="reindex"]')?.addEventListener('click', () => this.command('reindex'));
+        for (const id of ['empty-trash', 'tags-read-back', 'tags-forget-missing']) {
+          sheet.querySelector(`[data-act3="${id}"]`)?.addEventListener('click', () => this.command(id));
+        }
+        sheet.querySelectorAll('[data-hidden-set]').forEach((b) => b.addEventListener('click', async () => {
+          await this.setShowHidden(b.dataset.hiddenSet === '1');
+          this.showSettings();
+        }));
         sheet.querySelectorAll('[data-verify-set]').forEach((b) => b.addEventListener('click', () => {
           this.saveSetting('copy_verify', b.dataset.verifySet === '1');
           this.showSettings();
@@ -2105,6 +2229,10 @@ class App {
       e.preventDefault();
       return this.command('toggle-tree');
     }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      return this.command('toggle-hidden');
+    }
     if (mod && e.key === 'F5') {
       e.preventDefault();
       return this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
@@ -2214,10 +2342,11 @@ class App {
     const mem = this.health?.memory;
     el.innerHTML = `
       <span class="sb">${listing ? `${listing.counts.entries.toLocaleString()} item${listing.counts.entries === 1 ? '' : 's'}` : '—'}</span>
+      ${listing?.counts?.hidden ? `<span class="sb clickable" data-act4="toggle-hidden" title="Names that begin with a dot are left out. Click, or Ctrl H, to show them.">· ${listing.counts.hidden.toLocaleString()} hidden</span>` : ''}
       ${sel.length ? `<span class="sb">· ${sel.length} selected${selBytes ? ` (${fmtSize(selBytes)})` : ''}</span>` : ''}
       <span class="sb">·</span>
       <span class="sb">listed in ${this.stats.listMs ? this.stats.listMs.toFixed(0) : '—'} ms</span>
-      <span class="sb clickable" data-act4="queue" title="Operation queue">${icons.queue} queue</span>
+      <span class="sb clickable" data-act4="open-queue" title="Operation queue">${icons.queue} queue</span>
       <div class="spacer"></div>
       ${(() => {
         // Only claim a p99 when there are enough paints to have a distribution.
