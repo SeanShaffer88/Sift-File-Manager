@@ -260,7 +260,7 @@ test('what is pinned today', () => {
   // Not a rule; a sentence that has to be changed by hand when the pin moves,
   // so that moving it is noticed: the documents name this version too.
   const blocking = (pins.crimsoninstall.known_defects ?? []).filter((d) => d.blocks_release).map((d) => d.id);
-  for (const doc of ['README.md', 'docs/NATIVE.md', 'native/README.md']) {
+  for (const doc of ['README.md', 'docs/NATIVE.md', 'native/README.md', `docs/releases/${current}.md`]) {
     assert.ok(read(doc).includes(`CrimsonInstall ${pins.crimsoninstall.version}`), `${doc} does not name CrimsonInstall ${pins.crimsoninstall.version}`);
     for (const id of blocking) {
       assert.ok(read('docs/NATIVE.md').includes(id), `docs/NATIVE.md does not mention the fault ${id}, which blocks a release`);

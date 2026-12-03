@@ -78,7 +78,7 @@ cd native/nodeps && cargo test    # the application itself: standard library onl
 cd native && cargo test --workspace   # the adapters, the window's entry point
 ```
 
-About 450 tests on Linux and 490 on Windows. The ones that call Windows (the
+About 450 tests on Linux and 500 on Windows. The ones that call Windows (the
 shell, the clipboard, the Recycle Bin, the registry) run on Windows only, which
 for most people means in CI.
 
