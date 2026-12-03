@@ -6,6 +6,22 @@ plan and not a promise: nothing on it has a date.
 
 ## Decided, and done
 
+**The staged feature batch is built, in three slices.** A long list of
+features was picked in stages rather than in one batch, so that each slice
+could be gated on its own: navigation first, then the previewer, then the
+tools. Slice 1 (navigation, pins, the regex filter and one scope) and
+slice 2 (the previewer: chunked text, editing, compare, hex) are pull
+requests #18 and #19. Slice 3 is this branch: the Text Lab (84 transforms
+in one registry, chained as pipelines), the terminal panel (one command at
+a time, its working folder confined to the root, and honestly not an
+interactive terminal), themes as variable sets (two built in beyond dark
+and light, and a custom one pasted and read before it is trusted), and the
+environment inspector with secrets masked by name. None of it is in a
+release yet, and the page half of all three slices is Unverified in a
+browser, as the list below has said of every slice since 1.7.0: the
+engines are tested and their routes were exercised against a running
+server, and no browser drove the page.
+
 **`dnd.rs` is deleted.** The native core had two drag-and-drop state machines
 and the window used one. The decision, in a line: *`native/nodeps/core/src/dnd.rs`
 and its tests go; the dragging in `state.rs` stays.* 1.7.0 carries it out.

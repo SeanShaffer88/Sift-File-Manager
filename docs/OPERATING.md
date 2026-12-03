@@ -23,6 +23,7 @@ something was not tried, it says that instead.
 - [Network shares](#network-shares)
 - [Above 100,000 entries](#above-100000-entries)
 - [The two shells do not share anything live](#the-two-shells-do-not-share-anything-live)
+- [The Text Lab, the terminal, themes and the environment](#the-text-lab-the-terminal-themes-and-the-environment)
 
 ## Where things are
 
@@ -91,7 +92,15 @@ and who is let in.
 
 **What the API can do.** Everything the app can, inside the root: list folders
 and read files, copy, move, rename, delete to the recycle area, extract
-archives, run organizing rules, change settings. And one thing that is not
+archives, run organizing rules, change settings. And, since the slice that
+added the terminal, run a command: `POST /api/term/run` runs what it is given
+through the shell, as the person running Sift, with no list of allowed
+commands. Its working folder is confined to the root, and a `cd` out of it is
+refused, but a command is not a file operation — a command that names a path
+outside the root can reach it. So the terminal widens what a caller who
+passes the three rules below can do, from *act on the files in the root* to
+*run programs as you*. It is behind the same guard as everything else, and
+there is no separate switch for it. And one thing that is not
 about files: `POST /api/address` starts a program. It starts one of seven by
 name (`cmd`, `powershell`, `pwsh`, `wt`, `code`, `explorer`, a terminal), only
 when the text names no place, with no shell in between, in a folder inside the
@@ -553,3 +562,51 @@ The native shell does not talk to the engine and does not open its database.
 - **Nothing the native shell does is in the web app's history.** Its deletes
   are in the Windows Recycle Bin and not in Sift's recycle area, and a file it
   moves is, to the web app, a file moved by another program.
+
+## The Text Lab, the terminal, themes and the environment
+
+Four panels that came together, in one slice. All four are behind the guard
+above; the terminal is the one that changes what the guard is guarding.
+
+**The Text Lab** (`server/lib/textlab.mjs`) is a registry of 84 transforms
+and nothing else: the panel renders itself from the registry, a pipeline
+runs steps in order, and the tests run every entry. Text comes from the
+previewed file, the selection, or a paste, up to 1 MB at a time. Output is
+copied, or saved as a new file in the folder on screen; a name that is taken
+is refused with a 409, so the Lab cannot overwrite anything. A step that
+fails stops the pipeline and is named in the answer.
+
+**The terminal** (`server/lib/terminal.mjs`) is not an interactive
+terminal: no pseudo-terminal exists without a native helper, and there are
+no dependencies here. A command is run whole, through the machine's shell,
+as the person running Sift, and its output is streamed back as lines of
+JSON (`POST /api/term/run`); `POST /api/term/kill` stops it, and stopping
+stops the process group, not only the shell. One command at a time. The
+working folder is kept by the server, starts at the root, and `cd` is
+answered by the server: the target is followed to where it leads and
+refused if that is outside the root, so a link is no way out. What is *not*
+confined is the command: it can name any path on the machine, as any
+terminal can. [Local API security](#local-api-security) says what that
+widens.
+
+**Themes** (`server/lib/themes.mjs`) are variable sets. The variables a
+theme may set are the 24 in that file, with what each one colours; dark and
+light live in the stylesheet, Midnight and Sepia are variable sets shipped
+with the engine, and a custom theme is one pasted into Settings, stored as
+the `custom_theme_css` setting beside the `theme` setting. A paste is read
+by `parseThemeCss` before anything is done with it: an unknown variable or
+a value that is not a plain colour refuses the whole paste, the page is
+told why, and the theme in use is kept. The page applies a theme by
+building a stylesheet from the values — for a built-in, from the values in
+the engine; for a custom one, from the values the reader returned — so the
+paste itself is never in the page.
+
+**The environment inspector** (`server/lib/env.mjs`) answers
+`GET /api/env` with the server process's environment, sorted by name. A
+name matching `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, in any case, is
+answered with `hidden: true` and no value: the value is not in the
+response, so it is not in the page, a network log, or a screenshot. The
+test puts values in secret-named variables and looks for them in the
+answer. A variable whose *name* is innocent and whose value happens to
+hold something sensitive is shown as it is: the rule is the name, and it
+is the rule a person can check.
