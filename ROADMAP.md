@@ -6,6 +6,25 @@ plan and not a promise: nothing on it has a date.
 
 ## Decided, and done
 
+**The staged feature batch is built, in three slices.** A long list of
+features was picked in stages rather than in one batch, so that each slice
+could be gated on its own: navigation first, then the previewer, then the
+tools. All three are merged. Slice 1 (navigation, pins, the regex filter
+and one scope) came in as PR #18, and slice 2 (the previewer: chunked
+text, editing, compare, hex) as PR #21, the resolved replacement for
+PR #19. Slice 3 is the Text Lab (84 transforms in one registry, chained
+as pipelines), the terminal panel (one command at a time, its working
+folder confined to the root, and honestly not an interactive terminal),
+themes as variable sets (two built in beyond dark and light, and a custom
+one pasted and read before it is trusted), and the environment inspector
+with secrets masked by name; it was built as PR #20 and merged after its
+conflicts with the other two slices were resolved, keeping all three.
+None of it is in a
+release yet, and the page half of all three slices is Unverified in a
+browser, as the list below has said of every slice since 1.7.0: the
+engines are tested and their routes were exercised against a running
+server, and no browser drove the page.
+
 **`dnd.rs` is deleted.** The native core had two drag-and-drop state machines
 and the window used one. The decision, in a line: *`native/nodeps/core/src/dnd.rs`
 and its tests go; the dragging in `state.rs` stays.* 1.7.0 carries it out.
@@ -48,8 +67,9 @@ and one scope — this folder / subfolders / whole root — shared by the name
 filter and the content search. "Whole root" is the managed root and its
 index, not the whole disk.
 
-**Slice 2 — the previewer — is built** (on its own branch, PR #19, based on
-main so it and slice 1 could be reviewed apart). Text previews load a chunk
+**Slice 2 — the previewer — is built and merged** (built on its own branch
+as PR #19, based on main so it and slice 1 could be reviewed apart, and
+merged as PR #21, its resolved replacement). Text previews load a chunk
 at a time with find-in-preview; a hand-rolled tokenizer colours code for
 seven languages plus JSON, honestly bounded; text can be edited in the pane
 under guards (binary, size, read-only, changed-on-disk) with an atomic
@@ -60,11 +80,12 @@ answer otherwise; and a hex view pages any file's bytes 8 KB at a time.
 What a browser makes of the pane is Unverified: the engine and the routes
 are tested, no browser drove the page.
 
-**Slice 3 is the remainder:** a text lab of chained transforms in the
-previewer, a lightweight terminal, custom stylesheet themes, and an
-environment-variable inspector — built on its own branch (PR #20). The
-text lab overlaps DevTextTools, its author's separate all-in-one text
-program; that overlap is why it came last.
+**Slice 3 — the tools — is built and merged:** a text lab of chained
+transforms in the previewer, a lightweight terminal, custom stylesheet
+themes, and an environment-variable inspector — built on its own branch
+(PR #20) and merged after its conflicts with slices 1 and 2 were resolved,
+keeping all three. The text lab overlaps DevTextTools, its author's
+separate all-in-one text program; that overlap is why it came last.
 
 ## Decided, and not done
 

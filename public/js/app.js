@@ -59,6 +59,9 @@ const COMMANDS = [
   { id: 'tags-read-back', label: 'Tags: read back from the files', keys: '', icon: 'tag' },
   { id: 'tags-forget-missing', label: 'Tags: forget files that are gone…', keys: '', icon: 'tag' },
   { id: 'empty-trash', label: 'Empty the recycle area…', keys: '', icon: 'trash' },
+  { id: 'text-lab', label: 'Text Lab: transform text', keys: '', icon: 'code' },
+  { id: 'terminal', label: 'Terminal (not an interactive one)', keys: '', icon: 'queue' },
+  { id: 'env-inspector', label: 'Environment variables', keys: '', icon: 'info' },
 ];
 
 class App {
@@ -134,6 +137,7 @@ class App {
     this.shell.mount(root);
     document.querySelector('[data-ver]').textContent = 'v' + this.bootstrap.version;
     this.applyTheme();
+    this.loadThemeData();
 
     document.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('beforeunload', (e) => {
@@ -210,9 +214,60 @@ class App {
   }
 
   // ------------------------------------------------------------------ theme
+  // A theme beyond dark and light is a set of variable values, nothing more:
+  // the server's list (lib/themes.mjs) is the contract, a built-in extra
+  // theme and a pasted custom one travel the same road, and what reaches the
+  // page is a <style> this code builds from the values — never the paste.
+  async loadThemeData() {
+    try {
+      this.themeData = await this.api('/api/themes');
+    } catch {
+      this.themeData = null;
+    }
+    if (this.settings.theme === 'custom' && this.settings.custom_theme_css) {
+      // The paste was checked when it was saved; it is checked again here,
+      // and if it no longer passes it is simply not applied.
+      try {
+        const v = await this.api('/api/themes/validate', { method: 'POST', body: { css: this.settings.custom_theme_css } });
+        this.customThemeVars = v.ok ? v.vars : null;
+      } catch {
+        this.customThemeVars = null;
+      }
+    }
+    this.applyTheme();
+  }
+
+  themeVarsCss(vars) {
+    return `:root { ${Object.entries(vars).map(([k, v]) => `${k}: ${v};`).join(' ')} }`;
+  }
+
   applyTheme() {
-    document.documentElement.dataset.theme = this.settings.theme || 'dark';
+    const t = this.settings.theme || 'dark';
+    let base = t;
+    let vars = null;
+    if (t === 'custom') {
+      base = 'dark';
+      vars = this.customThemeVars || null;
+    } else if (this.themeData) {
+      const b = this.themeData.builtin.find((x) => x.id === t);
+      if (b) {
+        base = b.base;
+        vars = b.vars;
+      }
+    }
+    document.documentElement.dataset.theme = base;
     document.documentElement.dataset.density = this.settings.density || 'comfortable';
+    let el = document.getElementById('theme-vars');
+    if (vars) {
+      if (!el) {
+        el = document.createElement('style');
+        el.id = 'theme-vars';
+        document.head.appendChild(el);
+      }
+      el.textContent = this.themeVarsCss(vars);
+    } else if (el) {
+      el.textContent = '';
+    }
     this.applyLayoutClasses();
   }
 
@@ -305,6 +360,15 @@ class App {
         break;
       case 'empty-trash':
         await this.emptyTrashDialog();
+        break;
+      case 'text-lab':
+        await this.showTextLab();
+        break;
+      case 'terminal':
+        this.showTerminal();
+        break;
+      case 'env-inspector':
+        await this.showEnv();
         break;
       case 'toggle-preview':
         this.saveSetting('preview', this.settings.preview === false);
@@ -1302,6 +1366,7 @@ class App {
         <div class="dl-head">
           <div class="dl-title">${escapeHtml(info.name)}</div>
           <div class="dl-sub">${info.is_dir ? 'folder' : fmtSize(info.size)}${info.mtime ? ` · ${fmtDate(info.mtime)}` : ''} · ${escapeHtml(info.kind)}</div>
+          ${info.kind === 'text' ? `<button class="btn ghost" data-lab>Text Lab</button>` : ''}
           <button class="iconbtn" data-x>${icons.x}</button>
         </div>
         <div class="dl-body"></div>
@@ -1311,6 +1376,11 @@ class App {
     this.overlay = ov;
     this.directLook = { path };
     ov.querySelector('[data-x]').addEventListener('click', () => this.closeOverlay());
+    ov.querySelector('[data-lab]')?.addEventListener('click', () => {
+      const dl = this.directLook;
+      this.closeOverlay();
+      this.showTextLab({ text: dl?.text || '', sourceName: dl?.path || '' });
+    });
     ov.addEventListener('mousedown', (e) => {
       if (e.target === ov) this.closeOverlay();
     });
@@ -1325,6 +1395,7 @@ class App {
         body.innerHTML = `<audio src="/api/media?path=${encodeURIComponent(path)}" controls autoplay></audio>`;
       } else if (info.kind === 'text') {
         const d = await this.api(`/api/file/chunk?path=${encodeURIComponent(path)}`);
+        if (this.directLook) this.directLook.text = d.text || '';
         body.innerHTML = d.binary
           ? details
           : `<pre>${escapeHtml(d.text || '')}</pre>` +
@@ -2560,8 +2631,18 @@ class App {
     const idx = this.indexStatus || this.bootstrap?.index || {};
     const body = `
       <div class="pv-section" style="margin-top:0">Appearance</div>
-      <div class="rowline"><div class="rl-main"><div class="rl-title">Theme</div><div class="rl-sub">Mica-style layered surfaces, dark and light</div></div>
-        <div class="seg"><button class="pill toggle ${s.theme === 'dark' ? 'on' : ''}" data-theme-set="dark">Dark</button><button class="pill toggle ${s.theme === 'light' ? 'on' : ''}" data-theme-set="light">Light</button></div></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Theme</div><div class="rl-sub">Mica-style layered surfaces. Midnight and Sepia are variable sets over the dark and light, and a custom theme is a variable set of your own: the same mechanism, proved by the built-in two.</div></div>
+        <div class="seg"><button class="pill toggle ${s.theme === 'dark' ? 'on' : ''}" data-theme-set="dark">Dark</button><button class="pill toggle ${s.theme === 'light' ? 'on' : ''}" data-theme-set="light">Light</button>${(this.themeData?.builtin || []).map((b) => `<button class="pill toggle ${s.theme === b.id ? 'on' : ''}" data-theme-set="${b.id}">${escapeHtml(b.name)}</button>`).join('')}<button class="pill toggle ${s.theme === 'custom' ? 'on' : ''}" data-theme-set="custom">Custom</button></div></div>
+      <div class="rowline" style="align-items:start"><div class="rl-main"><div class="rl-title">Custom theme</div><div class="rl-sub">One variable per line, as <span class="mono">--accent: #7c8cff;</span>. Only the documented variables, and only plain colours: anything else refuses the whole paste and the theme you have is kept. What is applied is rebuilt from the values — the paste itself never reaches the page.</div>
+        <div class="hint" style="margin-top:6px">${(this.themeData?.vars || []).map((v) => `<span class="mono">${v.name}</span> — ${escapeHtml(v.label)}`).join('<br/>') || 'The variable list did not load.'}</div></div>
+        <div style="flex:1;min-width:260px">
+          <textarea id="theme-css" class="mono" rows="7" spellcheck="false" style="width:100%" placeholder="--accent: #b3541e;&#10;--surf-1: #f4ecda;">${escapeHtml(s.custom_theme_css || '')}</textarea>
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+            <button class="btn" id="theme-apply">Apply custom theme</button>
+            <button class="btn ghost" id="theme-reset">Reset</button>
+            <span class="hint" id="theme-msg"></span>
+          </div>
+        </div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Row density</div><div class="rl-sub">Compact fits more rows per screen</div></div>
         <div class="seg"><button class="pill toggle ${s.density === 'comfortable' ? 'on' : ''}" data-density-set="comfortable">Comfortable</button><button class="pill toggle ${s.density === 'compact' ? 'on' : ''}" data-density-set="compact">Compact</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Hidden files</div><div class="rl-sub">Names that begin with a dot. Windows' own hidden attribute is not read here.</div></div>
@@ -2593,10 +2674,48 @@ class App {
       wide: true,
       foot: [{ spacer: true }, { label: 'Done', primary: true }],
       onMount: (sheet) => {
-        sheet.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', () => {
+        sheet.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', async () => {
+          if (b.dataset.themeSet === 'custom' && this.settings.custom_theme_css && !this.customThemeVars) {
+            try {
+              const v = await this.api('/api/themes/validate', { method: 'POST', body: { css: this.settings.custom_theme_css } });
+              this.customThemeVars = v.ok ? v.vars : null;
+            } catch {
+              this.customThemeVars = null;
+            }
+          }
           this.saveSetting('theme', b.dataset.themeSet);
           this.showSettings();
         }));
+        sheet.querySelector('#theme-apply')?.addEventListener('click', async () => {
+          const css = sheet.querySelector('#theme-css').value;
+          const msgEl = sheet.querySelector('#theme-msg');
+          try {
+            const v = await this.api('/api/themes/validate', { method: 'POST', body: { css } });
+            if (!v.ok) {
+              msgEl.textContent = v.error;
+              msgEl.style.color = 'var(--danger)';
+              return; // the theme in use is kept, untouched
+            }
+            this.customThemeVars = v.vars;
+            this.settings.custom_theme_css = css;
+            this.settings.theme = 'custom';
+            await this.api('/api/settings', { method: 'POST', body: { custom_theme_css: css, theme: 'custom' } });
+            this.applyTheme();
+            this.showSettings();
+            this.toast('ok', 'Custom theme applied', 'Built from the values you gave, and nothing else.');
+          } catch (e) {
+            msgEl.textContent = e.message;
+            msgEl.style.color = 'var(--danger)';
+          }
+        });
+        sheet.querySelector('#theme-reset')?.addEventListener('click', async () => {
+          this.customThemeVars = null;
+          this.settings.custom_theme_css = '';
+          this.settings.theme = 'dark';
+          await this.api('/api/settings', { method: 'POST', body: { custom_theme_css: '', theme: 'dark' } });
+          this.applyTheme();
+          this.showSettings();
+        });
         sheet.querySelectorAll('[data-density-set]').forEach((b) => b.addEventListener('click', () => {
           this.saveSetting('density', b.dataset.densitySet);
           this.showSettings();
@@ -2624,6 +2743,367 @@ class App {
           await this.api('/api/index/clear', { method: 'POST', body: {} });
           this.toast('ok', 'Index cleared', 'Tags and colours are untouched — the index is a rebuildable cache.');
           this.poll();
+        });
+      },
+    });
+  }
+
+  // --------------------------------------------------------------- Text Lab
+  // A slide-out panel of text transforms. The list, the groups and every
+  // control in it are rendered from the server's registry (/api/textlab,
+  // lib/textlab.mjs): the panel holds no transform of its own, so what it
+  // offers and what the engine does cannot drift apart. Steps are built up
+  // in order and run in one pass; the result can be copied, or saved as a
+  // new file — the Lab never writes over the file its text came from.
+  async showTextLab(seed = null) {
+    this.closeTextLab();
+    let ops;
+    try {
+      ops = (await this.api('/api/textlab')).ops;
+    } catch (e) {
+      this.toast('err', 'The Text Lab did not open', e.message);
+      return;
+    }
+    const panel = document.createElement('aside');
+    panel.className = 'labpanel';
+    panel.innerHTML = `
+      <div class="lab-head">
+        <div style="flex:1"><div class="lab-title">Text Lab</div>
+        <div class="lab-sub">Transforms, chained. The input is the text below — from the previewed file, the selection, or pasted.</div></div>
+        <button class="iconbtn" data-close>${icons.x}</button>
+      </div>
+      <div class="lab-src">
+        <button class="btn ghost" data-src="file" ${seed?.text ? '' : 'disabled'}>Previewed file</button>
+        <button class="btn ghost" data-src="selection">Selection</button>
+        <span class="hint" data-srcname>${seed?.sourceName ? escapeHtml(this.show(seed.sourceName)) : ''}</span>
+      </div>
+      <textarea class="lab-text mono" data-in spellcheck="false" placeholder="Text to transform…">${escapeHtml(seed?.text || '')}</textarea>
+      <div class="lab-cols">
+        <div class="lab-opbox">
+          <input class="input" data-opsearch placeholder="Find a transform…" spellcheck="false" />
+          <div class="lab-ops"></div>
+        </div>
+        <div class="lab-stepbox">
+          <div class="lab-steptitle">Pipeline</div>
+          <div class="lab-steps"><div class="hint">No steps yet. Add transforms from the list; they run in order, each on the last one's output.</div></div>
+          <div class="lab-runrow">
+            <button class="btn primary" data-run>Run the pipeline</button>
+            <button class="btn ghost" data-clearsteps>Clear</button>
+          </div>
+        </div>
+      </div>
+      <textarea class="lab-text mono" data-out readonly spellcheck="false" placeholder="The result appears here."></textarea>
+      <div class="lab-foot">
+        <span class="hint" data-msg></span>
+        <span style="flex:1"></span>
+        <button class="btn ghost" data-copy>Copy result</button>
+        <button class="btn" data-save>Save as a new file…</button>
+      </div>`;
+    document.body.appendChild(panel);
+    this.labPanel = panel;
+    const lab = { steps: [], seedText: seed?.text || '' };
+    this.lab = lab;
+    const $ = (sel) => panel.querySelector(sel);
+    const opsHost = $('.lab-ops');
+    const stepsHost = $('.lab-steps');
+    const msg = (text, isErr = false) => {
+      const el = $('[data-msg]');
+      el.textContent = text || '';
+      el.style.color = isErr ? 'var(--danger)' : '';
+    };
+
+    const renderOps = (filter = '') => {
+      const f = filter.trim().toLowerCase();
+      let html = '';
+      for (const group of [...new Set(ops.map((o) => o.group))]) {
+        const inGroup = ops.filter((o) => o.group === group && (!f || o.name.toLowerCase().includes(f) || group.toLowerCase().includes(f)));
+        if (!inGroup.length) continue;
+        html += `<div class="pv-section">${escapeHtml(group)}</div>`;
+        html += inGroup
+          .map((o) => `<button class="lab-op" data-op="${o.id}" title="${escapeHtml(o.blurb)}"><span>${escapeHtml(o.name)}</span><span class="lab-opadd">${icons.plus}</span></button>`)
+          .join('');
+      }
+      opsHost.innerHTML = html || '<div class="hint">No transform matches that.</div>';
+      opsHost.querySelectorAll('[data-op]').forEach((b) =>
+        b.addEventListener('click', () => {
+          lab.steps.push({ id: b.dataset.op, params: {} });
+          renderSteps();
+        })
+      );
+    };
+
+    const renderSteps = () => {
+      if (!lab.steps.length) {
+        stepsHost.innerHTML = '<div class="hint">No steps yet. Add transforms from the list; they run in order, each on the last one\u2019s output.</div>';
+        return;
+      }
+      stepsHost.innerHTML = lab.steps
+        .map((step, i) => {
+          const entry = ops.find((o) => o.id === step.id);
+          const params = entry.params
+            .map((p) => {
+              const v = step.params[p.key] ?? p.def;
+              if (p.type === 'select') {
+                return `<label class="lab-param">${escapeHtml(p.label)}<select data-step="${i}" data-param="${p.key}">${p.options.map((o) => `<option ${o === v ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select></label>`;
+              }
+              if (p.type === 'longtext') {
+                return `<label class="lab-param grow">${escapeHtml(p.label)}<textarea class="mono" data-step="${i}" data-param="${p.key}" rows="3" spellcheck="false">${escapeHtml(String(v))}</textarea></label>`;
+              }
+              return `<label class="lab-param">${escapeHtml(p.label)}<input class="mono" data-step="${i}" data-param="${p.key}" type="${p.type === 'number' ? 'number' : 'text'}" value="${escapeHtml(String(v))}" spellcheck="false" /></label>`;
+            })
+            .join('');
+          return `<div class="lab-step">
+            <div class="lab-stephead"><span class="lab-stepn">${i + 1}</span><span class="lab-stepname">${escapeHtml(entry.name)}</span>
+            <button class="iconbtn" data-move="${i}|-1" title="Move up">${icons.chevronUp}</button>
+            <button class="iconbtn" data-move="${i}|1" title="Move down">${icons.chevronDown}</button>
+            <button class="iconbtn" data-del="${i}" title="Remove step">${icons.x}</button></div>
+            ${params ? `<div class="lab-params">${params}</div>` : ''}
+          </div>`;
+        })
+        .join('');
+      stepsHost.querySelectorAll('[data-param]').forEach((el) =>
+        el.addEventListener('input', () => {
+          const step = lab.steps[Number(el.dataset.step)];
+          step.params[el.dataset.param] = el.type === 'number' ? Number(el.value) : el.value;
+        })
+      );
+      stepsHost.querySelectorAll('[data-del]').forEach((b) =>
+        b.addEventListener('click', () => {
+          lab.steps.splice(Number(b.dataset.del), 1);
+          renderSteps();
+        })
+      );
+      stepsHost.querySelectorAll('[data-move]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const [i, d] = b.dataset.move.split('|').map(Number);
+          const j = i + d;
+          if (j < 0 || j >= lab.steps.length) return;
+          [lab.steps[i], lab.steps[j]] = [lab.steps[j], lab.steps[i]];
+          renderSteps();
+        })
+      );
+    };
+
+    renderOps();
+    renderSteps();
+    $('[data-opsearch]').addEventListener('input', (e) => renderOps(e.target.value));
+    $('[data-close]').addEventListener('click', () => this.closeTextLab());
+    panel.querySelector('[data-src="file"]')?.addEventListener('click', () => {
+      $('[data-in]').value = lab.seedText;
+      msg('The previewed file\u2019s text is the input.');
+    });
+    panel.querySelector('[data-src="selection"]')?.addEventListener('click', () => {
+      const sel = window.getSelection()?.toString() || '';
+      if (!sel) return msg('Nothing is selected. Select some text first, or paste it below.', true);
+      $('[data-in]').value = sel;
+      msg('The selection is the input.');
+    });
+    $('[data-clearsteps]').addEventListener('click', () => {
+      lab.steps = [];
+      renderSteps();
+    });
+    $('[data-run]').addEventListener('click', async () => {
+      if (!lab.steps.length) return msg('Add at least one step first.', true);
+      msg('Running…');
+      try {
+        const r = await this.api('/api/textlab/run', { method: 'POST', body: { text: $('[data-in]').value, steps: lab.steps } });
+        $('[data-out]').value = r.text;
+        msg(`${r.steps} step${r.steps === 1 ? '' : 's'} ran.`);
+      } catch (e) {
+        msg(e.message, true);
+      }
+    });
+    $('[data-copy]').addEventListener('click', async () => {
+      const out = $('[data-out]').value;
+      if (!out) return msg('There is no result to copy yet.', true);
+      try {
+        await navigator.clipboard.writeText(out);
+        msg('Copied.');
+      } catch {
+        $('[data-out]').select();
+        document.execCommand('copy');
+        msg('Copied.');
+      }
+    });
+    $('[data-save]').addEventListener('click', async () => {
+      const out = $('[data-out]').value;
+      if (!out) return msg('There is no result to save yet.', true);
+      const name = await this.prompt({ title: 'Save the result', label: 'A new file\u2019s name, in the folder on screen', value: 'textlab-result.txt', confirm: 'Save' });
+      if (!name) return;
+      try {
+        const tab = this.shell.activeTab();
+        const r = await this.api('/api/textlab/save', { method: 'POST', body: { dir: tab?.rel || '/', name, text: out } });
+        this.toast('ok', 'Saved', this.show(r.path));
+        msg(`Saved as ${this.show(r.path)}.`);
+      } catch (e) {
+        msg(e.message, true);
+      }
+    });
+  }
+
+  closeTextLab() {
+    this.labPanel?.remove();
+    this.labPanel = null;
+    this.lab = null;
+  }
+
+  // --------------------------------------------------------------- terminal
+  // One command at a time, in the folder on screen's tree. It is not an
+  // interactive terminal — no program that asks a question or draws a screen
+  // can be used in it — and the panel says so where the person will read it
+  // before typing, not in a document afterwards.
+  showTerminal() {
+    if (this.termPanel) {
+      this.termPanel.querySelector('[data-cmd]')?.focus();
+      return;
+    }
+    const panel = document.createElement('aside');
+    panel.className = 'termpanel';
+    panel.innerHTML = `
+      <div class="term-head">
+        <span class="term-title">Terminal</span>
+        <span class="term-note">Not an interactive terminal: a command is typed whole, run, and its output read back. Programs that prompt for input or draw a full screen (editors, top) will not work here.</span>
+        <span class="hint" data-cwd></span>
+        <button class="iconbtn" data-close>${icons.x}</button>
+      </div>
+      <pre class="term-out mono" data-out></pre>
+      <div class="term-row">
+        <span class="term-prompt mono" data-prompt></span>
+        <input class="term-in mono" data-cmd placeholder="A command, then Enter. Ctrl+C stops the one that is running." spellcheck="false" autocomplete="off" />
+      </div>`;
+    document.body.appendChild(panel);
+    this.termPanel = panel;
+    const out = panel.querySelector('[data-out]');
+    const input = panel.querySelector('[data-cmd]');
+    const term = { history: [], hIdx: -1, running: false, cwd: '/' };
+    this.termUi = term;
+    const paintPrompt = () => {
+      panel.querySelector('[data-prompt]').textContent = `${term.cwd} ›`;
+      panel.querySelector('[data-cwd]').textContent = term.cwd;
+    };
+    const add = (text, cls = '') => {
+      if (cls) {
+        const span = document.createElement('span');
+        span.className = cls;
+        span.textContent = text;
+        out.appendChild(span);
+      } else {
+        out.appendChild(document.createTextNode(text));
+      }
+      out.scrollTop = out.scrollHeight;
+    };
+    this.api('/api/term')
+      .then((r) => {
+        term.cwd = r.cwd || '/';
+        paintPrompt();
+      })
+      .catch(() => paintPrompt());
+    paintPrompt();
+    panel.querySelector('[data-close]').addEventListener('click', () => {
+      this.termPanel?.remove();
+      this.termPanel = null;
+    });
+    input.addEventListener('keydown', async (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!term.history.length) return;
+        term.hIdx = e.key === 'ArrowUp' ? Math.max(0, term.hIdx < 0 ? term.history.length - 1 : term.hIdx - 1) : Math.min(term.history.length, term.hIdx + 1);
+        input.value = term.history[term.hIdx] || '';
+        return;
+      }
+      if (e.key === 'c' && e.ctrlKey) {
+        if (term.running) {
+          e.preventDefault();
+          await this.api('/api/term/kill', { method: 'POST', body: {} }).catch(() => {});
+          add('^C\n', 'term-err');
+        } else if (!input.value) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (e.key !== 'Enter') return;
+      const command = input.value;
+      input.value = '';
+      term.hIdx = -1;
+      if (command.trim()) term.history.push(command);
+      add(`${term.cwd} › ${command}\n`, 'term-cmd');
+      if (command.trim() === 'clear') {
+        out.textContent = '';
+        return;
+      }
+      if (!command.trim()) return;
+      term.running = true;
+      input.disabled = false;
+      try {
+        const res = await fetch('/api/term/run', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ command }),
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl);
+            buf = buf.slice(nl + 1);
+            if (!line.trim()) continue;
+            const ev = JSON.parse(line);
+            if (ev.t === 'out') add(ev.d);
+            else if (ev.t === 'err' || ev.t === 'error') add(ev.d + (ev.t === 'error' ? '\n' : ''), 'term-err');
+            else if (ev.t === 'exit') {
+              term.cwd = ev.cwd || term.cwd;
+              paintPrompt();
+              if (ev.code !== 0) add(`[ended: ${ev.code}]\n`, 'term-err');
+            }
+          }
+        }
+      } catch (err) {
+        add(`${err.message}\n`, 'term-err');
+      } finally {
+        term.running = false;
+        input.focus();
+      }
+    });
+    input.focus();
+  }
+
+  // ------------------------------------------------------- environment panel
+  // The server's own environment, names and values — except the values of
+  // names that hold secrets, which the server does not send at all
+  // (lib/env.mjs), so there is nothing here to be careful with.
+  async showEnv() {
+    let vars;
+    try {
+      vars = (await this.api('/api/env')).vars;
+    } catch (e) {
+      this.toast('err', 'The environment did not load', e.message);
+      return;
+    }
+    const render = (filter = '') => {
+      const f = filter.trim().toLowerCase();
+      const rows = vars.filter((v) => !f || v.name.toLowerCase().includes(f));
+      return rows.length
+        ? rows
+            .map(
+              (v) => `<div class="envrow"><span class="mono envname">${escapeHtml(v.name)}</span>${v.hidden ? '<span class="badge warn">set, hidden</span>' : `<span class="mono envval">${escapeHtml(v.value)}</span>`}</div>`
+            )
+            .join('')
+        : '<div class="hint">No variable matches that.</div>';
+    };
+    this.sheet({
+      title: 'Environment variables',
+      sub: 'The server process\u2019s own, as it was started. A name that holds a key, a token, a secret or a password is listed by name only: its value is not sent to this page.',
+      wide: true,
+      body: `<input class="input" data-envfilter placeholder="Filter by name…" spellcheck="false" style="margin-bottom:10px" /><div data-envlist>${render()}</div>`,
+      foot: [{ spacer: true }, { label: 'Done', primary: true }],
+      onMount: (sheet) => {
+        sheet.querySelector('[data-envfilter]')?.addEventListener('input', (e) => {
+          sheet.querySelector('[data-envlist]').innerHTML = render(e.target.value);
         });
       },
     });
