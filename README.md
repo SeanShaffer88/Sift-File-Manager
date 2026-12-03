@@ -29,7 +29,7 @@ app, which runs from source.
 | What it is | the application | **a preview** |
 | Layout | list, columns and dual pane; tabs | one list, in one window |
 | Search | inside files, by keyword and by fuzzy match; and by name | none: a filter on the folder on screen |
-| Tags and colours | made, assigned, inherited | shown only, from a snapshot file; **none in the installed shell** |
+| Tags and colours | made, assigned, inherited; a file keeps its tags when it is moved, by Sift or by anything else | shown only, from a snapshot file; **none in the installed shell** |
 | File operations | copy, move, rename, delete to Sift's own recycle area; a queue; undo that checks first | copy, move, rename, new folder, delete to the Windows Recycle Bin; no undo |
 | Drag and drop | rows onto a folder or onto the tree; tabs | inside the window and in from Explorer, since 1.6.0; not out |
 | Who has used it | a script, driving Chromium on Linux, at 1.0.0. Nobody has reported using it | **one person, its author.** Nobody had dragged anything in it when 1.6.0 was released |
@@ -224,27 +224,39 @@ Tags are **nested and first-class**: `Project/Acme/Urgent` is one row with a
 `parent_id`, not three labels joined by a string. Deleting a parent cascades;
 filtering on a parent includes descendants.
 
-Storage is deliberately hybrid, and honest about which half is guaranteed:
+A tag is recorded in two places, and since 1.7.0 each is kept true to the
+other:
 
 1. **The file itself.** On Windows the tag list is written to the NTFS alternate
    data stream `sift.tags`; on POSIX to the extended attribute `user.sift.tags`.
-   This is the durable copy: it survives rename and move, including moves made by
-   other applications. **Sift writes it and does not yet read it back**, which
-   is half of what it is for: see below.
-2. **SQLite (WAL).** A fast projection for querying, populated from the
-   assignments so listings can resolve tags without touching the file system.
+   It travels with the file when anything renames or moves it on the same
+   volume.
+2. **SQLite (WAL).** What the list on screen reads, so that a listing resolves
+   tags without touching the files. It finds a file's tags by its path.
 
-When the portable copy cannot be written — an unsupported volume, a network
-share — the UI says so explicitly rather than pretending. The settings pane
-reports which layer is active. For those files the database is the only copy.
+**What Sift moves keeps its tags**: a rename, a move, a delete and its
+restore, an undo, a redo. The database's record goes where the file goes, on
+any volume, and a folder takes the tags of everything in it and its colour. A
+copy has the tags of the original.
 
-**What does not work yet.** The list shows a file's tags by looking the file up
-in the database by its path. Nothing changes that path when the file moves,
-and nothing reads the copy in the file. So a tagged file that is moved or
-renamed, by Sift or by anything else, shows no tags where it arrives, and a
-lost database does not get its tags back from the files.
-[Backup and recovery](#backup-and-recovery) says what that means for keeping
-them safe.
+**What another program moves is found again.** Sift reads the copies back out
+of the files when it starts, every two minutes, and a moment after the folder
+on screen changes, and takes into the database what a file carries that the
+database does not know. The same pass rebuilds a lost database from the
+files: tag names, nesting, colours, and which file has which.
+
+When the copy in the file cannot be written (a FAT volume, most network
+shares) the UI says so rather than pretending, and for those files the
+database is the only copy: their tags follow them only when Sift does the
+moving.
+
+Until 1.7.0 none of the three paragraphs above was true. The copy in the file
+was written and never read, and the database was not told when a path
+changed, so a tagged file that was renamed showed no tags, even when Sift
+renamed it. What is still short, and it is not nothing, is in
+[Operating Sift](docs/OPERATING.md#what-the-tag-lives-in-the-file-means-exactly):
+the pass does not forget a file that has gone, it has not been run on Windows,
+and on Linux it needs `python3`.
 
 ```console
 $ curl -s -XPOST localhost:5173/api/tags/assign -d '{"path":"/Clients/Acme/invoice-2026-11.md","tag_id":3}'
@@ -284,7 +296,7 @@ source file at **0.78**; now that row scores 0.40 and says it is weak.
 **Why the badge says `fuzzy` and not `semantic`.** The second retriever is not
 a sentence model. It is a vector of hashed pieces of words: it finds another
 word order, or part of a word, and it does not know that *cheap* and
-*inexpensive* mean the same. Until 1.6.1 the badge said `semantic`, the toggle
+*inexpensive* mean the same. Until 1.7.0 the badge said `semantic`, the toggle
 said *Semantic*, and the empty search page offered to "search by meaning",
 while this README called it "a fuzzy lexical second opinion". The screen now
 says what the README says, and pointing at a badge says what it means. The
@@ -347,10 +359,11 @@ copy or a move and where it is going.
 
 The recycle area is `.siftdata/.sift-trash/`, outside the folder Sift manages,
 so it is not in any listing. It is the only way a delete goes: there is no
-setting to use the system's trash instead, and none to delete outright. And
-nothing empties it. [Operating Sift](docs/OPERATING.md#the-recycle-area) has
-its layout, and how to get a file back out of it by hand if Sift will not
-start.
+setting to use the system's trash instead. Nothing empties it but you:
+*Empty the recycle area* in the palette says what it holds and deletes it for
+good, all of it or what is older than 30 days.
+[Operating Sift](docs/OPERATING.md#the-recycle-area) has its layout, and how
+to get a file back out of it by hand if Sift will not start.
 
 ![Undo history with per-step guards](docs/shots/08-undo.png)
 
@@ -363,7 +376,7 @@ cancel is immediate rather than "after this 4 GB file"). The queue is visible at
 
 "Immediate" is held to a number: a cancel in the middle of a 512 MB file has to
 end the operation within 50 ms and leave no part of the file behind
-(`test/cancel.test.mjs`; it takes 2 to 5 ms here). Until 1.6.1 it did leave a
+(`test/cancel.test.mjs`; it takes 2 to 5 ms here). Until 1.7.0 it did leave a
 part, and called the operation failed: [FINDINGS.md](docs/FINDINGS.md).
 
 ### Drag and drop
@@ -476,10 +489,10 @@ parses a small request and forwards it.
 
 **Rebuildable caches, and what is not one.** Keyword and vector indexes are
 caches: corrupt them and the worst case is a background rebuild. Tags and
-colours are user-authored and are not: colours are in SQLite only, and tags are
-in SQLite with a copy of each file's tag paths in the file that nothing reads
-back yet. They need a backup, like anything else you made
-([Backup and recovery](#backup-and-recovery)).
+colours are user-authored and are not: folder colours are in SQLite only. Tags
+are in SQLite and in the files that have them, and can be read back from
+there, where the volume holds the copy. They still need a backup, like
+anything else you made ([Backup and recovery](#backup-and-recovery)).
 
 **Cancellable I/O.** Folder listing streams, copies check a cancel flag between
 chunks, and the indexer can pause or stop mid-corpus. A slow network share cannot
@@ -521,10 +534,10 @@ has the detail, what is still open, and how to put it on a network on purpose.
 
 - **Where the database is.** `.siftdata/sift.db` in the repository, or wherever
   `SIFT_DATA` points. `npm start` prints it. The recycle area is beside it.
-- **What is only there.** Tags (their names, nesting, colours, notes), folder
-  colours, settings, sessions, organizing rules, the undo history; and which
-  file has which tag, for every file on a volume that would not take the copy
-  in the file.
+- **What is only there.** Folder colours, settings, sessions, organizing
+  rules, the undo history, the notes on tags, and any tag that is on no file;
+  and which file has which tag, for every file on a volume that would not
+  take the copy in the file.
 - **How to back it up.** Stop Sift and copy `.siftdata/`. Or, while it runs,
   ask SQLite for one consistent copy:
   `node -e "new (require('node:sqlite').DatabaseSync)('.siftdata/sift.db').exec(\"VACUUM INTO 'sift-backup.db'\")"`.
@@ -533,12 +546,13 @@ has the detail, what is still open, and how to put it on a network on purpose.
   cannot repair a database. Restore a backup, or move the file away and start
   empty: the search index is rebuilt from the files, and everything in the
   line above is gone.
-- **Does it rebuild tags from the files?** No. The copies are still in the
-  files, as tag paths without colours, and nothing reads them back. That is
-  the first thing on the engine's list in the [roadmap](ROADMAP.md).
+- **Does it rebuild tags from the files?** Yes, since 1.7.0, when it starts
+  on an empty database: tag names, nesting, colours as each file last had
+  them, and which file and folder has which. Tried on Linux, on ext4. Not
+  tried on Windows.
 - **Across versions.** The schema has a number, 3, which has not changed from
-  1.0.0 to 1.6.1, so a database from any release opens under any other. From
-  1.6.1 an older database is migrated in place, one version at a time, and a
+  1.0.0 to 1.7.0, so a database from any release opens under any other. From
+  1.7.0 an older database is migrated in place, one version at a time, and a
   newer one is refused untouched. There is no migration downward: back up
   before an upgrade that changes the number.
 
@@ -552,9 +566,10 @@ keeps growing. It is the best argument this project has for how it works.
 
 Seven things found at 1.0.0 by measuring: a sort that froze the window for half
 a second, a file watcher that killed the server, a feature the README described
-that no code called. And eleven found at 1.6.1 by writing down how things
-work, among them a server that answered anyone and a cancel that did not
-cancel.
+that no code called. Eleven found at 1.7.0 by writing down how things work,
+among them a server that answered anyone and a cancel that did not cancel.
+And five more found by fixing those, among them a rename that moved the file
+to the top folder, in every release, and said *Renamed*.
 
 **The numbers in this build that were wrong were all wrong by substitution, not
 by arithmetic.** None of them crashed, all of them looked like success, and
@@ -691,29 +706,34 @@ A build that claims everything works is not worth trusting, so:
   that harness is not committed as a test dependency. How much of the engine
   the tests run is uneven: module by module, from 44% of the lines (the
   search worker) to 100%. Most of `server/lib` is above 85%; the routes in
-  `server/index.mjs` are at 52% and the indexer at 65%. The table is in
+  `server/index.mjs` are at 75% and the indexer at 70%. The table is in
   [CONTRIBUTING.md](CONTRIBUTING.md#where-the-tests-are-thin), and
   `npm run test:coverage` makes it again. Of the page's own code, in
-  `public/js`, a test runs the words in `labels.js` and nothing else.
+  `public/js`, a test runs the words in `labels.js` and the decoding of a
+  listing, and nothing else: what 1.7.0 added to the page has not been run
+  in a browser.
 - **Cancellation is cooperative.** A cancel lands between chunks (1 MB reads), not
   mid-syscall. With a speed cap set it can land up to 50 ms later. A cancelled
-  folder keeps the whole files that had arrived, and they are not in the undo
-  history.
-- **Tags do not follow a file yet.** A tagged file that is moved or renamed
-  shows no tags where it arrives, even when Sift did the moving. The tag is
-  still in the file. See [the tags section](#hierarchical-tags-that-live-in-the-file).
+  folder keeps the whole files that had arrived, with a step in the undo
+  history that takes them away again. A copy that fails is left the same way.
+- **Tags follow a file, with limits.** A file another program moves shows no
+  tags until the next pass, up to two minutes later. Its record at the old
+  place stays until you tell Sift to forget it, and a new file made there
+  first is taken for the old one. On a volume that will not hold the copy in
+  the file, tags follow only what Sift moves. Reading the copies back needs
+  `python3` on Linux and has not been run on Windows
+  ([what the tag in the file means](docs/OPERATING.md#what-the-tag-lives-in-the-file-means-exactly)).
 - **The API has no password.** It answers this machine only, and on this
   machine it answers any program, as any user
   ([Local API security](#local-api-security)).
-- **A symbolic link is listed as a file**, with nothing to say it is a link,
-  and what is behind it is not indexed. A link inside the root that points
-  outside it is followed when a path goes through it, so the root does not
-  hold against a link that is already there
+- **A symbolic link is listed as a file with a `link` chip**, and is not
+  opened as a folder. What is behind it is not indexed, and a path through it
+  is refused if it leads outside the root. The check is made when the request
+  arrives, so a link put in place a moment later is not caught
   ([symbolic links](docs/OPERATING.md#symbolic-links)).
-- **Every file is shown, hidden or not.** Names that begin with a dot are
-  listed, and there is no switch; a setting for one is stored and nothing
-  reads it. The native shell does hide them, with `Ctrl`+`H` to show
-  ([hidden files](docs/OPERATING.md#hidden-and-system-files)).
+- **Hidden means a name that begins with a dot.** Those are left out until
+  `Ctrl`+`H`. Windows' hidden attribute is not read, so a file Explorer hides
+  is listed here ([hidden files](docs/OPERATING.md#hidden-and-system-files)).
 - **The index can miss a change, most of all on a network share.** It compares
   modified times and sizes every five seconds. A change that keeps both is not
   seen, and a share's client can report an old time for seconds to a minute.
@@ -734,8 +754,9 @@ A build that claims everything works is not worth trusting, so:
   listing, copying and renaming, and were not tried through the Recycle Bin,
   Open or the clipboard, which go through the Windows shell
   ([long paths](docs/OPERATING.md#long-paths-on-windows)).
-- **The recycle area only grows.** Nothing empties it, and a delete cannot be
-  sent anywhere else.
+- **The recycle area is emptied by hand.** There is a command for it. Nothing
+  empties it on a timer or at a size, and a delete cannot be sent to the
+  system's trash instead.
 - **One Sift per data folder.** A second on the same port stops. A second on
   another port is not stopped, and the two do not know about each other
   ([running more than one](docs/OPERATING.md#running-more-than-one)).
@@ -758,13 +779,6 @@ A build that claims everything works is not worth trusting, so:
   synthetic records. Reading a live journal needs a system call Node's
   built-ins do not expose, so the name index is kept current by the diff
   watcher, like the content index.
-
-- **The native shell has two drag-and-drop state machines, and uses one.**
-  1.5.0 added one to the core (`native/nodeps/core/src/dnd.rs`): targets,
-  effects, a drop plan, and tests, with nothing calling it. The dragging
-  that 1.6.0 has in its window was written at the same time and apart from
-  it, in `state.rs`, and does not use it. The decision is made: `dnd.rs`
-  goes. It is first on the [roadmap](ROADMAP.md).
 
 - **The 8 ms p99 budget is the one with the least headroom** — 5.8–6.2 ms, so
   ~1.3×, against 40× on the context menu. If this were shipped, that is the number
@@ -789,7 +803,7 @@ looked at, which is a different thing, and should not be read as fine:
   mouse drag, which most touch screens do not start.
 - **Any browser but Chromium.** That is the one the pictures were taken in.
 - **The web app on Windows or macOS**, as above; and with it, tags in NTFS
-  streams.
+  streams, written or read back.
 - **A folder of a million entries**, and what the list does when it is taller
   than a browser will make an element.
 - **A network share**, for anything.
@@ -865,7 +879,8 @@ server/
     bulkrename.mjs       plan a multi-rename, execute it through the ledger
 
     rules.mjs            organizing rules: match, preview, apply via the queue
-    ads.mjs              portable tag metadata (ADS / xattr / honest fallback)
+    ads.mjs              the copy of a file's tags in the file (ADS / xattr)
+    tagsync.mjs          tags follow their file: what Sift moves, and what it reads back
   workers/
     pool.mjs             worker pool
     scan-worker.mjs      directory enumeration, metadata resolution
@@ -932,7 +947,7 @@ closed tab · `Ctrl`+`1/2/3` layout ·
 `Ctrl`+`J` queue ·
 `Ctrl`+`Shift`+`N` new folder · `F2` rename · `Del` delete ·
 `Alt`+`←/→/↑` back/forward/up · `Ctrl`+`P` preview · `Ctrl`+`Shift`+`L` lock tab ·
-`Ctrl`+`B` tree · `Ctrl`+`L` omnibar · `Ctrl`+`,` settings · `Ctrl`+`A/C/X/V`
+`Ctrl`+`B` tree · `Ctrl`+`H` hidden files · `Ctrl`+`L` omnibar · `Ctrl`+`,` settings · `Ctrl`+`A/C/X/V`
 select/copy/cut/paste · `Backspace` up · `?` the full list.
 
 These are the web app's. The native shell has its own, in

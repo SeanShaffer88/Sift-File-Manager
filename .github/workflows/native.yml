@@ -35,7 +35,7 @@ name: native
 #             unattended, and through its dialogs.
 #   engine    everything `npm test` runs, on Linux: the engine, the server's
 #             rules for whom it answers, the schema, a cancel. Then the headless
-#             benchmark, and the tables in the documents held to it. Until 1.6.1
+#             benchmark, and the tables in the documents held to it. Until 1.7.0
 #             no run of this workflow ran the engine's tests at all.
 #
 # This workflow is also how a release is made, and the only way one is. Every
@@ -679,7 +679,7 @@ jobs:
   engine:
     # The engine and the browser shell: everything `npm test` runs.
     #
-    # Until 1.6.1 this workflow ran four of the engine's test files, the ones
+    # Until 1.7.0 this workflow ran four of the engine's test files, the ones
     # the native shell depends on, and no run anywhere ran the rest. They were
     # run by hand, on the machine they were written on. One of them cancelled an
     # operation that did not exist and passed on either answer, and a cancelled

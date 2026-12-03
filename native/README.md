@@ -36,8 +36,9 @@ shell it installs behaves as 1.4.0's does. 1.4.0 was the first with a right-clic
 bar that counts what is listed. 1.3.0 was the first with file operations
 ([Changing files](#changing-files), below) and with the fix to the address
 bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0 installs
-browses and opens files and changes nothing. `main` carries 1.6.1, which
-changes the web app and the documents and nothing here.
+browses and opens files and changes nothing. `main` carries 1.7.0, which
+changes the web app and the documents. Here it deletes a module that nothing
+called, and what the window does is as it was.
 It installs the shell for the person running it, without administrator rights:
 
 | | |
@@ -96,7 +97,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 298 on Linux, 302 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 285 on Linux, 289 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
@@ -106,7 +107,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.6.0: 529 on Linux and 574 on
+Counts are as of 1.7.0: 516 on Linux and 561 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file

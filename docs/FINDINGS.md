@@ -4,13 +4,14 @@ What was found by measuring or by reading, and not by assuming. This is the
 part of the project that explains the rest of it: each of these looked like
 success until somebody asked what it was computed from, or tried it.
 
-It was a section of the README until 1.6.1, and it will grow. Findings about
+It was a section of the README until 1.7.0, and it will grow. Findings about
 the native shell are in [NATIVE.md](NATIVE.md), under *What was found along the
 way*: there are twenty-eight of those, and the best of them is that Windows
 deletes a file for good after saying it will recycle it.
 
 - [By measuring](#by-measuring): 1.0.0
-- [By writing down how it works](#by-writing-down-how-it-works): 1.6.1
+- [By writing down how it works](#by-writing-down-how-it-works): 1.7.0
+- [By fixing what that found](#by-fixing-what-that-found): 1.7.0
 - [The pattern](#the-pattern)
 
 ## By measuring
@@ -64,7 +65,7 @@ at all rather than issue a false one.
 
 ## By writing down how it works
 
-1.6.1 set out to document things: whom the server answers, where the database
+1.7.0 set out to document things: whom the server answers, where the database
 is, what a cancel leaves. Each of these was found by opening the code to write
 one sentence about it, or by writing the test the sentence needed.
 
@@ -92,9 +93,9 @@ one sentence about it, or by writing the test the sentence needed.
    which knows a file by its path, and nothing updates the path or reads the
    copy back. A tagged file moved by Sift itself shows no tags where it
    arrives. The claim "tags survive a move" was true of the bytes and not of
-   the product. **This one is not fixed.** It is written down
-   ([OPERATING.md](OPERATING.md#backup-and-recovery)) and it is first on the
-   engine's list in the roadmap.
+   the product. It is fixed in the same release: the record follows what Sift
+   moves, and the copies are read back
+   ([OPERATING.md](OPERATING.md#what-the-tag-lives-in-the-file-means-exactly)).
 5. **`npm run seed` deleted the folder it was seeding.** It began by removing
    the whole of `workspace/`, which is also where anyone trying Sift puts
    their files. Found by running it, for the benchmark, on a workspace that
@@ -111,7 +112,7 @@ one sentence about it, or by writing the test the sentence needed.
    sent to the page, and the page shows every file regardless. `Alt`+`Space`
    opens "the launcher", which sets a flag called `launcher` that is never
    looked at: it is the palette. Neither is a bug. Both were documented as
-   features.
+   features. The setting is read now.
 9. **"Seeds a demo workspace on first run" was not what happened.** The demo
    comes with the repository, so a first run seeds nothing. With `SIFT_ROOT`
    pointing somewhere else, a first run did seed: 100,000 files, into the
@@ -127,9 +128,49 @@ one sentence about it, or by writing the test the sentence needed.
     that compared the two would have called it drift, so the documents now
     say what each run measures ([BENCHMARKS.md](BENCHMARKS.md)).
 
-Three of these were live faults, one is still open, and the rest were
-documents saying something the code did not do. None was found by a test that
-existed.
+Four of these were live faults, and the rest were documents saying something
+the code did not do. None was found by a test that existed.
+
+## By fixing what that found
+
+Making tags follow a file meant writing the first tests that go the way the
+page goes: through the server's routes, over a socket, to the engine. Every
+test of a file operation before that called the engine directly. Five more
+things turned up, most of them in the gap between the two.
+
+1. **A rename moved the file to the top folder.** The page sends the path and
+   the new name. The route put the new name through the check it gives a
+   path, which made it a path in the root, and the engine, handed a whole
+   path, moved the file there. Renaming `/docs/deep/draft.md` to `final.md`
+   produced `/final.md`. The page then listed the folder the file had been
+   in, without it, and said *Renamed*. Every release has this. The engine's
+   own test of renaming passed all along, because it handed the engine a
+   name. It was found by the first test to rename a tagged file through the
+   route and look for its tags.
+2. **A link inside the root was a way out of it.** This one was known, and
+   written down as a limit: the root was enforced on how a path is spelt.
+   Writing the test for the fix showed how far it went. Through a link that
+   pointed outside, the API listed, read, made folders, copied in, and
+   deleted. And making a zip of a folder followed every link in it, so a link
+   to anywhere put what it pointed at into an archive inside the root.
+3. **A removed tag would have come back.** Reading tags back from files has a
+   failure of its own, found by asking what happens when a write fails. Take
+   the last tag off a file that another program has open: the database
+   changes, the file's copy cannot be, and the next pass finds a file
+   carrying a tag the database has no record of, which is exactly what a file
+   moved in from elsewhere looks like. The same for a deleted tag and a file
+   the deletion could not reach. Both are remembered now. This was caught
+   before it was released, which is the only finding here that was.
+4. **The queue chip in the status bar did nothing.** It called a command by a
+   name no command has. Found by adding a chip beside it.
+5. **A test started the server on the demo workspace**, with the real
+   database. That was harmless while the server only read. With a pass that
+   writes a file's lost copy back, running the tests wrote into five of the
+   demo's files. The pass is off in that test.
+
+The first is the one to dwell on. It is the most ordinary thing a file manager
+does, it was wrong in every release, and it looked like success: a toast that
+said *Renamed*, and a list without the old name in it.
 
 ## The pattern
 
@@ -140,7 +181,7 @@ query's own best match. A percentile over four samples. A size column showing
 looked like success, and each was found by asking "what is this number actually
 computed from?" rather than by asserting it should be lower.
 
-The 1.6.1 findings are the same pattern in prose. *Local-first* stood in for
+The first 1.7.0 findings are the same pattern in prose. *Local-first* stood in for
 *private*. *The tag is in the file* stood in for *the tag follows the file*.
 A test that could not fail stood in for a cancel that worked. The remedy was
 the same too: say exactly what the thing does, and see whether the sentence

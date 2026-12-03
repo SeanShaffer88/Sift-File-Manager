@@ -1,7 +1,7 @@
 // Cancelling a copy: that it stops, how soon, and what it leaves.
 //
 // The README says a cancel is immediate "rather than after this 4 GB file",
-// because the copy loop looks at a flag between 1 MB chunks. Until 1.6.1 the
+// because the copy loop looks at a flag between 1 MB chunks. Until 1.7.0 the
 // one test of it cancelled an operation that did not exist and accepted "done"
 // as an answer. The first test to cancel a real copy found that the engine
 // called it "failed" and left the first part of the file behind, under the
@@ -136,7 +136,7 @@ test('a cancel in the middle of a folder leaves whole files only, and says it wa
       const size = (await fsp.stat(path.join(dest, 'tree', name))).size;
       assert.equal(size, each, `${name} is ${size} bytes of ${each}: a part of a file was left`);
     }
-    // What a cancelled folder leaves is in the undo history. Until 1.6.1 the
+    // What a cancelled folder leaves is in the undo history. Until 1.7.0 the
     // step that removes a copy was written only when the whole folder had
     // landed, so a part of a folder was left with nothing to take it back.
     const steps = box.db.prepare('SELECT kind, payload FROM undo_step WHERE op_id = ?').all(r.op.id);
@@ -176,7 +176,7 @@ test('a copy that fails in the middle of a file leaves no part of it', async () 
     const op = await ops.submit({ kind: 'copy', sources: [src], dest });
     assert.equal(op.status, 'failed');
     assert.match(op.error, /EIO/);
-    assert.deepEqual(await fsp.readdir(dest), [], 'until 1.6.1 the first half stayed, named as the file');
+    assert.deepEqual(await fsp.readdir(dest), [], 'until 1.7.0 the first half stayed, named as the file');
     assert.equal(box.db.prepare('SELECT COUNT(*) n FROM undo_step WHERE op_id = ?').get(op.id).n, 0, 'nothing is left, so there is nothing to undo');
   } finally {
     await box.cleanup();

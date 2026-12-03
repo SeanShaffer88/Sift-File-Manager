@@ -1,6 +1,6 @@
 // The database's schema has a number, and openDb acts on it.
 //
-// Until 1.6.1 the number was written and never read: a database of any
+// Until 1.7.0 the number was written and never read: a database of any
 // version was stamped with the current one and opened, whatever its tables
 // were. Nothing had gone wrong, because no table had ever changed. These tests
 // are for the day one does.

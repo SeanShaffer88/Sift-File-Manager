@@ -1,6 +1,6 @@
 // Tags follow their file.
 //
-// Until 1.6.1 a tag was written into the file and into the database, and
+// Until 1.7.0 a tag was written into the file and into the database, and
 // nothing kept the two in step: the database's path was never changed when a
 // file moved, even when Sift moved it, and the copy in the file was never
 // read. Every test here failed before lib/tagsync.mjs.

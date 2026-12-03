@@ -1,7 +1,7 @@
 // Who the server answers, over a real socket.
 //
 // The API can delete files and start a program, and it has no password. Until
-// 1.6.1 it also listened on every network interface and answered anyone: a web
+// 1.7.0 it also listened on every network interface and answered anyone: a web
 // page could post to it, and so could another machine. These tests are the
 // rules in server/lib/guard.mjs, asked the way a browser, a hostile page and a
 // script would ask.

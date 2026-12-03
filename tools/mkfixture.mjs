@@ -745,7 +745,7 @@ export async function seed({ bulk = 100_000, verbose = true } = {}) {
 }
 
 // `npm run seed` adds what is missing and deletes nothing: the demo's files,
-// and the 100,000-file folder the benchmarks open. Until 1.6.1 it called
+// and the 100,000-file folder the benchmarks open. Until 1.7.0 it called
 // buildFixture, which begins by deleting the whole of workspace/, and so took
 // with it anything a person had put there. That is now `--reset`, and says so.
 if (process.argv[1] && process.argv[1].endsWith('mkfixture.mjs')) {

@@ -151,36 +151,39 @@ already are:
 
 ## Where the tests are thin
 
-Lines of the engine that `npm test` runs, by `npm run test:coverage` at 1.6.1
+Lines of the engine that `npm test` runs, by `npm run test:coverage` at 1.7.0
 (Node's own coverage; nothing is installed for it):
 
 <!-- coverage:start -->
 | File | Lines | Branches | Functions |
 |---|---|---|---|
 | `server/workers/search-worker.mjs` | 44% | 50% | 0% |
-| `server/lib/util.mjs` | 49% | 82% | 18% |
-| `server/index.mjs` | 52% | 66% | 25% |
-| `server/lib/indexer.mjs` | 65% | 57% | 60% |
+| `server/lib/util.mjs` | 53% | 71% | 24% |
+| `server/workers/index-worker.mjs` | 61% | 50% | 67% |
+| `public/js/decode.js` | 68% | 30% | 25% |
+| `server/lib/indexer.mjs` | 70% | 62% | 67% |
 | `tools/check-readme-bench.mjs` | 72% | 70% | 89% |
-| `server/lib/watch.mjs` | 74% | 46% | 50% |
-| `server/lib/ads.mjs` | 76% | 66% | 74% |
+| `server/index.mjs` | 75% | 74% | 53% |
 | `server/lib/chunk.mjs` | 76% | 84% | 77% |
-| `server/workers/scan-worker.mjs` | 78% | 59% | 82% |
+| `server/lib/ads.mjs` | 78% | 80% | 73% |
+| `server/lib/watch.mjs` | 84% | 68% | 70% |
 | `tools/set-version.mjs` | 84% | 86% | 96% |
-| `server/lib/extract.mjs` | 85% | 69% | 88% |
-| `tools/third-party-notices.mjs` | 87% | 88% | 88% |
-| `server/workers/pool.mjs` | 87% | 74% | 82% |
+| `server/lib/extract.mjs` | 85% | 70% | 88% |
 | `server/lib/usn.mjs` | 87% | 76% | 100% |
-| `server/lib/ops.mjs` | 88% | 69% | 78% |
+| `server/workers/pool.mjs` | 87% | 74% | 82% |
+| `tools/third-party-notices.mjs` | 87% | 88% | 88% |
+| `server/lib/archive.mjs` | 89% | 70% | 96% |
 | `server/lib/search.mjs` | 89% | 83% | 87% |
-| `server/lib/archive.mjs` | 89% | 69% | 96% |
 | `server/lib/nameindex.mjs` | 90% | 67% | 91% |
+| `server/lib/ops.mjs` | 91% | 72% | 82% |
 | `server/lib/rules.mjs` | 91% | 62% | 93% |
 | `server/lib/browse.mjs` | 93% | 75% | 94% |
 | `tools/native-profile.mjs` | 93% | 88% | 97% |
 | `server/lib/bulkrename.mjs` | 96% | 79% | 100% |
+| `server/workers/scan-worker.mjs` | 96% | 75% | 88% |
 | `server/lib/preview.mjs` | 97% | 88% | 67% |
 | `server/lib/db.mjs` | 98% | 83% | 100% |
+| `server/lib/tagsync.mjs` | 98% | 92% | 91% |
 | `server/lib/launch.mjs` | 99% | 48% | 100% |
 | `public/js/labels.js` | 100% | 93% | 100% |
 | `server/lib/frecency.mjs` | 100% | 50% | 100% |
@@ -191,8 +194,9 @@ Lines of the engine that `npm test` runs, by `npm run test:coverage` at 1.6.1
 What the table cannot say:
 
 - **The page is not in it.** `public/js` is the browser shell, and no test
-  loads it but for the words in `labels.js`. It was checked by a script
-  driving Chromium, once, at 1.0.0.
+  loads it but for the words in `labels.js` and the decoding of a listing in
+  `decode.js`. It was checked by a script driving Chromium, once, at 1.0.0,
+  and what 1.7.0 added to it has not been run in a browser at all.
 - **A covered line is a line that ran**, not a line that was checked. The
   test of cancelling ran the copy loop in every run since 1.0.0 and could
   not fail.

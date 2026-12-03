@@ -378,7 +378,7 @@ export class OperationEngine extends EventEmitter {
       if (!target) throw new Error('copy requires a destination folder');
       // What a copy leaves when it stops part-way is in the undo history too.
       // A file that did not arrive whole is removed where it stops (_copyOne).
-      // A folder is left with the files that did arrive, and until 1.6.1 that
+      // A folder is left with the files that did arrive, and until 1.7.0 that
       // was the end of it: no step, so nothing to undo, and a part of a folder
       // under the folder's own name.
       const leftBehind = async () => {
@@ -475,7 +475,7 @@ export class OperationEngine extends EventEmitter {
       // Stopped part-way through a file. What has been written is the start of
       // the file under the file's own name, and that is worse than nothing: it
       // looks like the copy. It is removed, whether the copy was cancelled or
-      // failed. Until 1.6.1 it was left where it was, and a cancelled copy
+      // failed. Until 1.7.0 it was left where it was, and a cancelled copy
       // ended "failed", with the error "cancelled": the one test of cancelling
       // cancelled an operation that did not exist, and passed on either answer.
       await fsp.rm(target, { force: true }).catch(() => {});

@@ -5,7 +5,7 @@
 // still blue, and goes nowhere. So every link from one of these files to a
 // heading or to another file is followed.
 //
-// And the one place the README and the product disagreed, until 1.6.1, is
+// And the one place the README and the product disagreed, until 1.7.0, is
 // held: what the screen calls the second retriever is what the documents call
 // it.
 import { test } from 'node:test';

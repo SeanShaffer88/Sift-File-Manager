@@ -125,14 +125,36 @@ for querying. If the portable write fails, the assignment is still recorded and
 the response says which layer holds it — the UI shows a warning instead of
 claiming portability it does not have.
 
-**What that rule does not yet deliver.** The copy in the file is written and
-never read back, and the database finds a file's tags by its path, which
-nothing updates when the file moves. So the stream does survive a rename or a
-move, and Sift shows no tags at the new place; and after a lost database the
-files still carry their tags and Sift shows none. Found at 1.6.1, in writing
-[OPERATING.md](OPERATING.md#backup-and-recovery), which says what to back up
-until it is fixed. Everything in the table whose third column is a dash is in
-SQLite and nowhere else.
+**How the two copies are kept true to each other** (`lib/tagsync.mjs`, since
+1.7.0; before it the copy in the file was written and never read, and nothing
+told the database when a path changed):
+
+- *What Sift moves.* The engine has one place where a path is renamed on the
+  way to somewhere else, and after it the rows keyed by that path are re-keyed
+  in one savepoint: `tag_assign`, `folder_color`, `excluded`, for the path and
+  for everything under it. "Under" is a half-open range on the key
+  (`>= path + sep` and `< path + the character after sep`), not `LIKE`: a path
+  can hold `%` and `_`, and a range uses the primary key's index. A copy
+  inserts the same rows under the new key. A removal deletes them.
+- *What the files say.* One pass over the root reads every stream: a single
+  `python3` process on POSIX, since Node cannot read an extended attribute and
+  one process a file would be a hundred thousand of them; Node itself on
+  Windows, where a stream is a file name. A path that carries tags and has no
+  row gets rows. A path that has rows, is meant to carry a copy and has none
+  is written again.
+- *What it refuses to decide.* A row whose file is gone is kept, because a
+  deleted file and an unmounted drive look alike. Where both sides speak and
+  differ, neither is changed, unless Sift's own last write to that file
+  failed, which says which side is stale. A deleted tag, and a file whose
+  last tag was taken off while it could not be written to, are remembered in
+  the settings table, so that a stale copy is not read back as news.
+
+The weak point is identity. A row knows a file by its path and a pass knows
+it by what it carries; nothing knows it by what it is. So a record left behind
+by a file another program moved attaches to the next file made at that path.
+Closing that needs the file's identity in the row, which is a change of
+schema. Everything in the table whose third column is a dash is in SQLite and
+nowhere else.
 
 Colour resolution walks up the path with a prepared statement and a depth guard.
 A single resolver serves the list, tree, breadcrumb and tab, which is what makes
@@ -236,11 +258,9 @@ control. None of them added a dependency.
   are a table; the address plan resolves a place before a program, and a
   program is spawned from a known list with an argument array, never a
   shell string.
-- **Native drag and drop** is a state machine in the std-only core
-  (`native/nodeps/core/src/dnd.rs`), tested headlessly. Nothing feeds it.
-  The dragging the native window has had since 1.6.0 was written at the
-  same time and apart from it, in `state.rs`, and does not use it; see
-  ROADMAP.md.
+- **Native drag and drop** is in the reducer, `state.rs`, in the std-only
+  core. 1.5.0 added a second state machine for it beside that one, `dnd.rs`,
+  which nothing fed; 1.7.0 deleted it.
 
 ## 9. Where the next 10× is
 

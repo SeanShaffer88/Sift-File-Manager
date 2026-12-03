@@ -162,7 +162,7 @@ not highlight the "the" inside "either".
 the second retriever dates from when a sentence model was the plan, and it is
 in field names that tests and the page rely on. What a person reads is another
 matter: the encoder in this build matches pieces of words, so a badge that
-said `semantic` promised synonyms it cannot find. Since 1.6.1 the badges read
+said `semantic` promised synonyms it cannot find. Since 1.7.0 the badges read
 `keyword`, `fuzzy`, `keyword + fuzzy` and `fuzzy · weak match`, the toggle
 reads *Fuzzy*, and each says what it means when pointed at. The words are in
 one file, `public/js/labels.js`. When `encode()` is a real sentence model,

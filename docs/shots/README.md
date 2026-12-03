@@ -11,7 +11,7 @@ later, and where the app has changed they show how it was:
 |---|---|---|
 | `01-home.png` | the list, the tree and the preview on the demo workspace | yes, as far as is known |
 | `02-folder-inherit-preview.png` | a folder's colour inherited by what is inside it | yes |
-| `03-search.png` | search results, with a badge on each saying which retriever found it | **no**: the badges read `semantic` here. Since 1.6.1 they read `fuzzy` |
+| `03-search.png` | search results, with a badge on each saying which retriever found it | **no**: the badges read `semantic` here. Since 1.7.0 they read `fuzzy` |
 | `04-columns.png` | column view | yes |
 | `05-dual-pane.png` | dual pane | yes |
 | `06-context-menu.png` | the right-click menu | no: 1.5.0 added entries for archives |
@@ -25,7 +25,7 @@ later, and where the app has changed they show how it was:
 | `14-palette.png` | the command palette, with search results | **no**: `semantic` again, and 1.5.0 added names and remembered picks |
 
 "As far as is known" is the honest form of *yes*: nobody has compared them
-with a running 1.6.1.
+with a running 1.7.0.
 
 **There is no picture of anything 1.5.0 added**: archives as folders,
 DirectLook, sessions, the treemap, bulk rename, organizing rules. Its notes say
@@ -38,4 +38,4 @@ What they showed is described in [NATIVE.md](../NATIVE.md) and the
 bar, 1.3.0 with it drawn, and 1.4.0 with the right-click menu open.
 
 To take them again someone has to run the app in a browser. A report with a
-picture of 1.6.1 is welcome: [CONTRIBUTING.md](../../CONTRIBUTING.md).
+picture of 1.7.0 is welcome: [CONTRIBUTING.md](../../CONTRIBUTING.md).

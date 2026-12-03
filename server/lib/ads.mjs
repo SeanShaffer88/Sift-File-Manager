@@ -13,7 +13,7 @@
 // assignment: the user's intent is recorded either way, and the UI is told which
 // layer actually holds it.
 //
-// Until 1.6.1 this copy was written and never read: tagsync.mjs is what reads
+// Until 1.7.0 this copy was written and never read: tagsync.mjs is what reads
 // it back, one file at a time (readTags) or a whole tree at once (readStreams).
 import fs from 'node:fs';
 import os from 'node:os';

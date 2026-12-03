@@ -1,7 +1,7 @@
 // Tags follow their file.
 //
 // A tag is recorded twice: in the database, under the file's path, and in the
-// file itself (ads.mjs). Until 1.6.1 nothing kept the two in step. The path in
+// file itself (ads.mjs). Until 1.7.0 nothing kept the two in step. The path in
 // the database was never changed when a file moved, even when Sift moved it,
 // and the copy in the file was never read. So a tagged file that was renamed
 // showed no tags, and a lost database took every tag with it.

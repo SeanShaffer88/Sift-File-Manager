@@ -62,7 +62,7 @@ quantities, so they have a table of their own:
 | Server heap after listing 100,000 | 41–42 MB | < 80 MB |
 | Paint path p99 (34 rows/frame) | 0.17–0.31 ms | < 8 ms |
 
-Five consecutive runs at 1.6.1, on the machine the table above came from.
+Five consecutive runs at 1.7.0, on the machine the table above came from.
 
 - **Open** is the round trip to the scan worker and back. It leaves out HTTP
   and the decode, which the row in the app includes.
