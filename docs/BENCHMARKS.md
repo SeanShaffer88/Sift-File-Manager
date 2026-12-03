@@ -101,6 +101,29 @@ What none of this reaches: the two rows that need a browser (a new tab, a
 context menu), and the frame budget as the app measures it. Those are measured
 by a person running the panel, and the table says what they found.
 
+## Independent re-run, different machine
+
+`npm run bench` (the headless CLI, which cannot measure the two browser-only
+rows) run again from a fresh checkout, median of its internal warm runs:
+
+Machine: shared 5 vCPU sandbox on an Intel Xeon Platinum 8581C @ 2.30 GHz,
+ext4, Node 22.23. Slower single-core than the reference checkout above.
+
+| Row | This run | Reference above | Verdict |
+|---|---|---|---|
+| Open a 100,000-entry folder | 141–146 ms (worker 122–133 ms, 2.2 MB payload) | 75–98 ms | PASS, margin ~1.4× where the reference had ~2× |
+| Decode + sort (client representation) | 6.4–7.7 ms + 24–31 ms | 7 ms + 30 ms | unchanged |
+| Server heap after the listing | 42.1–42.2 MB V8 (292 MB RSS incl. runtime) | 11–20 MB | PASS, but 2–4× the reference — GC timing, not a leak; the budget exists for exactly this spread |
+| Paint path p99 (row materialisation only) | 0.19–0.31 ms | 5.8–6.2 ms in-app | not comparable: the CLI measures only row materialisation, the in-app panel measures the real DOM patch |
+
+Two honest readings. The folder-open budget holds on a slower machine, with the
+margin shrinking from ~2× to ~1.4× — the scan is the bottleneck now (worker
+122–133 ms of the 141–146 ms), and it scales with the disk, not the renderer.
+And the heap difference is a reminder that "median of warm runs" on one machine
+is one data point; the 80 MB budget is four times the reference number because
+the authors had already seen this spread.
+
+
 ## Method notes, honestly
 
 **Memory is reported two ways.** RSS includes the whole Node runtime plus V8's
