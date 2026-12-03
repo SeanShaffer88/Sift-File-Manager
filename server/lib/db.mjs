@@ -10,6 +10,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { encoderId } from './embed.mjs';
 
 // The schema has a number, kept in the database itself (meta.schema_version),
 // and openDb acts on it:
@@ -268,6 +269,21 @@ export function openDb(file, { version = SCHEMA_VERSION, steps = MIGRATIONS } = 
       db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('created_at',?)").run(String(Date.now()));
     } else if (found < version) {
       migrate(db, { from: found, to: version, steps });
+    }
+    // The stored vectors belong to one encoder. An index opened under a
+    // different one is emptied and rebuilt from source — vectors from two
+    // encoders are not comparable, and mixing them would be quiet corruption.
+    // The index is a cache, so the rebuild costs time, not data.
+    const wantEncoder = encoderId();
+    const ev = db.prepare("SELECT value FROM meta WHERE key='encoder_id'").get();
+    if (!ev) {
+      db.prepare("INSERT INTO meta(key,value) VALUES('encoder_id',?)").run(wantEncoder);
+    } else if (ev.value !== wantEncoder) {
+      db.exec('DELETE FROM chunk_fts');
+      db.exec('DELETE FROM vec');
+      db.exec('DELETE FROM chunk');
+      db.exec('DELETE FROM file_index');
+      db.prepare("UPDATE meta SET value=? WHERE key='encoder_id'").run(wantEncoder);
     }
     return db;
   } catch (e) {

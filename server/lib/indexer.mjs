@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openDb, normKey } from './db.mjs';
 import { extract, canExtract } from './extract.mjs';
-import { chunkText, encode, toBlob } from './chunk.mjs';
+import { chunkText, toBlob } from './chunk.mjs';
+import { activeEncoder } from './embed.mjs';
 import { extOf, isInside } from './util.mjs';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.sift-trash', '.cache', 'dist', 'build', 'target', '.next', 'vendor']);
@@ -89,7 +90,7 @@ export class Indexer {
       while (this.paused && !this.cancelled) await new Promise((r) => setTimeout(r, 120));
       if (this.cancelled) break;
       try {
-        this.indexFile(file, { force });
+        await this.indexFile(file, { force });
       } catch (e) {
         this.stats.failed++;
         this.msg({ type: 'index-error', file, error: String(e?.message || e) });
@@ -118,7 +119,7 @@ export class Indexer {
     return out;
   }
 
-  indexFile(file, { force = false } = {}) {
+  async indexFile(file, { force = false } = {}) {
     const st = fs.statSync(file);
     const key = normKey(file);
     const name = path.basename(file);
@@ -173,14 +174,15 @@ export class Indexer {
       const insChunk = this.db.prepare('INSERT INTO chunk(file_id,ord,heading,text) VALUES(?,?,?,?)');
       const insFts = this.db.prepare('INSERT INTO chunk_fts(rowid,heading,text) VALUES(?,?,?)');
       const insVec = this.db.prepare('INSERT INTO vec(chunk_id,file_id,dim,data) VALUES(?,?,?,?)');
-      chunks.forEach((c, i) => {
+      const encoder = await activeEncoder();
+      for (const [i, c] of chunks.entries()) {
         const res = insChunk.run(fileId, i, c.heading || '', c.text);
         const cid = Number(res.lastInsertRowid);
         insFts.run(cid, c.heading || '', c.text);
-        const v = encode(`${c.heading || ''}\n${c.text}`);
+        const v = await encoder.encode(`${c.heading || ''}\n${c.text}`);
         insVec.run(cid, fileId, v.length, toBlob(v));
         this.stats.chunks++;
-      });
+      }
       this.db.exec('COMMIT');
       this.stats.indexed++;
       return { ok: true, chunks: chunks.length };
@@ -233,7 +235,7 @@ export class Indexer {
     let indexed = 0;
     for (const f of changed.slice(0, max)) {
       try {
-        this.indexFile(f, { force: true });
+        await this.indexFile(f, { force: true });
         indexed++;
       } catch {
         this.stats.failed++;

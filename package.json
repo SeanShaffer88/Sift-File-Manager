@@ -15,6 +15,7 @@
     "bench": "node --no-warnings=ExperimentalWarning tools/bench-cli.mjs",
     "bench:check": "node --no-warnings=ExperimentalWarning tools/check-readme-bench.mjs",
     "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\"",
+    "measure:floor": "node --no-warnings=ExperimentalWarning tools/measure-floor.mjs",
     "test:coverage": "node --no-warnings=ExperimentalWarning --experimental-test-coverage --test \"test/*.test.mjs\"",
     "icons": "bash tools/make-icons.sh"
   },
