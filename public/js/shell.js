@@ -338,6 +338,11 @@ export class Shell {
     }
     if (this.activeId !== tab.id) return; // user switched tabs mid-flight
     const listing = decodeListing(payload);
+    // A visit is arriving somewhere new, not a repaint of where we already
+    // are: the log behind the address-bar dropdown counts openings.
+    if (listing.dir !== tab.cwd) {
+      this.app.api('/api/history', { method: 'POST', body: { path: listing.rel } }).catch(() => {});
+    }
     tab.listing = listing;
     tab.cwd = listing.dir;
     tab.rel = listing.rel;
@@ -563,9 +568,11 @@ export class Shell {
         )
         .join('<span class="crumb-sep">›</span>')}</div>
       <button class="ph-act" data-swap="1" title="Swap panes">${icons.panes}</button>`;
-    head.querySelectorAll('.ph-crumb').forEach((b) =>
-      b.addEventListener('click', () => (side === 'left' ? this.navigate(b.dataset.rel) : this.navigateRight(b.dataset.rel)))
-    );
+    head.querySelectorAll('.ph-crumb').forEach((b) => {
+      b.addEventListener('click', () => (side === 'left' ? this.navigate(b.dataset.rel) : this.navigateRight(b.dataset.rel)));
+      const crumb = crumbs.find((c) => c.rel === b.dataset.rel);
+      if (crumb) b.addEventListener('contextmenu', (e) => this.app.showCrumbMenu(e, crumb));
+    });
     head.querySelector('[data-swap]')?.addEventListener('click', () => this.swapPanes());
   }
 
@@ -917,6 +924,7 @@ export class Shell {
       const color = i === crumbs.length - 1 && listing.inherited ? listing.inherited.color : null;
       el.innerHTML = `${color ? `<span class="crumbdot" style="background:${color}"></span>` : ''}${escapeHtml(c.name)}`;
       el.addEventListener('click', () => this.navigate(c.rel));
+      el.addEventListener('contextmenu', (e) => this.app.showCrumbMenu(e, c));
       area.appendChild(el);
     });
     this.updateTabColor(listing);

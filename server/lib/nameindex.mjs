@@ -177,6 +177,28 @@ function escapeLike(s) {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/**
+ * Candidate rows at or under a folder, for the scoped name filter (nav.mjs
+ * decides direct vs recursive and applies the pattern). `under` null means
+ * the whole index. Bounded: a filter keystroke must never pull a million
+ * rows out of the index; the caller says when the cap was hit.
+ */
+export function rowsUnder(db, under, { limit = 5000 } = {}) {
+  ensureNameIndexTables(db);
+  const lim = Math.max(1, Math.min(20000, Math.trunc(limit) || 5000));
+  const sql = `SELECT e.path AS path, d.name AS name, e.is_dir AS is_dir
+     FROM name_dict d JOIN name_entry e ON e.name_id = d.id`;
+  const rows = under
+    ? db
+        .prepare(`${sql} WHERE e.path_key = ? OR e.path_key LIKE ? ESCAPE '\\' ORDER BY e.path LIMIT ?`)
+        .all(normKey(under), `${escapeLike(normKey(under))}${path.sep}%`, lim)
+    : db.prepare(`${sql} ORDER BY e.path LIMIT ?`).all(lim);
+  return {
+    rows: rows.map((r) => ({ path: r.path, name: r.name, is_dir: Boolean(r.is_dir) })),
+    capped: rows.length >= lim,
+  };
+}
+
 export function searchNames(db, query, { limit = 50 } = {}) {
   ensureNameIndexTables(db);
   const q = String(query ?? '').trim().toLowerCase();

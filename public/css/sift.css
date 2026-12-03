@@ -992,6 +992,11 @@ button {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+.fhits {
+  overflow-y: auto;
+  max-height: 32vh;
+  padding: 4px 10px 0;
+}
 .hits {
   overflow: auto;
   flex: 1;

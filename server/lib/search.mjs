@@ -135,6 +135,9 @@ export class SearchEngine {
    * @param {string} query
    * @param {object} o
    * @param {string|null} o.rootFolder  restrict to a folder subtree ("Filter current folder")
+   * @param {boolean} o.directOnly      with rootFolder: only files directly in
+   *                                      that folder, not below it (scope "folder";
+   *                                      see resolveScope in nav.mjs)
    * @param {boolean} o.semantic        enable the dense retriever (default true)
    * @param {boolean} o.keyword         enable BM25 (default true)
    * @param {number}  o.limit
@@ -170,13 +173,19 @@ export class SearchEngine {
     if (useKeyword) {
       const match = ftsQuery(q);
       if (match) {
+        const esc = folder ? folder.replace(/[%_\\]/g, '\\$&') : null;
+        // directOnly: the file's key sits under the folder with no further
+        // slash — it is in the folder, not in one of its subfolders.
+        const direct = folder && o.directOnly ? ` AND i.path_key LIKE ? ESCAPE '\\' AND i.path_key NOT LIKE ? ESCAPE '\\'` : '';
         const sql = folder
           ? `SELECT f.rowid AS id, bm25(chunk_fts) AS s
                FROM chunk_fts f JOIN chunk c ON c.id=f.rowid JOIN file_index i ON i.id=c.file_id
-              WHERE chunk_fts MATCH ? AND (i.path_key = ? OR i.path_key LIKE ? ESCAPE '\\')
+              WHERE chunk_fts MATCH ? AND (i.path_key = ? OR i.path_key LIKE ? ESCAPE '\\')${direct}
               ORDER BY s LIMIT ?`
           : `SELECT rowid AS id, bm25(chunk_fts) AS s FROM chunk_fts WHERE chunk_fts MATCH ? ORDER BY s LIMIT ?`;
-        const args = folder ? [match, folder, folder.replace(/[%_\\]/g, '\\$&') + '/%', CANDIDATES] : [match, CANDIDATES];
+        const args = folder
+          ? [match, folder, esc + '/%', ...(o.directOnly ? [esc + '/%', esc + '/%/%'] : []), CANDIDATES]
+          : [match, CANDIDATES];
         try {
           const rows = this.db.prepare(sql).all(...args);
           rows.forEach((r, i) => bump(r.id, 'bm25', i + 1, { bm25: r.s }));
@@ -191,7 +200,7 @@ export class SearchEngine {
     let vectorTop = [];
     if (useSemantic) {
       const qv = await (await this.encoder()).encode(q);
-      vectorTop = this._scanVectors(qv, folder, CANDIDATES);
+      vectorTop = this._scanVectors(qv, folder, CANDIDATES, !!o.directOnly);
       vectorTop.forEach((r, i) => bump(r.id, 'vec', i + 1, { cos: r.cos }));
       semanticCount = vectorTop.length;
     }
@@ -299,12 +308,15 @@ export class SearchEngine {
     };
   }
 
-  _scanVectors(qv, folder, topN) {
+  _scanVectors(qv, folder, topN, directOnly = false) {
+    const esc = folder ? folder.replace(/[%_\\]/g, '\\$&') : null;
+    const direct =
+      folder && directOnly ? ` AND i.path_key LIKE ? ESCAPE '\\' AND i.path_key NOT LIKE ? ESCAPE '\\'` : '';
     const stmt = folder
       ? this.db.prepare(
           `SELECT v.chunk_id AS id, v.data AS data
              FROM vec v JOIN file_index i ON i.id = v.file_id
-            WHERE i.path_key = ? OR i.path_key LIKE ? ESCAPE '\\'
+            WHERE (i.path_key = ? OR i.path_key LIKE ? ESCAPE '\\')${direct}
             LIMIT ? OFFSET ?`
         )
       : this.db.prepare('SELECT chunk_id AS id, data AS data FROM vec LIMIT ? OFFSET ?');
@@ -313,10 +325,9 @@ export class SearchEngine {
     for (;;) {
       let rows;
       try {
-        rows =
-          folder
-            ? stmt.all(folder, folder.replace(/[%_\\]/g, '\\$&') + '/%', SCAN_BATCH, offset)
-            : stmt.all(SCAN_BATCH, offset);
+        rows = folder
+          ? stmt.all(folder, esc + '/%', ...(directOnly ? [esc + '/%', esc + '/%/%'] : []), SCAN_BATCH, offset)
+          : stmt.all(SCAN_BATCH, offset);
       } catch {
         break;
       }

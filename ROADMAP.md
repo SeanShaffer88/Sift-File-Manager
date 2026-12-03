@@ -35,6 +35,31 @@ one did that this one does not is in [NATIVE.md](docs/NATIVE.md), under *The
 setup program*. If it is ever wanted, it is in the history, one commit to
 bring back.
 
+## The staged feature batch (web app)
+
+A long feature list was picked in three slices, in this order. **Slice 1 —
+navigation, filter, and scope — is built** (on a branch, unreleased): the
+address-bar dropdown of pinned and recently visited folders with their
+visit times, a right-click menu on a breadcrumb with that folder's history
+and a cascading submenu of its child folders, pinned paths, a name filter
+with a regex mode (live validation, a case toggle, an insert-pattern menu),
+and one scope — this folder / subfolders / whole root — shared by the name
+filter and the content search. "Whole root" is the managed root and its
+index, not the whole disk.
+
+What is left, in order:
+
+2. **The previewer.** Asynchronous text preview with a syntax-highlight
+   toggle, inline editing, and find-in-preview; the image viewer grows
+   basic editing (crop, rotate, flip, resize); file comparison in the
+   previewer; a hex viewer.
+3. **The text lab, the terminal, and themes.** A slide-out text lab in the
+   previewer with chained pipeline transforms (the split/join, sort,
+   pad/trim, case, encoding, extraction and analysis operations), a
+   lightweight built-in terminal, an environment-variable inspector, and
+   custom themes from lightweight stylesheets. The text lab overlaps
+   DevTextTools, which its author also ships; it is last for that reason.
+
 ## Decided, and not done
 
 **The Win32 that only the old setup program called goes too.** `sift-platform`
