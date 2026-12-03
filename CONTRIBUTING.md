@@ -75,10 +75,10 @@ The native shell is two Rust workspaces:
 
 ```
 cd native/nodeps && cargo test    # the application itself: standard library only
-cd native && cargo test --workspace   # the adapters, the setup program, the window's entry point
+cd native && cargo test --workspace   # the adapters, the window's entry point
 ```
 
-About 530 tests on Linux and 570 on Windows. The ones that call Windows (the
+About 450 tests on Linux and 500 on Windows. The ones that call Windows (the
 shell, the clipboard, the Recycle Bin, the registry) run on Windows only, which
 for most people means in CI.
 
@@ -220,10 +220,20 @@ in `server/index.mjs`, the indexer's incremental pass, the watcher.
 
 ## Releases
 
-A release is made by pushing a tag `vX.Y.Z` on `main`. CI builds the setup
+A release is made by pushing a tag `vX.Y.Z` on `main`. CI packs the setup
 program, installs with it, and publishes the release with the notes in
 `docs/releases/X.Y.Z.md`. Nothing is attached by hand, and only the owner
 tags.
+
+The setup program is not built here: it is
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), the release
+pinned in `native/crimsoninstall.json`, with Sift packed into it as
+`native/installer.toml` describes. To move to another release of it, change the
+pin (version, address, size, SHA-256) and let CI install with the result. A
+fault of the pinned release that CI has seen is listed in the same file; no
+release is published while one that blocks it is listed, and CI fails when a
+listed fault no longer happens, so the list is taken down by the same change
+that fixes it.
 
 `main` carries the number of what is on it. Between releases that is a number
 with no release, and the roadmap's first table says so.

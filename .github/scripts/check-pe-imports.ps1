@@ -13,16 +13,28 @@
 # list goes into the log: it is the answer to "what does this need?".
 #
 # With -DependentLoadFlags it also checks the value the linker was asked to
-# record for where those DLLs may be loaded from. The setup program asks for
-# 0x800, the Windows system folder only, because it is run from the downloads
-# folder; a link flag that was dropped would leave no other trace.
+# record for where those DLLs may be loaded from: 0x800 is the Windows system
+# folder only. The setup program Sift built for itself until 1.7.0 asked for
+# that, because a setup program is run from the downloads folder. Without the
+# option the value is not held to anything, and is said: it is part of the
+# answer to "what does this need, and from where?".
+#
+# With -WindowsCrt the program is one that uses a C runtime Windows carries
+# itself: msvcrt.dll, in every version, or the Universal C Runtime
+# (api-ms-win-crt-*.dll, ucrtbase.dll), in Windows 10 and later. Programs built
+# with the GNU tools do. Those names are then allowed, and said; the runtimes
+# that come with Visual Studio and with nothing else are still a failure. A
+# program checked this way does not start on a Windows older than 10 that has
+# not been given the Universal C Runtime by an update.
 #
 # Dependency-free, like check-pe-resources.ps1: just the bytes of the file.
 
 param(
     [Parameter(Mandatory = $true)][string[]]$Exe,
     # Expected IMAGE_LOAD_CONFIG_DIRECTORY.DependentLoadFlags, or -1 not to check.
-    [int]$DependentLoadFlags = -1
+    [int]$DependentLoadFlags = -1,
+    # Allow the C runtimes that are part of Windows. See above.
+    [switch]$WindowsCrt
 )
 
 $ErrorActionPreference = "Stop"
@@ -129,18 +141,39 @@ foreach ($path in $Exe) {
         continue
     }
     $needs = @($names | Where-Object { $_ -match $runtime })
+    $carried = @()
+    if ($WindowsCrt) {
+        $carried = @($needs | Where-Object { $_ -match '^(msvcrt\.dll|ucrtbase\.dll|api-ms-win-crt-)' })
+        $needs = @($needs | Where-Object { $_ -notmatch '^(msvcrt\.dll|ucrtbase\.dll|api-ms-win-crt-)' })
+    }
     if ($needs.Count -gt 0) {
         Write-Host ("FAIL: {0} needs the C runtime as a DLL: {1}. Windows does not come with it. native/.cargo/config.toml asks for it to be built in (+crt-static); that setting did not reach this build." -f $path, ($needs -join ", "))
         $failed = $true
+    } elseif ($WindowsCrt) {
+        $universal = @($carried | Where-Object { $_ -notmatch '^msvcrt\.dll' })
+        if ($universal.Count -gt 0) {
+            Write-Host ("OK: {0} names no C runtime DLL but the Universal C Runtime ({1} names), which is part of Windows 10 and later. It does not start on an older Windows without it." -f $path, $universal.Count)
+        } else {
+            Write-Host ("OK: {0} names no C runtime DLL but those every Windows has ({1})." -f $path, $(if ($carried.Count) { $carried -join ", " } else { "none" }))
+        }
     } else {
         Write-Host ("OK: {0} names no C runtime DLL; the runtime is built in." -f $path)
     }
 
-    if ($DependentLoadFlags -ge 0) {
-        # Data directory 10: the load configuration. In a 64-bit program the
-        # DependentLoadFlags word is 78 bytes in.
-        $configRva = & $u32 ($dirs + 10 * 8)
-        $o = if ($configRva -ne 0) { & $at $configRva } else { -1 }
+    # Data directory 10: the load configuration. In a 64-bit program the
+    # DependentLoadFlags word is 78 bytes in.
+    $configRva = & $u32 ($dirs + 10 * 8)
+    $o = if ($configRva -ne 0) { & $at $configRva } else { -1 }
+    if ($DependentLoadFlags -lt 0) {
+        # Not held to a value. Said, because it decides where the DLLs listed
+        # above are looked for when the program is started from a folder that
+        # other things can be put in.
+        if ($o -lt 0 -or (& $u32 $o) -lt 80) {
+            Write-Host ("note: {0} records no DependentLoadFlags: the DLLs it names that Windows does not keep a fixed copy of are looked for beside the program first." -f $path)
+        } else {
+            Write-Host ("note: {0}: DependentLoadFlags is 0x{1:X}." -f $path, (& $u16 ($o + 78)))
+        }
+    } else {
         if ($o -lt 0 -or (& $u32 $o) -lt 80) {
             Write-Host ("FAIL: {0} has no load configuration that reaches DependentLoadFlags, so the /DEPENDENTLOADFLAG it was linked with has nowhere to be" -f $path)
             $failed = $true

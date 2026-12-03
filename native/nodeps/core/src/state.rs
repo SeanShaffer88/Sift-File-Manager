@@ -311,6 +311,7 @@ pub struct MenuState {
 /// New folder and Paste could not be reached with the mouse at all.
 const ROW_MENU: &[(Command, bool)] = &[
     (Command::Open, false),
+    (Command::OpenWith, false),
     (Command::Reveal, false),
     (Command::Cut, true),
     (Command::Copy, false),
@@ -319,6 +320,8 @@ const ROW_MENU: &[(Command, bool)] = &[
     (Command::Delete, false),
     (Command::NewFolder, true),
     (Command::Paste, false),
+    // Last, where Explorer has it, and about the row again.
+    (Command::Properties, true),
 ];
 
 /// The most of a folder's name that a menu entry shows.
@@ -347,6 +350,7 @@ const FOLDER_MENU: &[(Command, bool)] = &[
     (Command::ToggleHidden, false),
     (Command::Reveal, true),
     (Command::CopyPath, false),
+    (Command::Properties, false),
 ];
 
 impl MenuState {
@@ -993,6 +997,8 @@ impl App {
             Command::GoForward => !self.forward.is_empty(),
             Command::GoUp => self.dir().parent().is_some(),
             Command::Open => self.lead_entry().is_some(),
+            // A folder is opened by Sift and by nothing else.
+            Command::OpenWith => self.lead_entry().is_some_and(|e| !e.is_dir()),
             Command::Rename | Command::Delete | Command::NewFolder | Command::Paste => {
                 self.activity.is_none() && self.has_subject(cmd)
             }
@@ -1232,7 +1238,15 @@ impl App {
                     self.activate(i, fx);
                 }
             }
+            Command::OpenWith => {
+                if self.can(Command::OpenWith) {
+                    fx.push(Effect::Shell { verb: ShellVerb::OpenWith, path: self.target_path() });
+                }
+            }
             Command::Reveal => fx.push(Effect::Shell { verb: ShellVerb::Reveal, path: self.target_path() }),
+            Command::Properties => {
+                fx.push(Effect::Shell { verb: ShellVerb::Properties, path: self.target_path() });
+            }
             Command::CopyPath => {
                 fx.push(Effect::CopyText(self.target_path().to_string_lossy().into_owned()));
             }

@@ -35,6 +35,12 @@
 //     build that carried on would ship the mistake.
 //   * Adds the Rust standard library, which is in every Rust program and in no
 //     lockfile, with the account of its contents that the toolchain carries.
+//   * Says what the setup program is. Since 1.8.0 it is not built from Sift:
+//     it is CrimsonInstall, the release pinned in native/crimsoninstall.json,
+//     and a copy of it stays beside sift.exe as Uninstall.exe. It is by Sift's
+//     author and under the same licence, so it is not third-party software;
+//     what it was built from is, and its release does not list that. The file
+//     says so, and says what its source says.
 //
 // It does not judge whether a notice is sufficient in law. It makes sure that
 // what the authors published as their licence goes wherever their code goes.
@@ -488,7 +494,7 @@ export function wrap(paragraph, width = RULE.length) {
   return lines;
 }
 
-export function render({ packages, std, exact = false }, { version, target, eol = '\r\n' }) {
+export function render({ packages, std, exact = false }, { version, target, eol = '\r\n', setup = null }) {
   const entries = std ? [std, ...packages] : [...packages];
   // Each distinct text once, in the order it is first needed.
   const texts = [];
@@ -530,6 +536,23 @@ export function render({ packages, std, exact = false }, { version, target, eol 
     )
   );
   out.push('');
+  if (setup) {
+    // The one place this file speaks of a program that is not sift.exe.
+    const listed = packages.some((p) => p.name === 'windows-sys') && std;
+    out.push(
+      ...wrap(
+        'The setup program that installs Sift, and the Uninstall.exe it leaves in this folder, are not built from Sift. ' +
+          `They are ${setup.name} ${setup.version} (${setup.source}), also the work of Sean Shaffer and under the MIT License. ` +
+          'Its release does not carry a list of what it was built from. Its source says: windows-sys and the Rust standard library, ' +
+          (listed
+            ? 'both of which are listed below because sift.exe is built from them too; '
+            : 'each of which may be used under the MIT License or the Apache License 2.0; ') +
+          'and the GNU tools for Windows, whose runtime (MinGW-w64) is part of every program they build. ' +
+          'The notice of that runtime is not reproduced in this file.'
+      )
+    );
+    out.push('');
+  }
   out.push('A licence shared by several packages is printed once. The numbers after each');
   out.push('package say which of the texts below are its own.');
   out.push('');
@@ -642,6 +665,16 @@ function run(file, args, cwd) {
   return execFileSync(file, args, { cwd, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
+// What the setup program is, from the file that pins it. Nothing, if this
+// checkout has none: then the setup program is built from Sift's own crates,
+// which the list covers already.
+export function setupProgram(repo = REPO) {
+  const file = path.join(repo, 'native', 'crimsoninstall.json');
+  if (!fs.existsSync(file)) return null;
+  const pin = JSON.parse(fs.readFileSync(file, 'utf8')).crimsoninstall;
+  return { name: 'CrimsonInstall', version: pin.version, source: 'https://github.com/SeanShaffer88/CrimsonInstall' };
+}
+
 function main(argv) {
   const opts = options(argv);
   // cargo is run from the workspace's own folder, so that it reads the same
@@ -675,7 +708,7 @@ function main(argv) {
   const version = opts.version ?? JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version;
   const model = collect({ metadata, supplements: readSupplements(opts.supplements), rust, only });
   if (!rust) model.problems.push('the Rust toolchain could not be asked for its licence texts');
-  const text = render(model, { version, target: opts.target });
+  const text = render(model, { version, target: opts.target, setup: setupProgram() });
   fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
   // Written even when something is unsettled, so that what was found can be
   // read; the exit code is what says whether it may be shipped.

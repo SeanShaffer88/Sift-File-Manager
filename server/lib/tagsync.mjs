@@ -53,16 +53,41 @@ export function under(key) {
   return [base + sep, base + String.fromCharCode(sep.charCodeAt(0) + 1)];
 }
 
-function atomically(db, name, fn) {
-  db.exec(`SAVEPOINT ${name}`);
+/**
+ * Run `fn` as one change to the database: all of it, or none of it.
+ *
+ * It asks to write before it reads (`BEGIN IMMEDIATE`). Until 1.8.0 it began
+ * with a SAVEPOINT, and a savepoint that begins a transaction begins a
+ * deferred one: it reads first and asks to write when it gets to a write. If
+ * another connection has committed in between, SQLite refuses at once with
+ * "database is locked", however long `busy_timeout` is, because what was read
+ * is no longer what is there. The indexer's worker commits all the time, so a
+ * pass that read what was recorded and then took in a file's tags failed now
+ * and then, and said so. Asked first, it waits its turn.
+ *
+ * Inside a transaction that something else began, a savepoint is what nests.
+ */
+export function atomically(db, name, fn) {
+  let own = true;
+  try {
+    db.exec('BEGIN IMMEDIATE');
+  } catch (e) {
+    if (!/within a transaction/i.test(String(e?.message))) throw e;
+    own = false;
+    db.exec(`SAVEPOINT ${name}`);
+  }
   try {
     const out = fn();
-    db.exec(`RELEASE ${name}`);
+    db.exec(own ? 'COMMIT' : `RELEASE ${name}`);
     return out;
   } catch (e) {
     try {
-      db.exec(`ROLLBACK TO ${name}`);
-      db.exec(`RELEASE ${name}`);
+      if (own) {
+        db.exec('ROLLBACK');
+      } else {
+        db.exec(`ROLLBACK TO ${name}`);
+        db.exec(`RELEASE ${name}`);
+      }
     } catch {
       /* the first error is the one worth reporting */
     }

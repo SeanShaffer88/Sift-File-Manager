@@ -132,8 +132,10 @@ foreach ($m in $all) {
         }
     }
 }
-if ($nodepsCount -lt 5) {
-    $problems.Add(("expected the workspace manifest and four crates under native/nodeps, found {0} manifests" -f $nodepsCount))
+# core, fs and resgen. There was a fourth until 1.7.0, what installing meant;
+# the setup program is CrimsonInstall now.
+if ($nodepsCount -lt 4) {
+    $problems.Add(("expected the workspace manifest and three crates under native/nodeps, found {0} manifests" -f $nodepsCount))
 }
 
 # --- 2. the outer workspace's third-party crates -----------------------------------
@@ -198,8 +200,8 @@ foreach ($m in $all) {
         $problems.Add(("{0} does not forbid unsafe code (found '{1}'). Add `"[lints]`" with `"workspace = true`"; the workspace sets unsafe_code = `"forbid`"." -f $rel, $level))
     }
 }
-if ($packages -lt 9) {
-    $problems.Add(("expected at least 9 packages under native/, found {0}" -f $packages))
+if ($packages -lt 7) {
+    $problems.Add(("expected at least 7 packages under native/, found {0}" -f $packages))
 }
 
 # The one exemption. Looked for in every Rust source file, so a second one cannot

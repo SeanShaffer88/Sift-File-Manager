@@ -34,8 +34,12 @@ use std::sync::Arc;
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
 
 const WINDOW: [f32; 2] = [1180.0, 720.0];
-/// Small enough that the narrow layout — no sidebar — can actually be reached.
-const MIN_WINDOW: [f32; 2] = [420.0, 300.0];
+/// Small enough that the narrow layout — no sidebar — can actually be reached,
+/// and tall enough for the longest menu to be inside it: a row's menu has
+/// eleven entries and is 330 high (the core's test of the menu's place,
+/// `it_opens_at_the_pointer_and_is_moved_back_to_stay_inside_the_window`,
+/// uses this size and fails when the menu outgrows it).
+const MIN_WINDOW: [f32; 2] = [420.0, 340.0];
 
 /// The heading of the dialog shown when the window cannot be opened.
 const NO_WINDOW: &str = "Sift could not open its window.";

@@ -6,10 +6,10 @@
 // A release is one number: the tag, the installer's file name, what Windows
 // lists under installed apps, what `sift --version` prints and what the browser
 // shell shows are all the same version, or a person comparing any two of them
-// is misled. It is written in five files, because two build systems and their
-// lockfiles each want it, so this is the one way to change it and
-// test/version.test.mjs is what notices when one of the five was changed by
-// hand.
+// is misled. It is written in six files, because two build systems and their
+// lockfiles each want it and so does the description the setup program is
+// packed from, so this is the one way to change it and test/version.test.mjs
+// is what notices when one of the six was changed by hand.
 //
 // Node built-ins only, like everything else here.
 import fs from 'node:fs';
@@ -41,7 +41,7 @@ export const PLACES = [
   },
   {
     file: 'native/Cargo.toml',
-    what: 'sift.exe, the setup program and the crates beside them',
+    what: 'sift.exe and the crates beside it',
     read: (text) => workspaceVersion(text),
     write: (text, v) => setWorkspaceVersion(text, v),
   },
@@ -62,6 +62,15 @@ export const PLACES = [
     what: 'the std-only lockfile',
     read: (text) => ownPackages(text).map(lockVersion),
     write: (text, v) => setLockVersions(text, v),
+  },
+  {
+    // CrimsonInstall's own format: flat `key = "value"` lines. The build
+    // passes the version to `pack` as well; this is what a `pack` by hand
+    // would use, and what the file says to a person reading it.
+    file: 'native/installer.toml',
+    what: 'what the setup program is packed from',
+    read: (text) => [...text.matchAll(/^version = "([^"]*)"$/gm)].map((m) => m[1]),
+    write: (text, v) => text.replace(/^version = "[^"]*"$/m, `version = "${v}"`),
   },
 ];
 

@@ -5,10 +5,13 @@
 #   platform      sift-platform     Win32 (windows-sys); the only crate with `unsafe`
 #   render-egui   sift-render-egui  Scene -> egui shapes, egui input -> core input
 #   bench         sift-bench        the headless frame-cost harness
-#   setup         sift-setup        the setup program: installs and removes Sift
 #
-# Everything else — the application itself, the file-system workers, the
-# resource writer and what installing means — lives in `nodeps/`, a separate
+# The setup program is not here. Until 1.7.0 it was a crate of this workspace;
+# it is now CrimsonInstall with sift.exe packed into it, as `installer.toml`
+# describes and `crimsoninstall.json` pins.
+#
+# Everything else — the application itself, the file-system workers and the
+# resource writer — lives in `nodeps/`, a separate
 # workspace with no third-party dependencies at all. It is excluded here so that
 # its own lockfile, which lists no registry packages, stays the proof of that.
 #
@@ -20,12 +23,12 @@
 # member, which silently overrides `exclude` and makes the crates in `nodeps/`
 # look for their inherited settings here instead of in their own workspace.
 [workspace]
-members = ["platform", "render-egui", "bench", "setup"]
+members = ["platform", "render-egui", "bench"]
 exclude = ["nodeps"]
 resolver = "2"
 
 [workspace.package]
-version = "1.7.0"
+version = "1.8.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Sean Shaffer <SeanShaffer88@proton.me>"]

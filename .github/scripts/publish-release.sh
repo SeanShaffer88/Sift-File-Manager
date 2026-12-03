@@ -6,11 +6,12 @@
 # so a release is not made by hand any more. Pushing a tag vX.Y.Z runs the whole
 # workflow on that commit; if all of it passes, this runs last and:
 #
-#   1. checks that the tag is the version the sources say they are, and that
-#      the setup program the Windows job built and installed is that version;
+#   1. checks that the tag is the version the sources say they are, that the
+#      setup program the Windows job packed and installed is that version, and
+#      that the SHA256SUMS.txt it wrote is about this very file;
 #   2. creates the release as a draft, with the notes from
-#      docs/releases/X.Y.Z.md and the setup program attached;
-#   3. looks at the draft to see the file is really there, whole;
+#      docs/releases/X.Y.Z.md and both files attached;
+#   3. looks at the draft to see the files are really there, whole;
 #   4. only then publishes it.
 #
 # Nobody outside can see a draft, so there is no moment at which the release
@@ -21,6 +22,9 @@
 # by an earlier run of this — is not recreated: the setup program is attached
 # to it, replacing one of the same name.
 #
+# Nothing is published while native/crimsoninstall.json lists a fault of the
+# setup program that blocks a release.
+#
 # INSTALLER_FOR=vX.Y.Z is the other way in, for a release published before
 # setup programs existed: the Windows job has built one around that release's
 # program, and this attaches it. That release must already exist.
@@ -28,7 +32,7 @@
 # Needs: gh (on every GitHub runner) and GH_TOKEN with contents: write.
 set -euo pipefail
 
-dir="${1:?usage: publish-release.sh <folder holding the setup program>}"
+dir="${1:?usage: publish-release.sh <folder holding the setup program and SHA256SUMS.txt>}"
 repo="${GITHUB_REPOSITORY:?}"
 
 fail() { echo "::error::$*"; echo "FAIL: $*"; exit 1; }
@@ -47,7 +51,11 @@ if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   fail "the tag '$tag' is not v followed by three numbers"
 fi
 
-asset="$dir/Sift-Setup-$version-x64.exe"
+# The name CrimsonInstall gives what it packs: <Name>-v<Version>-x64-Setup.exe.
+# Releases up to 1.7.0 carry Sift-Setup-<version>-x64.exe, from the setup
+# program this repository used to build.
+asset="$dir/Sift-v$version-x64-Setup.exe"
+sums="$dir/SHA256SUMS.txt"
 echo "=== release $tag: $asset ==="
 ls -l "$dir" || true
 [ -s "$asset" ] || fail "the Windows job did not hand over $(basename "$asset"). What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
@@ -56,6 +64,28 @@ ls -l "$dir" || true
 size="$(stat -c %s "$asset")"
 sum="$(sha256sum "$asset" | cut -d' ' -f1)"
 echo "$(basename "$asset"): $size bytes, sha256 $sum"
+# One line, as sha256sum reads it, and about the file that is being attached:
+# a sums file from another build would send people away from a good download.
+[ -s "$sums" ] || fail "the Windows job did not hand over SHA256SUMS.txt. What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
+[ "$(tr -d '\r' < "$sums")" = "$sum  $(basename "$asset")" ] || fail "SHA256SUMS.txt says '$(cat "$sums")' and the file is $sum  $(basename "$asset")"
+sums_size="$(stat -c %s "$sums")"
+
+# The setup program is CrimsonInstall with Sift packed into it. A fault of the
+# pinned CrimsonInstall that must not be handed out stops the release here.
+# check-installer.ps1 expects such a fault for as long as it is listed, so the
+# rest of the run is green; this is the one place that says no. A fault that
+# is listed and does not block is said, so that the log of a release names
+# what it was released with.
+pin="${SIFT_INSTALLER_PIN:-native/crimsoninstall.json}"
+faults="$(node -e '
+  const pin = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).crimsoninstall;
+  for (const d of pin.known_defects || []) {
+    console.log(`${d.blocks_release ? "BLOCKS" : "KNOWN"} CrimsonInstall ${pin.version}, ${d.id}: ${d.what}`);
+  }
+' "$pin")" || fail "$pin could not be read, so it is not known whether the setup program may be handed out"
+blocking="$(printf '%s\n' "$faults" | sed -n 's/^BLOCKS //p')"
+[ -z "$blocking" ] || fail "no release is made with a setup program that has this fault. $blocking Pin a CrimsonInstall without it in $pin, and take it off the list there."
+printf '%s\n' "$faults" | sed -n 's/^KNOWN /released with a known fault of the setup program: /p'
 
 if [ -z "$earlier" ]; then
   # The sources at this tag must agree that this is the version they are.
@@ -64,27 +94,30 @@ if [ -z "$earlier" ]; then
   node tools/set-version.mjs || fail "the places the version is written do not agree"
 fi
 
-# What the release has attached under this name: "<size> <state>", or nothing.
+# What the release has attached under a name: "<size> <state>", or nothing.
 attached() {
   gh release view "$tag" --repo "$repo" --json assets \
-    --jq ".assets[] | select(.name == \"$(basename "$asset")\") | \"\(.size) \(.state)\""
+    --jq ".assets[] | select(.name == \"${1:-$(basename "$asset")}\") | \"\(.size) \(.state)\""
 }
 
 if gh release view "$tag" --repo "$repo" --json url,isDraft > /tmp/release.json 2>/dev/null; then
   echo "a release for $tag exists already: $(cat /tmp/release.json)"
-  gh release upload "$tag" "$asset" --repo "$repo" --clobber
+  gh release upload "$tag" "$asset" "$sums" --repo "$repo" --clobber
 else
   [ -z "$earlier" ] || fail "there is no release for $tag to attach a setup program to"
   notes="docs/releases/$version.md"
   [ -s "$notes" ] || fail "$notes does not exist. A release is published with its notes; write them and tag again."
   # The tag is the one this run was started by; --verify-tag refuses to invent it.
-  gh release create "$tag" "$asset" --repo "$repo" --draft --verify-tag \
+  gh release create "$tag" "$asset" "$sums" --repo "$repo" --draft --verify-tag \
     --title "Sift $version" --notes-file "$notes"
 fi
 
 got="$(attached || true)"
 [ "$got" = "$size uploaded" ] || fail "the release should have $(basename "$asset") attached, $size bytes and whole; it has: '${got:-nothing by that name}'"
 echo "attached: $got"
+got="$(attached SHA256SUMS.txt || true)"
+[ "$got" = "$sums_size uploaded" ] || fail "the release should have SHA256SUMS.txt attached, $sums_size bytes; it has: '${got:-nothing by that name}'"
+echo "attached: SHA256SUMS.txt, $got"
 
 if [ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = "true" ]; then
   gh release edit "$tag" --repo "$repo" --draft=false

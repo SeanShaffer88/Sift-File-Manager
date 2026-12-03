@@ -25,7 +25,7 @@ app, which runs from source.
 
 | | Web app | Native shell |
 |---|---|---|
-| How you get it | `npm start`, and a browser | `Sift-Setup-<version>-x64.exe`, on Windows |
+| How you get it | `npm start`, and a browser | a setup program, on Windows |
 | What it is | the application | **a preview** |
 | Layout | list, columns and dual pane; tabs | one list, in one window |
 | Search | inside files, by keyword and by fuzzy match; and by name | none: a filter on the folder on screen |
@@ -68,28 +68,52 @@ database is, how to reset the demo.
 
 ## Install the Windows preview
 
-From 1.1.0 on, every
-[release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
-`Sift-Setup-<version>-x64.exe`. It installs the
+Every [release](https://github.com/SeanShaffer88/Sift-File-Manager/releases)
+from 1.1.0 on carries a setup program for the
 [native shell](#a-native-shell-and-how-it-can-be-verified), which is a preview
-and not the application described below.
+and not the application described below. Up to 1.7.0 it is
+`Sift-Setup-<version>-x64.exe`, a program built in this repository. From 1.8.0
+it is `Sift-v<version>-x64-Setup.exe`, with `SHA256SUMS.txt` beside it:
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), an installer
+by the same author, with Sift packed into it.
+
+**Its uninstaller has a fault.** Removing Sift 1.8.0 deletes its files and
+leaves *Sift* in Installed apps and in the Start menu. Running the setup
+program once more, with `--uninstall`, removes those too
+([what changed, and the fault](docs/NATIVE.md#the-setup-program)). The fault is
+in CrimsonInstall 0.8.1, which 1.8.0 is packed with. What follows is what
+1.8.0's setup program does, as CI found it on a Windows machine. Nobody had run
+it by hand when 1.8.0 was released.
 
 - **Windows may warn before running it.** The setup program is not code-signed,
   so SmartScreen can say *Windows protected your PC* and that it does not know
   the publisher: choose *More info*, then *Run anyway*. The one person who has
-  installed it saw no warning, and why is not known.
-- **Where it goes.** Into `%LOCALAPPDATA%\Programs\Sift`, for the person
-  running it, without administrator rights: `sift.exe`, the licences and
-  `uninstall.exe`, with a shortcut in the Start menu and an entry in Installed
-  apps. There is no choice of folder.
-- **Removing it.** Settings, Apps, Installed apps; or `uninstall.exe` in that
-  folder. It removes what it installed.
-- **x64 only.** There is no ARM64 build. Windows 11 on ARM can run x64
-  programs, and nobody has tried this one there.
+  installed an earlier release saw no warning, and why is not known.
+- **Windows 10 or later, x64.** There is no ARM64 build. Windows 11 on ARM can
+  run x64 programs, and nobody has tried this one there.
+- **Where it goes.** By default into `%LOCALAPPDATA%\Programs\Sift`, for the
+  person running it, without administrator rights: `sift.exe`, the licences,
+  `install.json` and `Uninstall.exe`, with a folder in the Start menu and an
+  entry in Installed apps. The window also offers an install for all users,
+  another folder, and a shortcut on the desktop.
+- **If an older Sift is installed, remove it first** (Settings, Apps, Installed
+  apps). 1.1.0 to 1.7.0 were put into the same folder by a different program.
+  The new one asks before writing over that, and then works; but the old Start
+  menu shortcut is left behind, and so is a removal command that no longer
+  works.
+- **Close Sift before updating or removing it.** An update fails while Sift is
+  open, and a removal leaves `sift.exe` behind without saying so.
+- **Removing it.** Settings, Apps, Installed apps; or *Uninstall Sift* in the
+  Start menu. It empties the folder Sift was installed into, so do not install
+  into a folder that holds anything else. `Uninstall.exe` itself stays until
+  Windows restarts, or until you delete it. Then, for the fault above:
+  `Sift-v1.8.0-x64-Setup.exe --uninstall`.
 - **What you get.** It browses and opens files and, since 1.3.0, renames,
   copies, moves and deletes them: in 1.3.0 by key only, and since 1.4.0 from a
   right-click menu as well. Since 1.6.0 files can be dragged inside the window
-  and dropped into it from Explorer. Nothing can be dragged out of it.
+  and dropped into it from Explorer. Nothing can be dragged out of it. From
+  1.8.0 the menu has *Open with…* and *Properties* as well, which open
+  Windows' own windows.
 
 **Testers wanted.** 1.6.0's dragging was released without a person having
 dragged anything. If you have a Windows desktop, install it, try it on files
@@ -569,7 +593,9 @@ a second, a file watcher that killed the server, a feature the README described
 that no code called. Eleven found at 1.7.0 by writing down how things work,
 among them a server that answered anyone and a cancel that did not cancel.
 And five more found by fixing those, among them a rename that moved the file
-to the top folder, in every release, and said *Renamed*.
+to the top folder, in every release, and said *Renamed*. One at 1.8.0, by a
+test that failed once in ten runs: reading tags back from the files could
+fail with *database is locked*.
 
 **The numbers in this build that were wrong were all wrong by substitution, not
 by arithmetic.** None of them crashed, all of them looked like success, and
@@ -606,19 +632,22 @@ compiler's own words can be read back over git. Each of those refs is a single
 commit that the next run of its kind overwrites, so they do not pile up
 ([CONTRIBUTING.md](CONTRIBUTING.md#reading-what-ci-said)).
 
-**It installs, and a release is not made without its setup program.** The
-setup program is written here too: one crate that decides what installing means
-and cannot touch the machine, the Win32 crate that can, and one that joins them
-and carries the files. It installs for the person running it, without
-administrator rights, into `%LOCALAPPDATA%\Programs\Sift`, and removes what
-it installed ([Install the Windows preview](#install-the-windows-preview)). On every push the Windows
-job builds it and then uses it on the runner: installs, compares every file and
-registry value with what should be there, updates, is refused while the program
-is open, removes, and repeats all of it through the dialogs, which a script
-reads and answers. A release is published by that workflow, from a tag, as its
-last job, after all of that has passed. Nothing is attached by hand, so there
-is no step to forget. The setup program is not code-signed, so Windows may
-warn before running it.
+**It installs, and a release is not made without its setup program.** Until
+1.7.0 the setup program was written here. Since 1.8.0 it is
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall) 0.8.1, by the
+same author, with Sift packed into it: one release of it, pinned by its
+SHA-256, and a file that says what Sift is
+([Install the Windows preview](#install-the-windows-preview)). On every push
+the Windows job packs it, reads back what went in, and then uses it on the
+runner: installs, compares every file and registry value with what should be
+there, updates, is refused a step back, repairs an install damaged on purpose,
+removes, and does all of it again over a Sift that 1.7.0's setup program
+installed. A release is published by that workflow, from a tag, as its last
+job, after all of that has passed, and not while the setup program has a known
+fault that blocks one. Nothing is attached by hand, so there is no step to
+forget. The setup program is not code-signed, so Windows may warn before
+running it. [NATIVE.md](docs/NATIVE.md#the-setup-program) has what the change
+gave up, and what installing with it found.
 
 What that does **not** establish: that it is right when a person looks at it.
 For two releases nobody had. Then its author installed it at a Windows desktop,
@@ -913,18 +942,18 @@ native/                  the native Windows shell, in Rust (see native/README.md
     core/                the application: state, commands, layout, the driver
     fs/                  directory scanning on worker threads
     resgen/              .res writer for the icon, manifest and version
-    install/             what installing, updating and removing mean
   platform/              Win32: shell verbs, clipboard, drives, registry, dialogs
                          (the only unsafe)
   render-egui/           draws the scene with egui; translates its input
-  setup/                 the setup program: Sift-Setup-<version>-x64.exe
   bench/                 what a key press and a frame cost, headless
   notices/               licence texts for packages published without one
+  installer.toml         what Sift is, as CrimsonInstall reads it
+  crimsoninstall.json    which CrimsonInstall the setup program is made from
   src/main.rs            the window
   build.rs               writes the resource table the linker embeds
 .github/workflows/       native.yml — the compiler of record for native/, and
                          what publishes a release
-.github/scripts/         what its steps run: the boundary checks, building the
+.github/scripts/         what its steps run: the boundary checks, packing the
                          setup program, installing with it, publishing
 
 docs/                    OPERATING.md · FINDINGS.md · ARCHITECTURE.md · SEARCH.md ·

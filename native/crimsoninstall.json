@@ -1,0 +1,29 @@
+{
+  "about": "Two files this repository runs and does not build. 'crimsoninstall' is the release of CrimsonInstall that Sift's setup program is made from: .github/scripts/build-installer.ps1 downloads it and runs it only if its size and SHA-256 are the ones written here. 'known_defects' are faults of that release which check-installer.ps1 has seen on Windows: it expects each one, fails when one is gone, and publish-release.sh makes no release while one that blocks a release is listed. 'previous_setup' is the last setup program made the old way, which check-installer.ps1 installs first, to see what the new one does on a machine that already has Sift. test/installer.test.mjs holds this file to its shape.",
+  "crimsoninstall": {
+    "version": "0.8.1",
+    "tag": "v0.8.1",
+    "commit": "ef8ad50db1e4cac7104e2ae046118ee9d3f09aa1",
+    "asset": "CrimsonInstall-v0.8.1-x64-Setup.exe",
+    "url": "https://github.com/SeanShaffer88/CrimsonInstall/releases/download/v0.8.1/CrimsonInstall-v0.8.1-x64-Setup.exe",
+    "size": 659456,
+    "sha256": "1048e60f5cb5f3462508f63562e7f657c690bf70f663657bfdcac3517ba887e8",
+    "known_defects": [
+      {
+        "id": "uninstaller-forgets-its-name",
+        "blocks_release": false,
+        "released_with": "Sift 1.8.0. It was listed as blocking a release. Its author was told what it does and asked for the release, so it is listed as known, and the release notes say what it does and how to finish a removal.",
+        "what": "Uninstall.exe removes Sift's files and leaves Sift in the list of installed apps and its folder in the Start menu, both pointing at files that are gone. Asked beforehand (--uninstall --dry-run), it says it will remove them.",
+        "why": "Uninstall.exe is the setup program without what was packed into it, and without that it takes itself for CrimsonInstall's own sample. The plan it prints is read from install.json and is right; src/install.rs, platform::before_file_removal, then removes the Start menu folder and the registry key named after the built-in configuration (SampleApp) and not after the plan.",
+        "seen": "check-installer.ps1, section 6, on windows-latest, 2026-12-03: with CrimsonInstall 0.8.0, and with 0.8.1, whose installing and removing code is the same"
+      }
+    ]
+  },
+  "previous_setup": {
+    "version": "1.7.0",
+    "asset": "Sift-Setup-1.7.0-x64.exe",
+    "url": "https://github.com/SeanShaffer88/Sift-File-Manager/releases/download/v1.7.0/Sift-Setup-1.7.0-x64.exe",
+    "size": 11781632,
+    "sha256": "cbab018807de9d7c090525a9fdad756c444e79710391966aa06683982f29ff24"
+  }
+}

@@ -108,6 +108,10 @@ pub enum ShellVerb {
     Open,
     /// Show the item selected in an Explorer window.
     Reveal,
+    /// Windows' chooser of a program to open the file with.
+    OpenWith,
+    /// Windows' Properties for the item.
+    Properties,
 }
 
 impl ShellVerb {
@@ -115,6 +119,8 @@ impl ShellVerb {
         match self {
             ShellVerb::Open => "open",
             ShellVerb::Reveal => "show in Explorer",
+            ShellVerb::OpenWith => "choose a program for",
+            ShellVerb::Properties => "show the properties of",
         }
     }
 }

@@ -28,42 +28,69 @@ the Sift in the Start menu shows no tags or colours at all.
 
 ## Installing it
 
-Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.7.0, which
-changes the web app and the documents: here it deletes a module that nothing
-called, and the window it installs is 1.6.0's. 1.6.0 was the first
-in which files can be dragged, and with *New folder* and *Paste* in the menu
-of every row. 1.5.0 changed the engine and the browser shell, and the native
-shell it installs behaves as 1.4.0's does. 1.4.0 was the first with a right-click menu, and with a status
-bar that counts what is listed. 1.3.0 was the first with file operations
-([Changing files](#changing-files), below) and with the fix to the address
-bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0 installs
-browses and opens files and changes nothing.
-It installs the shell for the person running it, without administrator rights:
+Every release from 1.2.0 on has a setup program among its files, and 1.1.0 was
+given one afterwards. Up to 1.7.0 it is `Sift-Setup-<version>-x64.exe`, built
+in this repository. From 1.8.0 it is `Sift-v<version>-x64-Setup.exe`:
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall) 0.8.1, an
+installer by the same author, with Sift packed into it. **Its uninstaller has
+a fault**: it removes Sift's files and leaves Sift in the list of installed
+apps and in the Start menu
+([NATIVE.md](../docs/NATIVE.md#the-setup-program) has that, and everything else
+the change brought and gave up).
+
+The latest release is 1.8.0, the first with *Open with…* and *Properties* in
+the right-click menu. 1.7.0 changed the web app and the documents: the
+window it installs is 1.6.0's. 1.6.0 was the first in which files can be
+dragged, and with *New folder* and *Paste* in the menu of every row. 1.5.0
+changed the engine and the browser shell, and the native shell it installs
+behaves as 1.4.0's does. 1.4.0 was the first with a right-click menu, and with
+a status bar that counts what is listed. 1.3.0 was the first with file
+operations ([Changing files](#changing-files), below) and with the fix to the
+address bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0
+installs browses and opens files and changes nothing.
+
+What 1.8.0's setup program puts on the machine, by default, for the person
+running it and without administrator rights:
 
 | | |
 |---|---|
-| Files | `sift.exe`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt` and `uninstall.exe`, in `%LOCALAPPDATA%\Programs\Sift` |
-| Start menu | a shortcut, `Sift` |
+| Files | `sift.exe`, `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `install.json` and `Uninstall.exe`, in `%LOCALAPPDATA%\Programs\Sift` |
+| Start menu | a folder, `Sift`, holding `Sift` and `Uninstall Sift` |
 | Installed apps | an entry, `Sift`, under the current user's registry key |
 
-Run it again to update or repair. Remove Sift from Settings, Apps, Installed
-apps, or with `uninstall.exe`. Without a person: `--quiet` installs,
-`--uninstall --quiet` removes, and `--dry-run` prints every place that would be
-written and writes nothing. Exit codes are 0 done, 1 failed, 2 not understood,
-3 cancelled.
+Its window also offers an install for all users (which asks for administrator
+rights), another folder, and a shortcut on the desktop. Run it again to update.
+Remove Sift from Settings, Apps, Installed apps, or with *Uninstall Sift*.
+
+- **After removing Sift, run the setup program with `--uninstall`**
+  (`Sift-v1.8.0-x64-Setup.exe --uninstall`). The uninstaller of
+  CrimsonInstall 0.8.1 leaves Sift in Installed apps and in the Start menu,
+  and that removes it from both.
+- **If an older Sift is installed, remove it first.** The setup programs of
+  1.1.0 to 1.7.0 used the same folder, and the new one does not recognise what
+  they left.
+- **Close Sift before updating or removing it.** Neither works while it is open.
+- **Removal empties the folder Sift was installed into.** `Uninstall.exe`
+  itself stays until Windows restarts, or until you delete it.
+
+Without a person: `--install --silent` installs, `--uninstall --silent`
+removes, `--install --dry-run --json` prints every place that would be written
+and writes nothing, `--verify` checks an install and `--repair` mends one.
+`--help` has the rest. The exit code is 0 when it worked and 1 when it did not.
 
 **It is not code-signed**, so Windows may say it does not know the publisher
 and ask before running it: choose *More info*, then *Run anyway*. The one
-person who has reported installing it saw no such warning. There is no choice
-of folder and no install for all users.
+person who has reported installing an earlier release saw no such warning.
 
-**It is built for x64 only.** There is no ARM64 setup program. Windows 11 on
-ARM runs x64 programs, and nobody has tried this one there.
+**It is built for x64 only, and for Windows 10 or later.** There is no ARM64
+setup program. Windows 11 on ARM runs x64 programs, and nobody has tried this
+one there.
 
-To build the setup program yourself, on Windows:
+To make the setup program yourself, on Windows:
 `pwsh .github/scripts/build-installer.ps1` leaves it in
-`native\target\installer\`. That is the script CI runs.
+`native\target\installer\`. That is the script CI runs. It downloads
+CrimsonInstall, and runs it only if it is the file `native/crimsoninstall.json`
+names.
 
 ## How it is put together
 
@@ -79,8 +106,6 @@ To build the setup program yourself, on Windows:
 │ sift-resgen  writes the .res the linker  │      │ sift-bench         the cost harness      │
 │              embeds (icon, manifest,     │      │                                          │
 │              version)                    │      │                                          │
-│ sift-install what installing, updating   │◀─────│ sift-setup         the setup program:    │
-│              and removing mean           │      │                    carries the files     │
 └─────────────────────────────────────────┘      └──────────────────────────────────────────┘
 ```
 
@@ -97,17 +122,15 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 285 on Linux, 289 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 288 on Linux, 292 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
-| `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
-| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the registry, the Start menu shortcut and the dialog | core, `windows-sys` | 15 on Linux, 63 on Windows |
+| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the dialog; and the registry and the Start menu shortcut, which only the setup program built here used ([ROADMAP.md](../ROADMAP.md), at the top) | core, `windows-sys` | 15 on Linux, 65 on Windows |
 | `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 56 |
 | `.` (`sift-native`) | the command line, `--dump`, the window, and which backends it is given | core, fs, platform, render-egui, `eframe`; resgen to build | 14 |
-| `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.7.0: 516 on Linux and 561 on
+Counts are as of 1.8.0: 450 on Linux and 498 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -161,7 +184,7 @@ table, so there is no second way for anything to behave.
 | Find | `Ctrl`+`F` filter this folder · type in the list to jump to a name |
 | Select | arrows, `Home`, `End`, `PageUp`, `PageDown`; with `Shift` to extend · click, `Ctrl`+click, `Shift`+click · `Ctrl`+`A` all · `Ctrl`+`I` invert |
 | Sort | click a column header, or pick a sort from the palette |
-| Files | `Enter` opens with the default program · `Ctrl`+`Shift`+`E` shows the item in Explorer · `Ctrl`+`Shift`+`C` copies its path |
+| Files | `Enter` opens with the default program · `Ctrl`+`Shift`+`E` shows the item in Explorer · `Ctrl`+`Shift`+`C` copies its path · `Alt`+`Enter` shows its Properties (1.8.0) |
 | Change | `F2` rename · `Ctrl`+`Shift`+`N` new folder · `Del` to the Recycle Bin · `Ctrl`+`C` copy · `Ctrl`+`X` cut · `Ctrl`+`V` paste here · `Esc` or the **Stop** button stops a copy or a move |
 | View | `Ctrl`+`H` hidden files · `Ctrl`+`K` or `Ctrl`+`Shift`+`P` command palette · `F12` diagnostics |
 | Leave | `Esc` backs out one layer at a time · `Ctrl`+`Q` quits |
@@ -175,7 +198,10 @@ they are built to rules under which a mistake costs little.
 folder for *Open*, *Show in Explorer*, *Cut*, *Copy*, *Copy path*, *Rename*
 and *Delete to the Recycle Bin*. Right-click the empty part of the list for
 *New folder*, *Paste*, *Refresh*, *Select all*, *Show or hide hidden files*,
-and the folder's own *Show in Explorer* and *Copy path*. A list that fills
+and the folder's own *Show in Explorer* and *Copy path*. Since 1.8.0 both
+menus end with *Properties*, and a file's has *Open with…* under *Open*.
+Those two are Windows' own: Sift asks, and Windows opens its dialog or its
+list of programs. A list that fills
 the window has no empty part, so since 1.6.0 the menu of a
 row ends with *New folder* and *Paste into …*, which names the folder on
 screen: Explorer's *Paste* on a folder pastes into that folder, and Sift's
@@ -275,11 +301,12 @@ In rough order of how soon someone would notice:
   inside the window, and files can be dropped in from Explorer. The rest is
   first on
   the [roadmap](../ROADMAP.md).
-- **The right-click menu has Sift's own commands only.** Explorer's entries
-  are not in it: Open with, Send to, Properties, what other programs add.
-  Those need the shell's `IContextMenu`, which is not written. There is no
-  menu on the sidebar or the address bar, and neither the Menu key nor
-  `Shift`+`F10` opens one.
+- **The right-click menu has Sift's own commands, and two of Explorer's.**
+  *Open with…* and *Properties* are in it since 1.8.0: Windows knows them by
+  name, and is asked. The rest of Explorer's menu is not: Send to, and what
+  other programs add. Those need the shell's `IContextMenu`, which is not
+  written. There is no menu on the sidebar or the address bar, and neither
+  the Menu key nor `Shift`+`F10` opens one.
 - **In a folder that fills the window, most of the folder's own menu cannot
   be reached with the mouse.** It opens on the empty part of the list, and
   such a folder has none. Since 1.6.0 every row's menu has *New folder* and

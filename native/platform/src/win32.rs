@@ -66,7 +66,7 @@ use windows_sys::Win32::UI::Shell::{
     ILCreateFromPathW, ILFree,
     SHCreateItemFromParsingName, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
     ShellExecuteExW, ShellLink, FOFX_RECYCLEONDELETE, FOF_NO_UI, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI,
-    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHQUERYRBINFO, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+    SEE_MASK_INVOKEIDLIST, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHQUERYRBINFO, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, SendMessageW, IDCANCEL, IDCLOSE, IDOK, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING,
@@ -258,18 +258,65 @@ fn reveal(file: &[u16], path: &Path) -> Result<(), ShellError> {
     }
 }
 
+/// Whether there is anything at `path` to ask the shell about.
+///
+/// Asked before the two verbs that are allowed their windows. For an item that
+/// is not there the window the shell shows is a message box, owned by nobody,
+/// on a thread that is waiting for it to be answered.
+fn there(path: &Path) -> Result<(), ShellError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err(ShellError::NotFound),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Err(ShellError::AccessDenied),
+        Err(e) => Err(ShellError::Os { code: e.raw_os_error().unwrap_or(0) }),
+    }
+}
+
+/// Windows' chooser of a program for a file: "How do you want to open this?"
+fn open_with(file: &[u16], dir: Option<&[u16]>) -> Result<(), ShellError> {
+    let verb: Vec<u16> = "openas\0".encode_utf16().collect();
+    // No NO_UI: the chooser is the point. `open` asks for it the same way when
+    // a file has no program at all.
+    match execute(file, Some(&verb), dir, SEE_MASK_NOASYNC) {
+        // Closing the chooser is a decision, not a failure.
+        Ok(()) | Err(ERROR_CANCELLED) => Ok(()),
+        Err(code) => Err(shell_error(code)),
+    }
+}
+
+/// Windows' Properties for the item, as Explorer shows them.
+fn properties(file: &[u16]) -> Result<(), ShellError> {
+    let verb: Vec<u16> = "properties\0".encode_utf16().collect();
+    // INVOKEIDLIST: "properties" is not a verb that any file type registers.
+    // It belongs to the shell's own menu for the item, and this flag is what
+    // sends the request there; without it the answer is that no program is
+    // associated. NOASYNC, as everywhere here: the thread that asks ends when
+    // the call returns, and the shell must have finished starting the dialog
+    // by then. The dialog itself is the shell's, and stays.
+    match execute(file, Some(&verb), None, SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC) {
+        Ok(()) => Ok(()),
+        Err(code) => Err(shell_error(code)),
+    }
+}
+
 pub fn shell(verb: ShellVerb, path: &Path) -> Result<(), ShellError> {
     let file = wide(path.as_os_str()).ok_or(ShellError::InvalidPath)?;
     let _com = Apartment::enter();
+    // Start whatever opens in the item's own folder, as Explorer does: a
+    // script that refers to the files beside it expects to be run there.
+    // A path with no parent (a drive root) inherits ours.
+    let dir = || path.parent().filter(|p| !p.as_os_str().is_empty()).and_then(|p| wide(p.as_os_str()));
     match verb {
-        ShellVerb::Open => {
-            // Start whatever opens in the item's own folder, as Explorer does: a
-            // script that refers to the files beside it expects to be run there.
-            // A path with no parent (a drive root) inherits ours.
-            let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).and_then(|p| wide(p.as_os_str()));
-            open(&file, dir.as_deref())
-        }
+        ShellVerb::Open => open(&file, dir().as_deref()),
         ShellVerb::Reveal => reveal(&file, path),
+        ShellVerb::OpenWith => {
+            there(path)?;
+            open_with(&file, dir().as_deref())
+        }
+        ShellVerb::Properties => {
+            there(path)?;
+            properties(&file)
+        }
     }
 }
 
@@ -2066,8 +2113,9 @@ mod tests {
         assert_eq!(wide(OsStr::new("C:\\safe\0\\..\\other")), None);
         assert_eq!(wide(OsStr::new("ab")), Some(vec![u16::from(b'a'), u16::from(b'b'), 0]));
         assert_eq!(wide(OsStr::new("")), Some(vec![0]));
-        assert_eq!(shell(ShellVerb::Open, Path::new("C:\\a\0b")), Err(ShellError::InvalidPath));
-        assert_eq!(shell(ShellVerb::Reveal, Path::new("C:\\a\0b")), Err(ShellError::InvalidPath));
+        for verb in [ShellVerb::Open, ShellVerb::Reveal, ShellVerb::OpenWith, ShellVerb::Properties] {
+            assert_eq!(shell(verb, Path::new("C:\\a\0b")), Err(ShellError::InvalidPath), "{verb:?}");
+        }
     }
 
     #[test]
