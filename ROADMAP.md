@@ -58,7 +58,7 @@ same change, and CI will have checked that it is gone.
 | | |
 |---|---|
 | Latest release | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
-| On `main`, not released | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. It cannot be released yet (above). |
+| On `main`, not released | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. It cannot be released yet (above). |
 | The release before | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
 | Before that | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
 | Earlier | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
@@ -170,13 +170,14 @@ The rest of drag and drop leads what is left.
    them. Cut and paste still does, and so do rename and delete, as they have
    since 1.3.0. Explorer does all of these by telling Windows as well. Sift
    should do the same, or refuse.
-3. **Explorer's own entries in the right-click menu**: Open with, Send to,
-   Properties, and what other programs add. The menu has Sift's commands
-   only. The rest is the shell's `IContextMenu`, which is not written, and
-   which cannot be tested without a window. With it: a menu on the sidebar
-   and the address bar, and the Menu key. And a place for the folder's whole
-   menu that is always on screen: in a list that fills the window, only
-   *New folder* and *Paste* can be reached with the mouse.
+3. **The rest of Explorer's entries in the right-click menu**: Send to, and
+   what other programs add. *Open with…* and *Properties* are in 1.8.0,
+   because Windows knows those two by name. The rest is the shell's
+   `IContextMenu`, which is not written, and which cannot be tested without
+   a window. With it: a menu on the sidebar and the address bar, and the
+   Menu key. And a place for the folder's whole menu that is always on
+   screen: in a list that fills the window, only *New folder*, *Paste* and
+   *Properties* can be reached with the mouse.
 4. **Undo for rename, copy and move.** A delete can be taken back from the
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.

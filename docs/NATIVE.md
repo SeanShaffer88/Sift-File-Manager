@@ -81,8 +81,10 @@ different. The count is 516 on Linux and 561 on Windows.
 1.8.0 is the number `main` carries now. The setup program is no longer built
 here: it is CrimsonInstall 0.8.0 with `sift.exe` packed into it
 ([The setup program](#the-setup-program), and item 29). The two crates that
-were Sift's own setup program are deleted, with their 69 tests. The count is
-447 on Linux and 493 on Windows.
+were Sift's own setup program are deleted, with their 69 tests. The
+right-click menu has two of Explorer's entries, *Open with…* and *Properties*
+(item 30), which makes 42 commands in the registry. The count is 450 on Linux
+and 498 on Windows.
 
 ## The rules it is built on
 
@@ -227,6 +229,7 @@ claim below about Windows, clippy or the real window comes from CI.
 | The scripts CI runs (PowerShell) | parsed for syntax only | run |
 | clippy | not available | run, warnings are errors |
 | Opening a file, revealing one in Explorer | — | not run: both open windows |
+| Properties, and Open with | type-checked for Windows | Properties is run on Windows: the dialog is opened, seen after the thread that asked for it has ended, and closed. Open with is not run: its window belongs to another program |
 | File operations: the executor and the backend that runs it | run, against real scratch folders | run, on both systems |
 | The Recycle Bin, files on the clipboard, a rename that replaces nothing | type-checked for Windows | run on Windows, against the real ones |
 | A file operation from the command to the disk (`native/tests/end_to_end.rs`) | run; the clipboard and the bin exist only on Windows, and their refusal is what is checked | run on Windows with the real clipboard and bin, and a move between two drives |
@@ -944,6 +947,29 @@ Most of what follows was found by running something rather than by reading it.
     what was given up. What is checked here is what CrimsonInstall does with
     Sift. Whether its window reads well is its own to answer, and one picture
     of it comes back with the log.
+
+30. **Two entries of Explorer's, and a menu taller than its window.** The
+    first person to use Sift expected Explorer's menu, and Sift's had none of
+    what Explorer puts there. Two of those take no more than a word to
+    Windows: *Open with…* and *Properties* are verbs the shell knows by name,
+    as *Open* is. 1.8.0 has both, and `Alt`+`Enter` for the second, which is
+    Explorer's key for it. Two things had to be found out first, and were
+    found out without a person at a window:
+
+    - *Whose thread the dialog is on.* Sift asks the shell from a worker that
+      ends when the shell has answered, and a window dies with its thread. So
+      on the build machine the Properties dialog is opened for real, by a
+      thread that then ends, and is looked for again afterwards. It is still
+      there: Windows puts it on a thread of its own.
+    - *What Windows shows for a file that is gone.* A message box, which on a
+      worker nobody would see or answer. So Sift looks first, and says that
+      the file is missing itself.
+
+    The eleventh entry made a row's menu 330 high, and the smallest window
+    Sift allowed was 300. The test that the menu is whole inside the narrowest
+    window failed, which is what it is for: the last entries would have been
+    off the window, where they cannot be chosen. The window's least height is
+    now 340.
 
 ## What is deliberately not done
 

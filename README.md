@@ -108,7 +108,9 @@ has run it by hand.
 - **What you get.** It browses and opens files and, since 1.3.0, renames,
   copies, moves and deletes them: in 1.3.0 by key only, and since 1.4.0 from a
   right-click menu as well. Since 1.6.0 files can be dragged inside the window
-  and dropped into it from Explorer. Nothing can be dragged out of it.
+  and dropped into it from Explorer. Nothing can be dragged out of it. From
+  1.8.0 the menu has *Open with…* and *Properties* as well, which open
+  Windows' own windows.
 
 **Testers wanted.** 1.6.0's dragging was released without a person having
 dragged anything. If you have a Windows desktop, install it, try it on files

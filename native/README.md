@@ -117,15 +117,15 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 285 on Linux, 289 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 288 on Linux, 292 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
-| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the dialog; and the registry and the Start menu shortcut, which only the setup program built here used ([ROADMAP.md](../ROADMAP.md), at the top) | core, `windows-sys` | 15 on Linux, 63 on Windows |
+| `platform` | shell verbs, the clipboard (text, and lists of files), the Recycle Bin, a rename that replaces nothing, drives and known folders; the dialog; and the registry and the Start menu shortcut, which only the setup program built here used ([ROADMAP.md](../ROADMAP.md), at the top) | core, `windows-sys` | 15 on Linux, 65 on Windows |
 | `render-egui` | drawing a scene, translating input, measuring text | core, `egui` | 56 |
 | `.` (`sift-native`) | the command line, `--dump`, the window, and which backends it is given | core, fs, platform, render-egui, `eframe`; resgen to build | 14 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.8.0: 447 on Linux and 493 on
+Counts are as of 1.8.0: 450 on Linux and 498 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -179,7 +179,7 @@ table, so there is no second way for anything to behave.
 | Find | `Ctrl`+`F` filter this folder · type in the list to jump to a name |
 | Select | arrows, `Home`, `End`, `PageUp`, `PageDown`; with `Shift` to extend · click, `Ctrl`+click, `Shift`+click · `Ctrl`+`A` all · `Ctrl`+`I` invert |
 | Sort | click a column header, or pick a sort from the palette |
-| Files | `Enter` opens with the default program · `Ctrl`+`Shift`+`E` shows the item in Explorer · `Ctrl`+`Shift`+`C` copies its path |
+| Files | `Enter` opens with the default program · `Ctrl`+`Shift`+`E` shows the item in Explorer · `Ctrl`+`Shift`+`C` copies its path · `Alt`+`Enter` shows its Properties (1.8.0) |
 | Change | `F2` rename · `Ctrl`+`Shift`+`N` new folder · `Del` to the Recycle Bin · `Ctrl`+`C` copy · `Ctrl`+`X` cut · `Ctrl`+`V` paste here · `Esc` or the **Stop** button stops a copy or a move |
 | View | `Ctrl`+`H` hidden files · `Ctrl`+`K` or `Ctrl`+`Shift`+`P` command palette · `F12` diagnostics |
 | Leave | `Esc` backs out one layer at a time · `Ctrl`+`Q` quits |
@@ -193,7 +193,10 @@ they are built to rules under which a mistake costs little.
 folder for *Open*, *Show in Explorer*, *Cut*, *Copy*, *Copy path*, *Rename*
 and *Delete to the Recycle Bin*. Right-click the empty part of the list for
 *New folder*, *Paste*, *Refresh*, *Select all*, *Show or hide hidden files*,
-and the folder's own *Show in Explorer* and *Copy path*. A list that fills
+and the folder's own *Show in Explorer* and *Copy path*. Since 1.8.0 both
+menus end with *Properties*, and a file's has *Open with…* under *Open*.
+Those two are Windows' own: Sift asks, and Windows opens its dialog or its
+list of programs. A list that fills
 the window has no empty part, so since 1.6.0 the menu of a
 row ends with *New folder* and *Paste into …*, which names the folder on
 screen: Explorer's *Paste* on a folder pastes into that folder, and Sift's
@@ -293,11 +296,12 @@ In rough order of how soon someone would notice:
   inside the window, and files can be dropped in from Explorer. The rest is
   first on
   the [roadmap](../ROADMAP.md).
-- **The right-click menu has Sift's own commands only.** Explorer's entries
-  are not in it: Open with, Send to, Properties, what other programs add.
-  Those need the shell's `IContextMenu`, which is not written. There is no
-  menu on the sidebar or the address bar, and neither the Menu key nor
-  `Shift`+`F10` opens one.
+- **The right-click menu has Sift's own commands, and two of Explorer's.**
+  *Open with…* and *Properties* are in it since 1.8.0: Windows knows them by
+  name, and is asked. The rest of Explorer's menu is not: Send to, and what
+  other programs add. Those need the shell's `IContextMenu`, which is not
+  written. There is no menu on the sidebar or the address bar, and neither
+  the Menu key nor `Shift`+`F10` opens one.
 - **In a folder that fills the window, most of the folder's own menu cannot
   be reached with the mouse.** It opens on the empty part of the list, and
   such a folder has none. Since 1.6.0 every row's menu has *New folder* and

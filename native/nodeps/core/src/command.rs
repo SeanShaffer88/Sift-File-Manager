@@ -33,7 +33,11 @@ pub enum Command {
     Refresh,
     EditPath,
     Open,
+    /// Let Windows ask which program to open the focused file with.
+    OpenWith,
     Reveal,
+    /// Windows' own Properties, of the focused item or else of this folder.
+    Properties,
     CopyPath,
     /// Make a folder here and start naming it.
     NewFolder,
@@ -149,6 +153,7 @@ pub static REGISTRY: &[CommandSpec] = &[
         &[always(Mods::CTRL, Key::Char('L')), always(Mods::ALT, Key::Char('D'))],
     ),
     spec(Command::Open, "file.open", "Open", "File", &[list(Mods::NONE, Key::Enter)]),
+    spec(Command::OpenWith, "file.open-with", "Open with\u{2026}", "File", &[]),
     spec(
         Command::Reveal,
         "file.reveal",
@@ -156,6 +161,8 @@ pub static REGISTRY: &[CommandSpec] = &[
         "File",
         &[always(Mods::CTRL_SHIFT, Key::Char('E'))],
     ),
+    // Explorer's key for it.
+    spec(Command::Properties, "file.properties", "Properties", "File", &[list(Mods::ALT, Key::Enter)]),
     spec(
         Command::CopyPath,
         "file.copy-path",
@@ -278,7 +285,7 @@ const fn sort_index(k: SortKey) -> usize {
 impl Command {
     /// How many distinct commands exist. The exhaustive `match` in [`Command::index`]
     /// is what keeps this honest: a new variant does not compile until it has a slot.
-    pub const COUNT: usize = 40;
+    pub const COUNT: usize = 42;
 
     /// A dense index, `0..COUNT`, unique per command.
     pub const fn index(self) -> usize {
@@ -289,26 +296,28 @@ impl Command {
             Command::Refresh => 3,
             Command::EditPath => 4,
             Command::Open => 5,
-            Command::Reveal => 6,
-            Command::CopyPath => 7,
-            Command::NewFolder => 8,
-            Command::Rename => 9,
-            Command::Delete => 10,
-            Command::Copy => 11,
-            Command::Cut => 12,
-            Command::Paste => 13,
-            Command::StopOperation => 14,
-            Command::Filter => 15,
-            Command::Palette => 16,
-            Command::Sort(k) => 17 + sort_index(k),
-            Command::ToggleHidden => 22,
-            Command::SelectAll => 23,
-            Command::InvertSelection => 24,
-            Command::Move(m) => 25 + motion_index(m),
-            Command::Extend(m) => 31 + motion_index(m),
-            Command::Cancel => 37,
-            Command::ToggleDiagnostics => 38,
-            Command::Quit => 39,
+            Command::OpenWith => 6,
+            Command::Reveal => 7,
+            Command::Properties => 8,
+            Command::CopyPath => 9,
+            Command::NewFolder => 10,
+            Command::Rename => 11,
+            Command::Delete => 12,
+            Command::Copy => 13,
+            Command::Cut => 14,
+            Command::Paste => 15,
+            Command::StopOperation => 16,
+            Command::Filter => 17,
+            Command::Palette => 18,
+            Command::Sort(k) => 19 + sort_index(k),
+            Command::ToggleHidden => 24,
+            Command::SelectAll => 25,
+            Command::InvertSelection => 26,
+            Command::Move(m) => 27 + motion_index(m),
+            Command::Extend(m) => 33 + motion_index(m),
+            Command::Cancel => 39,
+            Command::ToggleDiagnostics => 40,
+            Command::Quit => 41,
         }
     }
 

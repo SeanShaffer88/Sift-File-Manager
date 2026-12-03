@@ -252,6 +252,45 @@ fn opening_a_file_is_an_effect_and_a_shell_failure_is_reported_not_swallowed() {
 }
 
 #[test]
+fn properties_and_open_with_ask_windows_for_windows_of_its_own() {
+    // Two things Explorer's menu has that Sift has no window for. Each is a
+    // request to the shell about one path, as Open and Show in Explorer are.
+    let mut h = at_w();
+    h.click(Hit::Row(4));
+    assert!(h.app.can(Command::OpenWith) && h.app.can(Command::Properties));
+    let file = Path::new("/w").join("b.txt");
+
+    h.run_command(Command::OpenWith);
+    assert_eq!(h.outbox, vec![Effect::Shell { verb: ShellVerb::OpenWith, path: file.clone() }]);
+    h.outbox.clear();
+    // Explorer's key for it.
+    h.key(Mods::ALT, Key::Enter);
+    assert_eq!(h.outbox, vec![Effect::Shell { verb: ShellVerb::Properties, path: file.clone() }]);
+    h.outbox.clear();
+    assert!(h.at("/w"), "neither goes anywhere");
+    assert_eq!(h.app.mode(), &Mode::Browse, "and neither is a mode of Sift's: the window is Windows' own");
+
+    // A folder is opened by Sift and by nothing else, so there is no program
+    // to choose for one.
+    h.click(Hit::Row(0));
+    assert!(!h.app.can(Command::OpenWith));
+    h.run_command(Command::OpenWith);
+    assert!(h.outbox.is_empty(), "asked for by name, it still does nothing");
+    h.run_command(Command::Properties);
+    assert_eq!(h.outbox, vec![Effect::Shell { verb: ShellVerb::Properties, path: Path::new("/w").join("Docs") }]);
+    h.outbox.clear();
+
+    // What Windows says when it cannot is shown, and says what was asked.
+    h.deliver(Event::ShellDone { verb: ShellVerb::Properties, path: file.clone(), result: Err(ShellError::NotFound) });
+    let status = h.app.status().expect("the failure is shown");
+    assert_eq!(status.level, Level::Error);
+    assert_eq!(status.text, format!("Could not show the properties of b.txt: {}", ShellError::NotFound));
+    h.deliver(Event::ShellDone { verb: ShellVerb::OpenWith, path: file, result: Err(ShellError::AccessDenied) });
+    let status = h.app.status().expect("and so is this one");
+    assert_eq!(status.text, format!("Could not choose a program for b.txt: {}", ShellError::AccessDenied));
+}
+
+#[test]
 fn a_double_click_opens_and_two_slow_clicks_do_not() {
     let mut h = at_w();
     h.click(Hit::Row(1));

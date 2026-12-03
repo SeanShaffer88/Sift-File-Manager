@@ -6,7 +6,7 @@ success until somebody asked what it was computed from, or tried it.
 
 It was a section of the README until 1.7.0, and it will grow. Findings about
 the native shell are in [NATIVE.md](NATIVE.md), under *What was found along the
-way*: there are twenty-nine of those, and the best of them is that Windows
+way*: there are thirty of those, and the best of them is that Windows
 deletes a file for good after saying it will recycle it.
 
 - [By measuring](#by-measuring): 1.0.0

@@ -711,8 +711,93 @@ mod on_windows {
     #[test]
     fn a_path_with_a_nul_never_reaches_the_shell() {
         let path = PathBuf::from("C:\\Windows\0\\..\\elsewhere");
-        assert_eq!(Native.shell(ShellVerb::Open, &path), Err(ShellError::InvalidPath));
-        assert_eq!(Native.shell(ShellVerb::Reveal, &path), Err(ShellError::InvalidPath));
+        for verb in [ShellVerb::Open, ShellVerb::Reveal, ShellVerb::OpenWith, ShellVerb::Properties] {
+            assert_eq!(Native.shell(verb, &path), Err(ShellError::InvalidPath), "{verb:?}");
+        }
+    }
+
+    #[test]
+    fn properties_and_open_with_of_something_that_is_not_there_are_not_found_and_show_nothing() {
+        // Both verbs are allowed their windows, and the window Windows shows
+        // for a file that is not there is a message box. Nobody would answer
+        // it here, and this test would never end: that it ends is the test.
+        assert_eq!(Native.shell(ShellVerb::Properties, &missing()), Err(ShellError::NotFound));
+        assert_eq!(Native.shell(ShellVerb::OpenWith, &missing()), Err(ShellError::NotFound));
+    }
+
+    /// What Windows PowerShell prints for `script`, trimmed.
+    fn powershell(script: &str) -> String {
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .output()
+            .expect("Windows PowerShell is part of Windows");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn properties_opens_windows_own_dialog_and_it_outlives_the_thread_that_asked() {
+        // The dialog is Windows', shown in this process. The application asks
+        // from a worker that ends as soon as the shell has answered, and a
+        // window dies with the thread it belongs to: so what has to be seen is
+        // that the dialog is there after that thread has gone. A program
+        // outside this one is asked, because looking for a window from here
+        // would take `unsafe`, which this crate keeps in one file.
+        //
+        // It needs a desktop to open on, and leaves a dialog open if it fails
+        // part of the way. So it runs on GitHub's build machines, where there
+        // is one and the machine is discarded; anywhere else it says so.
+        if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+            eprintln!("SKIPPED: the Properties dialog is opened for real only on a CI machine");
+            return;
+        }
+        let name = format!("sift-properties-{}.txt", std::process::id());
+        let file = std::env::temp_dir().join(&name);
+        std::fs::write(&file, b"what the dialog is about").expect("a file to ask about");
+        let title = format!("{name} Properties");
+        let me = std::process::id();
+        let seen = || powershell(&format!("(Get-Process -Id {me}).MainWindowTitle"));
+
+        assert_eq!(seen(), "", "this process has no window before it asks");
+        let asked = {
+            let file = file.clone();
+            std::thread::spawn(move || Native.shell(ShellVerb::Properties, &file))
+        };
+        let mut found = String::new();
+        for _ in 0..40 {
+            found = seen();
+            if found == title {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        assert_eq!(found, title, "the dialog Windows opened, by its title");
+
+        // The thread that asked has answered and ended, or is about to.
+        let mut ended = asked.is_finished();
+        for _ in 0..20 {
+            if ended {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            ended = asked.is_finished();
+        }
+        assert!(ended, "the request returns once the dialog is up; it does not wait for it to be closed");
+        assert_eq!(asked.join().expect("the request did not panic"), Ok(()));
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!(seen(), title, "and the dialog is still there after the thread that asked for it has gone");
+
+        // Closed the way its Close button closes it.
+        let _ = powershell(&format!("[void](Get-Process -Id {me}).CloseMainWindow()"));
+        let mut left = seen();
+        for _ in 0..20 {
+            if left.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            left = seen();
+        }
+        assert_eq!(left, "", "the dialog closes when asked to");
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

@@ -15,16 +15,18 @@ use sift_core::entry::Entry;
 use sift_core::geom::{Point, Rect};
 use sift_core::input::{InputEvent, Key, Mods, PointerButton};
 use sift_core::ops::Request;
-use sift_core::ports::{ClipboardFiles, Trashed};
+use sift_core::ports::{ClipboardFiles, ShellVerb, Trashed};
 use sift_core::scene::Hit;
 use sift_core::state::{Effect, Event, Mode, NEW_FOLDER};
 use sift_core::view::SortKey;
 use std::path::PathBuf;
 use support::{sample_fs, FakeFs, Harness};
 
-/// What a row offers in `/w`. The last two are about the folder.
-const ROW_TITLES: [&str; 9] = [
+/// What a row offers in `/w`. New folder and Paste are about the folder; the
+/// last, as in Explorer, is about the row again.
+const ROW_TITLES: [&str; 11] = [
     "Open",
+    "Open with\u{2026}",
     "Show in Explorer",
     "Cut",
     "Copy",
@@ -33,8 +35,9 @@ const ROW_TITLES: [&str; 9] = [
     "Delete to the Recycle Bin",
     "New folder",
     "Paste into w",
+    "Properties",
 ];
-const FOLDER_TITLES: [&str; 7] = [
+const FOLDER_TITLES: [&str; 8] = [
     "New folder",
     "Paste",
     "Refresh",
@@ -42,7 +45,13 @@ const FOLDER_TITLES: [&str; 7] = [
     "Show or hide hidden files",
     "Show in Explorer",
     "Copy path",
+    "Properties",
 ];
+
+/// The entry of a row's menu that pastes, which names the folder on screen.
+fn paste_entry(h: &Harness) -> String {
+    offered(h).into_iter().find(|t| t.starts_with("Paste into ")).expect("a row's menu can paste")
+}
 
 /// `/w` shows, in order: Docs, src, a2.rs, a10.rs, b.txt, notes.md.
 fn at_w() -> Harness {
@@ -124,7 +133,7 @@ fn a_right_click_on_a_row_selects_it_and_offers_what_can_be_done_with_it() {
     assert_eq!(offered(&h), ROW_TITLES);
     assert_eq!(highlight(&h), None, "it opens with its corner at the pointer and nothing chosen");
     assert!(h.outbox.is_empty(), "opening a menu asks the outside for nothing");
-    assert!(h.app.snapshot().contains("(9 entries)\n"), "{}", h.app.snapshot());
+    assert!(h.app.snapshot().contains("(11 entries)\n"), "{}", h.app.snapshot());
 }
 
 #[test]
@@ -132,7 +141,7 @@ fn the_menu_is_drawn_with_every_title_and_the_key_that_does_the_same() {
     let mut h = at_w();
     right_click(&mut h, Hit::Row(3));
     let texts = h.frame();
-    let keys = ["Enter", "Ctrl+X", "Ctrl+C", "Ctrl+Shift+C", "F2", "Del", "Ctrl+Shift+N", "Ctrl+V"];
+    let keys = ["Enter", "Ctrl+X", "Ctrl+C", "Ctrl+Shift+C", "F2", "Del", "Ctrl+Shift+N", "Ctrl+V", "Alt+Enter"];
     for expected in ROW_TITLES.iter().chain(&keys) {
         assert!(texts.iter().any(|t| t == expected), "{expected:?} is missing from {texts:?}");
     }
@@ -188,6 +197,45 @@ fn a_right_click_on_the_empty_part_of_the_list_is_about_the_folder() {
 }
 
 #[test]
+fn properties_is_about_the_row_in_a_rows_menu_and_about_the_folder_in_the_folders() {
+    let mut h = at_w();
+    right_click(&mut h, Hit::Row(3));
+    choose(&mut h, "Properties");
+    assert!(!is_open(&h));
+    assert_eq!(asked(&mut h), vec![Effect::Shell { verb: ShellVerb::Properties, path: p("/w").join("a10.rs") }]);
+
+    // Where nothing was pointed at, it is the folder's.
+    let pos = below_the_rows(&h);
+    right_click_at(&mut h, pos);
+    choose(&mut h, "Properties");
+    assert!(!is_open(&h));
+    assert_eq!(asked(&mut h), vec![Effect::Shell { verb: ShellVerb::Properties, path: p("/w") }]);
+}
+
+#[test]
+fn open_with_is_offered_for_a_file_and_greyed_for_a_folder() {
+    let mut h = at_w();
+    right_click(&mut h, Hit::Row(0));
+    assert_eq!(h.selected(), v(&["Docs"]));
+    assert!(!h.app.can(Command::OpenWith), "there is no program to choose for a folder");
+    choose(&mut h, "Open with\u{2026}");
+    assert!(is_open(&h), "a greyed entry does nothing, and the menu stays");
+    assert!(h.outbox.is_empty());
+    // The arrows pass it by, as they pass anything greyed: down from Open is
+    // Show in Explorer.
+    h.press(Key::Down);
+    h.press(Key::Down);
+    assert_eq!(highlight(&h), Some(entry(&h, "Show in Explorer")));
+    h.press(Key::Escape);
+
+    right_click(&mut h, Hit::Row(3));
+    assert_eq!(h.selected(), v(&["a10.rs"]));
+    choose(&mut h, "Open with\u{2026}");
+    assert!(!is_open(&h));
+    assert_eq!(asked(&mut h), vec![Effect::Shell { verb: ShellVerb::OpenWith, path: p("/w").join("a10.rs") }]);
+}
+
+#[test]
 fn a_folder_that_fills_the_window_has_no_empty_part_and_a_row_offers_what_the_folder_needs() {
     // The first picture of the menu on a real screen was of a home folder with
     // more rows than the window had room for. The folder's own menu is on the
@@ -204,7 +252,7 @@ fn a_folder_that_fills_the_window_has_no_empty_part_and_a_row_offers_what_the_fo
     }
 
     right_click(&mut h, Hit::Row(5));
-    assert_eq!(offered(&h)[7..], ["New folder", "Paste into long"]);
+    assert_eq!(offered(&h)[8..], ["New folder", "Paste into long", "Properties"]);
     choose(&mut h, "New folder");
     assert!(!is_open(&h));
     match asked(&mut h).as_slice() {
@@ -250,7 +298,7 @@ fn a_long_folder_name_is_cut_short_in_the_entry_that_names_it() {
     fs.dir(&format!("/{long}"), vec![Entry::file("one.txt", Some(1), None)]);
     let mut h = Harness::start(fs, &format!("/{long}"));
     right_click(&mut h, Hit::Row(0));
-    let label = offered(&h).pop().expect("the menu has entries");
+    let label = paste_entry(&h);
     assert_eq!(label, format!("Paste into {}\u{2026}", &long[..23]));
     assert_eq!(label.chars().count(), "Paste into ".len() + 24);
     // And it is drawn whole: the menu is as wide as it needs.
@@ -260,7 +308,7 @@ fn a_long_folder_name_is_cut_short_in_the_entry_that_names_it() {
     // A name that fits is given whole.
     let mut h = Harness::start(sample_fs(), "/w/Docs");
     right_click(&mut h, Hit::Row(0));
-    assert_eq!(offered(&h).pop().as_deref(), Some("Paste into Docs"));
+    assert_eq!(paste_entry(&h), "Paste into Docs");
 }
 
 #[test]
@@ -483,17 +531,18 @@ fn the_arrows_walk_the_entries_that_can_be_chosen_and_enter_chooses_one() {
         h.press(Key::Down);
         seen.push(highlight(&h).expect("an arrow chooses something"));
     }
-    assert_eq!(seen, vec![0, 1, 2, 4, 5, 6, 0], "down from nothing is the first; the greyed one is passed over; the end wraps");
+    assert_eq!(seen, vec![0, 1, 2, 4, 5, 6, 7, 0], "down from nothing is the first; the greyed one is passed over; the end wraps");
     assert!(!seen.contains(&select_all));
 
     h.press(Key::Up);
-    assert_eq!(highlight(&h), Some(6), "up from the first is the last");
+    assert_eq!(highlight(&h), Some(7), "up from the first is the last");
+    h.press(Key::Up);
     h.press(Key::Up);
     h.press(Key::Up);
     h.press(Key::Up);
     assert_eq!(highlight(&h), Some(2), "and up passes over it too");
     h.press(Key::End);
-    assert_eq!(highlight(&h), Some(6));
+    assert_eq!(highlight(&h), Some(7));
     h.press(Key::Home);
     assert_eq!(highlight(&h), Some(0));
 
@@ -580,7 +629,7 @@ fn an_entry_that_cannot_be_chosen_is_greyed_does_nothing_when_clicked_and_comes_
     h.accept_input(InputEvent::PointerMove { pos });
     assert_eq!(highlight(&h), None);
     h.press(Key::End);
-    assert_eq!(highlight(&h), Some(entry(&h, "Copy path")), "the last that can be chosen");
+    assert_eq!(highlight(&h), Some(entry(&h, "Properties")), "the last that can be chosen");
 
     // The delete ends, and `a2.rs` is gone from the disk. The list waits for
     // the menu, as it waits for a name being typed: the rows under an open
@@ -649,10 +698,14 @@ fn it_opens_at_the_pointer_and_is_moved_back_to_stay_inside_the_window() {
     assert_eq!((panel.right(), panel.bottom()), (corner.x.round(), corner.y.round()));
     assert!(!matches!(h.hits.at(corner), Some(Hit::MenuItem(_))), "{:?}", h.hits.at(corner));
 
-    // The narrowest window Sift allows. The menu has room neither below the
-    // pointer nor above it, and is moved until all of it is inside.
+    // The narrowest window Sift allows (MIN_WINDOW in native/src/main.rs). The
+    // menu has room neither below the pointer nor above it, and is moved until
+    // all of it is inside. The window is this tall because of this menu: when
+    // a row's menu went from nine entries to eleven in 1.8.0 it no longer
+    // fitted the 300 the window could be shrunk to, and an entry that is off
+    // the window cannot be chosen. Whoever adds a twelfth meets this line.
     h.press(Key::Escape);
-    h.resize(420.0, 300.0);
+    h.resize(420.0, 340.0);
     let small = h.app.metrics().window;
     let rows = h.app.metrics().rows;
     right_click_at(&mut h, Point::new(rows.right() - 3.0, rows.bottom() - 3.0));
