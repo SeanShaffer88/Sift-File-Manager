@@ -136,9 +136,86 @@ test('a cancel in the middle of a folder leaves whole files only, and says it wa
       const size = (await fsp.stat(path.join(dest, 'tree', name))).size;
       assert.equal(size, each, `${name} is ${size} bytes of ${each}: a part of a file was left`);
     }
-    // What a cancelled folder leaves is not in the undo history: the step
-    // that would remove it is written when the whole folder has landed.
-    assert.equal(box.db.prepare('SELECT COUNT(*) n FROM undo_step').get().n, 0);
+    // What a cancelled folder leaves is in the undo history. Until 1.6.1 the
+    // step that removes a copy was written only when the whole folder had
+    // landed, so a part of a folder was left with nothing to take it back.
+    const steps = box.db.prepare('SELECT kind, payload FROM undo_step WHERE op_id = ?').all(r.op.id);
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0].kind, 'remove');
+    assert.equal(JSON.parse(steps[0].payload).partial, true, 'and it says that what it removes is a part');
+    const undo = await ops.undo(r.op.id);
+    assert.equal(undo.fully_undone, true);
+    await assert.rejects(fsp.access(path.join(dest, 'tree')), 'undo takes the part of the folder away');
+    assert.equal((await fsp.readdir(path.join(box.root, 'tree'))).length, count, 'and leaves the original alone');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+// A copy that fails is treated as a cancelled one is: what did not arrive
+// whole is not left under the file's own name.
+function failOn(ops, name, how) {
+  const real = ops._streamCopy.bind(ops);
+  ops._streamCopy = async (src, target, ...rest) => {
+    if (path.basename(src) !== name) return real(src, target, ...rest);
+    return how(src, target, () => real(src, target, ...rest));
+  };
+}
+const halfThenError = async (_src, target) => {
+  await fsp.writeFile(target, 'the first half');
+  throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+};
+
+test('a copy that fails in the middle of a file leaves no part of it', async () => {
+  const { box, ops } = await engineFor('fail-file');
+  try {
+    const src = await box.write('a/report.bin', 'the whole of it');
+    const dest = path.join(box.root, 'b');
+    await fsp.mkdir(dest);
+    failOn(ops, 'report.bin', halfThenError);
+    const op = await ops.submit({ kind: 'copy', sources: [src], dest });
+    assert.equal(op.status, 'failed');
+    assert.match(op.error, /EIO/);
+    assert.deepEqual(await fsp.readdir(dest), [], 'until 1.6.1 the first half stayed, named as the file');
+    assert.equal(box.db.prepare('SELECT COUNT(*) n FROM undo_step WHERE op_id = ?').get(op.id).n, 0, 'nothing is left, so there is nothing to undo');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('a copy that fails in the middle of a folder leaves whole files, and a way to take them back', async () => {
+  const { box, ops } = await engineFor('fail-tree');
+  try {
+    for (const n of ['a.bin', 'b.bin', 'c.bin', 'd.bin', 'e.bin', 'f.bin']) await box.write(`tree/${n}`, `all of ${n}`);
+    const dest = path.join(box.root, 'out');
+    await fsp.mkdir(dest);
+    failOn(ops, 'd.bin', halfThenError);
+    const op = await ops.submit({ kind: 'copy', sources: [path.join(box.root, 'tree')], dest });
+    assert.equal(op.status, 'failed');
+    const landed = await fsp.readdir(path.join(dest, 'tree'));
+    assert.ok(!landed.includes('d.bin'), 'the file that failed is not there in part');
+    for (const n of landed) assert.equal(await fsp.readFile(path.join(dest, 'tree', n), 'utf8'), `all of ${n}`);
+    const undo = await ops.undo(op.id);
+    assert.equal(undo.fully_undone, true);
+    assert.deepEqual(await fsp.readdir(dest), [], 'undo removes what the failed copy left');
+  } finally {
+    await box.cleanup();
+  }
+});
+
+test('a copy that does not verify is not left under the file\'s name', async () => {
+  const { box, ops } = await engineFor('fail-verify');
+  try {
+    const src = await box.write('a/ledger.bin', 'one two three');
+    const dest = path.join(box.root, 'b');
+    await fsp.mkdir(dest);
+    // The copy lands whole and wrong: the same length, other bytes.
+    failOn(ops, 'ledger.bin', async (_src, target) => fsp.writeFile(target, 'one two thrie'));
+    const op = await ops.submit({ kind: 'copy', sources: [src], dest, options: { verify: true } });
+    assert.equal(op.status, 'failed');
+    assert.match(op.error, /verification failed/);
+    assert.deepEqual(await fsp.readdir(dest), [], 'a copy known to be wrong is removed');
+    assert.equal(await fsp.readFile(src, 'utf8'), 'one two three');
   } finally {
     await box.cleanup();
   }

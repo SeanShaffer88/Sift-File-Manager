@@ -16,6 +16,7 @@ import { openDb, normKey, allTags, ensureTag, tagPathOf, tagsForPath, folderColo
 import { OperationEngine } from './lib/ops.mjs';
 import { WorkerPool, scanWorkerPath, indexerWorkerPath, searchWorkerPath } from './workers/pool.mjs';
 import { writeTags, readTags, portabilityInfo } from './lib/ads.mjs';
+import { reconcile, adoptOne, deleteTag, colorsOf, under } from './lib/tagsync.mjs';
 import { SUPPORTED_FORMATS, canExtract } from './lib/extract.mjs';
 import { isInside, resolveInside, humanBytes } from './lib/util.mjs';
 import { SearchEngine } from './lib/search.mjs';
@@ -79,6 +80,66 @@ async function runSync(reason) {
   }
 }
 
+// Tags are read back from the files: when Sift starts, every few minutes, and
+// soon after the folder on screen changes. One pass at a time, off this thread
+// (lib/tagsync.mjs). SIFT_TAG_SYNC_MS=0 leaves only the pass somebody asks for.
+const TAG_SYNC_MS = Math.max(0, Number(process.env.SIFT_TAG_SYNC_MS ?? 120000) || 0);
+const tagSync = { last: null, running: null, timer: null, soon: null, every_ms: TAG_SYNC_MS };
+
+/** The recycle area, when it lies inside the root: not a place to read tags from. */
+function tagSyncSkip() {
+  return isInside(ROOT, ops.trashDir) ? [ops.trashDir] : [];
+}
+
+function runTagSync(reason, { forget = false } = {}) {
+  if (tagSync.running) return tagSync.running;
+  tagSync.running = (async () => {
+    try {
+      const r = await reconcile({ db, root: ROOT, skip: tagSyncSkip(), forget });
+      tagSync.last = { ...r, reason };
+      if (r.adopted || r.repaired || r.forgotten) {
+        pushLog(
+          `tags (${reason}): ${r.adopted} file(s) read back, ${r.repaired} given their copy again` +
+            (r.forgotten ? `, ${r.forgotten} record(s) of missing files forgotten` : '') +
+            ` in ${r.ms} ms`
+        );
+      }
+      return tagSync.last;
+    } catch (e) {
+      tagSync.last = { ok: false, reason, error: String(e?.message || e), at: Date.now() };
+      pushLog(`tags could not be read back: ${e.message}`);
+      return tagSync.last;
+    } finally {
+      tagSync.running = null;
+    }
+  })();
+  return tagSync.running;
+}
+
+function tagSyncSoon(ms = 1500) {
+  if (!TAG_SYNC_MS) return;
+  if (tagSync.soon) clearTimeout(tagSync.soon);
+  tagSync.soon = setTimeout(() => {
+    tagSync.soon = null;
+    runTagSync('folder changed');
+  }, ms);
+  tagSync.soon.unref?.();
+}
+
+function startTagSync() {
+  if (!TAG_SYNC_MS) return;
+  runTagSync('start');
+  tagSync.timer = setInterval(() => runTagSync('timer'), TAG_SYNC_MS);
+  tagSync.timer.unref?.();
+}
+
+function stopTagSync() {
+  if (tagSync.timer) clearInterval(tagSync.timer);
+  if (tagSync.soon) clearTimeout(tagSync.soon);
+  tagSync.timer = null;
+  tagSync.soon = null;
+}
+
 watcher.on('mode', (m) => {
   watchState.mode = m.mode;
   watchState.detail = m.detail;
@@ -87,6 +148,9 @@ watcher.on('mode', (m) => {
 watcher.on('poll', () => runSync('poll'));
 watcher.on('dirchange', ({ file, dir }) => {
   const full = path.join(dir, file);
+  // Something arrived in, or left, the folder on screen. If it carries tags
+  // the database does not know, they should be on screen soon.
+  tagSyncSoon();
   (async () => {
     try {
       await fsp.access(full);
@@ -206,12 +270,91 @@ async function readBody(req) {
  * The client speaks root-relative paths ("/Clients/Acme"), which is what `rel`
  * emits, so a leading slash means "inside the root", never "/" on the host.
  */
-function safe(p) {
+function lexical(p) {
   const s = String(p ?? '');
   const hostAbs = path.isAbsolute(s) && isInside(ROOT, path.normalize(s));
   const abs = hostAbs ? path.normalize(s) : resolveInside(ROOT, s.replace(/^\/+/, ''));
   if (!isInside(ROOT, abs)) throw Object.assign(new Error('path outside workspace'), { status: 403 });
   return abs;
+}
+
+// Where a path leads, and not only how it is written. Until 1.6.1 the check
+// was on the spelling alone, so a link inside the root that pointed outside it
+// was a door: `/link/anything` is spelt inside the root and is not in it.
+//
+// The real root is asked for once it exists and remembered while it stays put.
+let rootReal = null;
+function realRoot() {
+  if (rootReal) return rootReal;
+  try {
+    rootReal = fs.realpathSync.native(ROOT);
+  } catch {
+    return ROOT; // not made yet: nothing can be reached through it either
+  }
+  return rootReal;
+}
+
+const outside = () =>
+  Object.assign(new Error('that path leads outside the folder Sift manages, through a link'), { status: 403 });
+
+/**
+ * The real place of the nearest part of `abs` that exists, with what does not
+ * exist yet put back on the end. A link that leads nowhere is refused: writing
+ * to it would make a file wherever it points.
+ */
+function realOf(abs) {
+  const tail = [];
+  let cur = abs;
+  for (;;) {
+    try {
+      const real = fs.realpathSync.native(cur);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw outside();
+      let dangling = false;
+      try {
+        dangling = fs.lstatSync(cur).isSymbolicLink();
+      } catch {
+        /* it is simply not there */
+      }
+      if (dangling) throw outside();
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+/**
+ * A path that will be read, listed or written through: all of it must lead
+ * inside the root.
+ */
+function safe(p) {
+  const abs = lexical(p);
+  if (!isInside(realRoot(), realOf(abs))) throw outside();
+  return abs;
+}
+
+/**
+ * A path that names an entry to act on: rename it, move it, delete it, copy
+ * it. The folder it is in must be inside the root. The entry itself may be a
+ * link to anywhere, because those act on the link and not on what it points at.
+ */
+function safeEntry(p) {
+  const abs = lexical(p);
+  if (normKey(abs) === normKey(ROOT)) return abs;
+  if (!isInside(realRoot(), realOf(path.dirname(abs)))) throw outside();
+  return abs;
+}
+
+/** A new name for something, which is a name and not a path. */
+function safeName(value) {
+  const name = String(value ?? '').trim();
+  if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
+    throw Object.assign(new Error('a name cannot be empty, or hold a slash'), { status: 400 });
+  }
+  return name;
 }
 
 function rel(p) {
@@ -293,16 +436,21 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 route('GET', '/api/list', async (q) => {
   const dir = safe(q.path || '/');
   const t0 = performance.now();
+  // Names that begin with a dot are left out unless the setting says to show
+  // them. `hidden=1` asks for them this once, whatever the setting.
+  const showHidden = q.hidden === '1' || getSetting(db, 'show_hidden', false) === true;
   const out = await scanPool.call('list', {
     dir,
     metaFile: DB_FILE,
     withMeta: q.meta !== '0',
     eager: q.eager !== '0',
+    showHidden,
   });
   if (!out.ok) throw Object.assign(new Error(`cannot open folder (${out.error})`), { status: 400 });
   // Watch the folder the user is actually looking at, so the listing stays live.
   out.watch = watcher.watchDir(dir);
   out.rel = rel(dir);
+  out.show_hidden = showHidden;
   out.breadcrumbs = (out.ancestry || []).map((a) => ({ name: a.name, path: a.path, rel: rel(a.path) }));
   out.wall_ms = round(performance.now() - t0);
   out.tags = allTags(db);
@@ -316,13 +464,15 @@ route('GET', '/api/list', async (q) => {
 // skipped eager stats because the folder was too big to afford them).
 route('POST', '/api/stat/many', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).slice(0, 400).map(safe);
+  // Each is looked at, not through: a link that points outside the root is
+  // still a row in the list.
+  const paths = (body.paths || []).slice(0, 400).map(safeEntry);
   return scanPool.call('statMany', { paths });
 });
 
 route('GET', '/api/tree', async (q) => {
   const dir = safe(q.path || '/');
-  const out = await scanPool.call('tree', { dir });
+  const out = await scanPool.call('tree', { dir, showHidden: getSetting(db, 'show_hidden', false) === true });
   out.children = (out.children || []).map((c) => {
     const col = folderColorFor(db, c.path);
     const tl = tagsForPath(db, c.path);
@@ -355,7 +505,9 @@ route('GET', '/api/file', async (q, req, res) => {
     text: text.slice(0, 200_000),
     truncated: text.length > 200_000,
     ext,
-    tags: tagsForPath(db, p).map((t) => ({ ...t, path: tagPathOf(db, t.id) })),
+    // A file being looked at is read on the spot: if it carries tags the
+    // database has no record of, the record is made before the answer is.
+    tags: ((await adoptOne(db, p)), tagsForPath(db, p)).map((t) => ({ ...t, path: tagPathOf(db, t.id) })),
     color: folderColorFor(db, path.dirname(p)),
     ads: await readTags(p).catch(() => null),
   };
@@ -386,9 +538,21 @@ route('POST', '/api/tags', async (q, req) => {
 });
 
 route('DELETE', '/api/tags/:id', async (q) => {
-  db.prepare('DELETE FROM tag WHERE id=?').run(Number(q.id));
-  return { ok: true, tags: allTags(db) };
+  // The files that carried it are written again without it. Otherwise the next
+  // time tags are read back from files, the tag would be back.
+  const r = await deleteTag(db, Number(q.id));
+  return { ok: true, files: r.files || 0, tags: allTags(db) };
 });
+
+// Tags read back from the files, now. `forget` also deletes the records of
+// files that are not there, which nothing does unasked.
+route('POST', '/api/tags/reconcile', async (q, req) => {
+  const body = await readBody(req);
+  if (tagSync.running) await tagSync.running;
+  const r = await runTagSync(body.forget ? 'asked, forgetting' : 'asked', { forget: !!body.forget });
+  return { ...r, tags: allTags(db) };
+});
+route('GET', '/api/tags/sync', async () => ({ last: tagSync.last, running: !!tagSync.running, every_ms: TAG_SYNC_MS }));
 
 route('POST', '/api/tags/color', async (q, req) => {
   const body = await readBody(req);
@@ -397,12 +561,21 @@ route('POST', '/api/tags/color', async (q, req) => {
 });
 
 route('GET', '/api/tags/assignments', async () => {
+  // Under this root only. The database keeps absolute paths, so it can hold
+  // another root's files; and a deleted file's tags are with it in the
+  // recycle area, which is not a place a list of tagged files should show.
+  const [lo, hi] = under(normKey(ROOT));
+  const trash = tagSyncSkip().map((t) => under(normKey(t)));
   const rows = db
     .prepare(
       `SELECT a.path_key, a.portable, t.id, t.name, t.color, t.parent_id
-         FROM tag_assign a JOIN tag t ON t.id=a.tag_id ORDER BY a.assigned_at DESC LIMIT 500`
+         FROM tag_assign a JOIN tag t ON t.id=a.tag_id
+        WHERE a.path_key >= ? AND a.path_key < ?
+        ORDER BY a.assigned_at DESC LIMIT 2000`
     )
-    .all();
+    .all(lo, hi)
+    .filter((r) => !trash.some(([a, b]) => r.path_key >= a && r.path_key < b))
+    .slice(0, 500);
   return { assignments: rows.map((r) => ({ ...r, path: rel(r.path_key), tag_path: tagPathOf(db, r.id) })) };
 });
 
@@ -428,7 +601,7 @@ route('POST', '/api/tags/assign', async (q, req) => {
   // Mirror the assignment into the file's own metadata stream so it travels with
   // the file; record whether that succeeded so the UI can be honest about it.
   const current = tagsForPath(db, target).map((t) => tagPathOf(db, t.id));
-  const w = await writeTags(target, current);
+  const w = await writeTags(target, current, colorsOf(db, current));
   portable = w.ok;
   portableVia = w.via;
   portableNote = w.reason;
@@ -597,17 +770,31 @@ route('POST', '/api/index/exclude', async (q, req) => {
 });
 
 // --- file operations -------------------------------------------------------
+// What an operation is given. Its sources are entries: a link is renamed,
+// moved, deleted or copied as a link. Its destination is a folder that will be
+// written into, and all of that must be inside the root. A rename's
+// destination is neither: it is the new name.
+//
+// Until 1.6.1 the new name went through the same check as a path, came out as
+// a path in the root, and the engine, handed a whole path, moved the file
+// there. Renaming a file in any folder but the top one took it to the top
+// folder. The page then showed the folder it had been in, without it, and
+// said "Renamed".
+function opArgs(body) {
+  const sources = (body.sources || []).map(safeEntry);
+  if (body.kind === 'rename') return { sources, dest: safeName(body.dest) };
+  return { sources, dest: body.dest ? safe(body.dest) : null };
+}
+
 route('POST', '/api/ops/preview', async (q, req) => {
   const body = await readBody(req);
-  const sources = (body.sources || []).map(safe);
-  const dest = body.dest ? safe(body.dest) : null;
+  const { sources, dest } = opArgs(body);
   return ops.preview({ kind: body.kind, sources, dest });
 });
 
 route('POST', '/api/ops', async (q, req) => {
   const body = await readBody(req);
-  const sources = (body.sources || []).map(safe);
-  const dest = body.dest ? safe(body.dest) : null;
+  const { sources, dest } = opArgs(body);
   // Refuse to start a job that would overwrite silently.
   if (body.kind !== 'mkdir' && body.kind !== 'rename') {
     for (const s of sources) {
@@ -634,6 +821,17 @@ route('GET', '/api/ops/history', async (q) => ({
 route('POST', '/api/ops/:id/cancel', async (q) => ops.cancel(Number(q.id)));
 route('POST', '/api/ops/pause', async () => ops.pause());
 route('POST', '/api/ops/resume', async () => ops.resume());
+
+// --- the recycle area ------------------------------------------------------
+// What is in it, and emptying it. Nothing empties it unasked.
+route('GET', '/api/trash', async () => ops.trashInfo());
+route('POST', '/api/trash/empty', async (q, req) => {
+  const body = await readBody(req);
+  const days = Number(body.older_than_days);
+  const r = await ops.emptyTrash({ olderThanMs: Number.isFinite(days) && days > 0 ? days * 86400000 : 0 });
+  pushLog(`recycle area emptied: ${r.removed} deletion(s), ${humanBytes(r.bytes)}` + (r.kept ? `, ${r.kept} kept` : ''));
+  return r;
+});
 
 // --- undo ------------------------------------------------------------------
 route('GET', '/api/undo', async () => ({ history: ops.undoHistory(30) }));
@@ -720,13 +918,13 @@ route('POST', '/api/archive/create', async (q, req) => {
 // --- bulk rename + redo ---------------------------------------------------------
 route('POST', '/api/bulk-rename/preview', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).map(safe);
+  const paths = (body.paths || []).map(safeEntry);
   const plan = planBulkRename(paths, body);
   return { plan: plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
 });
 route('POST', '/api/bulk-rename', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).map(safe);
+  const paths = (body.paths || []).map(safeEntry);
   const out = await executeBulkRename(ops, paths, body);
   return { results: out.ops, plan: out.plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
 });
@@ -942,6 +1140,7 @@ export async function startServer() {
     await ensureWorkspace();
     await ops.init();
     watcher.start();
+    startTagSync();
   } catch (e) {
     server.close();
     throw e;
@@ -958,6 +1157,8 @@ export async function startServer() {
     } catch {
       /* already stopped */
     }
+    stopTagSync();
+    await tagSync.running?.catch(() => {});
     await Promise.allSettled([scanPool.close(), searchPool.close()]);
     try {
       indexWorker?.terminate();
@@ -1061,6 +1262,7 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
         console.log('\nshutting down…');
         s.close();
         watcher.stopAll();
+        stopTagSync();
         await Promise.allSettled([scanPool.close(), searchPool.close(), indexWorker?.terminate()]);
         try {
           db.close();
