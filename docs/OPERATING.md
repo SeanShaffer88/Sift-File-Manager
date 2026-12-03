@@ -12,6 +12,7 @@ something was not tried, it says that instead.
 
 - [Where things are](#where-things-are)
 - [The demo workspace](#the-demo-workspace)
+- [History, pins, and scope](#history-pins-and-scope)
 - [Local API security](#local-api-security)
 - [Running more than one](#running-more-than-one)
 - [Backup and recovery](#backup-and-recovery)
@@ -82,6 +83,26 @@ tag, move or delete in the demo is a change to your checkout**, and
 With `SIFT_ROOT` set, nothing is ever seeded. Until 1.7.0 a first start with
 `SIFT_ROOT` set spent two minutes writing the 100,000 files into the
 repository's own `workspace/`, which nobody had asked for.
+
+## History, pins, and scope
+
+- **Visits.** Opening a folder records a visit — the folder, how many times,
+  and when last — in a `visit_history` table in the database. It is what the
+  palette's first screen lists as *Recent folders*, ranked by visits
+  discounted by age, each with its last-visit time. Nothing is recorded for
+  a folder that is merely painted again. Deleting `.siftdata/` forgets the
+  history with everything else; there is no separate switch.
+- **Pins.** A pinned folder is a path in one settings list (`pinned_paths`),
+  in the order pinned. Pins are shown above the recent folders and are not
+  aged out. Unpinning is the same action in the same places: the palette
+  command, or the breadcrumb's right-click menu.
+- **Scope.** The search view's scope — *this folder*, *subfolders*, *whole
+  root* — is one decision the name filter and the content search share.
+  *Whole root* means the managed root and its indexes, not the whole disk:
+  nothing outside the root is searched. The name filter reads the name
+  index, so it finds only what the index has seen, and its scan of a scope
+  is capped (5,000 candidate rows); when the cap is hit the result says so
+  rather than quietly looking complete.
 
 ## Local API security
 

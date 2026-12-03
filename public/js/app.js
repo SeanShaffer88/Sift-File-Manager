@@ -27,6 +27,7 @@ const COMMANDS = [
   { id: 'toggle-tree', label: 'Toggle folder tree', keys: 'Ctrl B', icon: 'tree' },
   { id: 'search-folder', label: 'Filter this folder', keys: 'Ctrl F', icon: 'filter' },
   { id: 'search-all', label: 'Search all indexed files', keys: 'Ctrl Shift F', icon: 'search' },
+  { id: 'pin-folder', label: 'Pin / unpin current folder', keys: '', icon: 'pin' },
   { id: 'open-queue', label: 'Operation queue', keys: 'Ctrl J', icon: 'queue' },
   { id: 'open-undo', label: 'Undo history', keys: 'Ctrl Z', icon: 'undo' },
   { id: 'manage-tags', label: 'Manage tags', keys: '', icon: 'tag' },
@@ -82,6 +83,40 @@ class App {
     this.semantic = true;
     this.benchRunning = false;
     this.toasts = [];
+    // Slice 1 (navigation + filter + scope): one scope shared by the name
+    // filter and content search, the filter's own state, and the pins +
+    // recent folders the palette's first screen shows.
+    this.searchScope = 'subfolders';
+    this.filterSpec = { q: '', mode: 'plain', caseSensitive: false };
+    this.filterResult = null;
+    this.regexSnippets = null;
+    this.navData = { pins: [], recent: [] };
+  }
+
+  /** "3 h ago" / "12 Mar, 14:02" — the dropdown shows when, not just how often. */
+  whenLabel(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const age = Date.now() - ts;
+    const min = Math.floor(age / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return `${min} min ago`;
+    const hrs = Math.floor(min / 60);
+    if (hrs < 24) return `${hrs} h ago`;
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /** Pins + recent folders for the palette and the crumb menu. Never fatal. */
+  async loadNavData() {
+    try {
+      const tab = this.shell?.activeTab();
+      const ex = tab?.rel ? `&exclude=${encodeURIComponent(tab.rel)}` : '';
+      const r = await this.api(`/api/history?limit=10${ex}`);
+      this.navData = { pins: r.pins || [], recent: r.recent || [] };
+    } catch {
+      /* the palette still works without history */
+    }
+    return this.navData;
   }
 
   // -------------------------------------------------------------------- init
@@ -222,6 +257,15 @@ class App {
       case 'search-all':
         this.openSearch('all');
         break;
+      case 'pin-folder': {
+        if (!tab) break;
+        const pins = await this.api('/api/pins').catch(() => ({ pins: [] }));
+        const pinned = (pins.pins || []).some((p) => p.rel === tab.rel);
+        await this.api('/api/pins', { method: 'POST', body: { path: tab.rel, pinned: !pinned } }).catch(() => {});
+        this.loadNavData();
+        this.toast('ok', pinned ? 'Unpinned' : 'Pinned', `${tab.rel} ${pinned ? 'leaves' : 'joins'} the palette's first screen.`);
+        break;
+      }
       case 'open-queue':
         this.showQueue();
         break;
@@ -797,17 +841,20 @@ class App {
 
   // ------------------------------------------------------------------ search
   openSearch(mode) {
-    this.searchMode = mode;
+    // Ctrl+F historically meant "this folder's subtree" and Ctrl+Shift+F
+    // meant "everything": both are now stops on the one scope control.
+    this.searchScope = mode === 'all' || mode === 'root' ? 'root' : mode === 'folder' ? 'folder' : 'subfolders';
+    this.searchMode = this.searchScope;
     const tab = this.shell.activeTab();
     this.renderSearch();
     setTimeout(() => document.querySelector('.sinput')?.focus(), 30);
-    if (mode === 'folder') this.toast('info', 'Filtering current folder', tab?.rel || '/');
+    if (this.searchScope !== 'root') this.toast('info', 'Filtering current folder', tab?.rel || '/');
   }
 
-  async runSearch(query, { mode = this.searchMode || 'all', semantic = this.semantic } = {}) {
+  async runSearch(query, { semantic = this.semantic } = {}) {
     const tab = this.shell.activeTab();
     this.searchQuery = query;
-    this.searchMode = mode;
+    this.searchMode = this.searchScope;
     if (!query.trim()) {
       this.searchResult = null;
       this.renderSearch();
@@ -816,11 +863,67 @@ class App {
     const t0 = performance.now();
     const res = await this.api('/api/search', {
       method: 'POST',
-      body: { q: query, folder: mode === 'folder' ? tab?.rel : null, semantic },
+      body: { q: query, folder: tab?.rel, scope: this.searchScope, semantic },
     });
     perf.mark('search', performance.now() - t0);
     this.searchResult = res;
     this.renderSearch();
+  }
+
+  /** The name filter: names only, plain or regex, in the shared scope. */
+  async runFilter() {
+    const tab = this.shell.activeTab();
+    const spec = this.filterSpec;
+    if (!spec.q.trim()) {
+      this.filterResult = null;
+      this.paintFilterResult();
+      return;
+    }
+    try {
+      this.filterResult = await this.api('/api/filter', {
+        method: 'POST',
+        body: { q: spec.q, mode: spec.mode, caseSensitive: spec.caseSensitive, scope: this.searchScope, folder: tab?.rel },
+      });
+      if (this.filterResult.snippets) this.regexSnippets = this.filterResult.snippets;
+    } catch (e) {
+      this.filterResult = { ok: false, error: e.message, hits: [] };
+    }
+    this.paintFilterResult();
+  }
+
+  paintFilterResult() {
+    const host = document.querySelector('.fhits');
+    if (!host) return;
+    const r = this.filterResult;
+    const err = document.querySelector('.ferr');
+    if (err) {
+      err.textContent = r && r.ok === false ? `That pattern does not parse: ${r.error}. The list is unchanged.` : '';
+      err.style.display = r && r.ok === false ? '' : 'none';
+    }
+    if (!r || !this.filterSpec.q.trim() || r.ok === false) {
+      // A pattern that does not parse shows its error and nothing else:
+      // the compiled test matches everything by design (the engine's way of
+      // saying "leave the list alone"), and painting that would look like
+      // the filter matched the world.
+      host.innerHTML = '';
+      return;
+    }
+    const rows = (r.hits || [])
+      .map(
+        (h) => `<div class="hit fname" data-rel="${escapeHtml(h.rel || '')}" data-dir="${h.is_dir ? '1' : ''}" data-path="${escapeHtml(h.path)}">
+          <div class="htop"><span class="badge kw">${h.is_dir ? 'folder' : 'name'}</span><span class="hname">${escapeHtml(h.name)}</span><span class="hdir">${escapeHtml((h.rel || '').split('/').slice(0, -1).join('/') || '/')}</span></div>
+        </div>`
+      )
+      .join('');
+    host.innerHTML = `<div class="rowline" style="padding:2px 6px 6px;border:none"><div class="rl-main"><div class="rl-title">${(r.hits || []).length} name${(r.hits || []).length === 1 ? '' : 's'} <span class="hint">in ${escapeHtml({ folder: 'this folder', subfolders: 'this folder and below', root: 'the whole root' }[r.scope] || '')}${r.capped ? ' · the name index scan was capped, so this may not be all of them' : ''}</span></div></div></div>${rows || '<div class="empty" style="height:auto;padding:14px"><div class="sub">No names match.</div></div>'}`;
+    host.querySelectorAll('.fname').forEach((el) =>
+      el.addEventListener('click', () => {
+        if (el.dataset.dir) {
+          this.closeSearch();
+          this.shell.navigate(el.dataset.rel);
+        } else this.showPreview(el.dataset.path, null);
+      })
+    );
   }
 
   renderSearch() {
@@ -834,12 +937,21 @@ class App {
         <div class="searchbar">
           <div class="grow"><input class="sinput" placeholder="Words from what you are looking for…" value="${escapeHtml(this.searchQuery || '')}" spellcheck="false" /></div>
           <div class="seg" role="group" aria-label="Search scope">
-            <button class="pill toggle ${this.searchMode === 'folder' ? 'on' : ''}" data-scope="folder" title="Filter current folder (Ctrl+F)">${icons.filter}This folder</button>
-            <button class="pill toggle ${this.searchMode === 'all' ? 'on' : ''}" data-scope="all" title="Search all indexed files (Ctrl+Shift+F)">${icons.search}All indexed</button>
+            <button class="pill toggle ${this.searchScope === 'folder' ? 'on' : ''}" data-scope="folder" title="Only files in this folder itself">${icons.filter}This folder</button>
+            <button class="pill toggle ${this.searchScope === 'subfolders' ? 'on' : ''}" data-scope="subfolders" title="This folder and everything under it (what Ctrl+F has always done)">${icons.filter}Subfolders</button>
+            <button class="pill toggle ${this.searchScope === 'root' ? 'on' : ''}" data-scope="root" title="The whole managed root and its index — not the whole disk (Ctrl+Shift+F)">${icons.search}Whole root</button>
           </div>
           <button class="pill toggle ${semantic ? 'on' : ''}" data-semantic="1" title="${escapeHtml(DENSE_TITLE)} Click to turn it on or off.">${icons.sparkle}Fuzzy</button>
           <button class="pill toggle" data-close-search="1" title="Close search">${icons.x}</button>
         </div>
+        <div class="searchbar filterbar">
+          <div class="grow"><input class="finput" placeholder="Filter by name — plain text, or a regular expression…" value="${escapeHtml(this.filterSpec.q || '')}" spellcheck="false" aria-label="Filter by name" /></div>
+          <button class="pill toggle ${this.filterSpec.mode === 'regex' ? 'on' : ''}" data-fmode="1" title="Regular expression mode. Off: plain substring, as before.">.*</button>
+          <button class="pill toggle ${this.filterSpec.caseSensitive ? 'on' : ''}" data-fcase="1" title="Case-sensitive matching">Aa</button>
+          <button class="pill toggle" data-finsert="1" title="Insert a common pattern">Insert pattern</button>
+        </div>
+        <div class="ferr" role="alert" style="display:none;color:var(--danger);padding:2px 10px;font-size:12px"></div>
+        <div class="fhits"></div>
         <div class="hits">
           ${res ? this.hitsHtml(res) : `<div class="empty"><div class="big">Search inside files, not just their names</div><div class="sub">Answered on this machine by two retrievers, fused: the words themselves (BM25), and a fuzzy match on pieces of words. It finds another word order or part of a word. It does not know synonyms. Nothing is sent anywhere.</div></div>`}
         </div>
@@ -855,10 +967,62 @@ class App {
     });
     host.querySelectorAll('[data-scope]').forEach((b) =>
       b.addEventListener('click', () => {
-        this.searchMode = b.dataset.scope;
+        this.searchScope = b.dataset.scope;
+        this.searchMode = this.searchScope;
         this.runSearch(this.searchQuery);
+        this.runFilter();
       })
     );
+    const finput = host.querySelector('.finput');
+    let ft;
+    finput?.addEventListener('input', (e) => {
+      this.filterSpec.q = e.target.value;
+      clearTimeout(ft);
+      ft = setTimeout(() => this.runFilter(), 140);
+    });
+    finput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeSearch();
+    });
+    host.querySelector('[data-fmode]')?.addEventListener('click', (e) => {
+      this.filterSpec.mode = this.filterSpec.mode === 'regex' ? 'plain' : 'regex';
+      e.currentTarget.classList.toggle('on', this.filterSpec.mode === 'regex');
+      this.runFilter();
+    });
+    host.querySelector('[data-fcase]')?.addEventListener('click', (e) => {
+      this.filterSpec.caseSensitive = !this.filterSpec.caseSensitive;
+      e.currentTarget.classList.toggle('on', this.filterSpec.caseSensitive);
+      this.runFilter();
+    });
+    host.querySelector('[data-finsert]')?.addEventListener('click', async (e) => {
+      if (!this.regexSnippets) {
+        await this.runFilter().catch(() => {});
+        if (!this.regexSnippets) {
+          try {
+            const r = await this.api('/api/filter', { method: 'POST', body: { q: '', scope: this.searchScope, folder: tab?.rel } });
+            this.regexSnippets = r.snippets || [];
+          } catch { /* the menu simply will not open */ }
+        }
+      }
+      const items = (this.regexSnippets || []).map((s) => ({
+        label: s.label,
+        icon: 'filter',
+        keys: s.pattern,
+        run: () => {
+          const el = document.querySelector('.finput');
+          if (!el) return;
+          const at = el.selectionStart ?? el.value.length;
+          el.value = el.value.slice(0, at) + s.pattern + el.value.slice(el.selectionEnd ?? at);
+          this.filterSpec.q = el.value;
+          this.filterSpec.mode = 'regex';
+          el.focus();
+          this.runFilter();
+          this.renderSearch();
+          setTimeout(() => document.querySelector('.finput')?.focus(), 30);
+        },
+      }));
+      if (items.length) this.openMenu(e.clientX, e.clientY + 8, items);
+    });
+    this.paintFilterResult();
     host.querySelector('[data-semantic]')?.addEventListener('click', () => {
       this.semantic = !this.semantic;
       this.runSearch(this.searchQuery);
@@ -875,7 +1039,7 @@ class App {
       <div class="rowline" style="padding:2px 6px 10px;border:none">
         <div class="rl-main">
           <div class="rl-title">${res.hits.length} result${res.hits.length === 1 ? '' : 's'} <span class="hint">for “${escapeHtml(res.query)}”</span></div>
-          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · ${DENSE_LABEL} ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files'}</div>
+          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · ${DENSE_LABEL} ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${{ folder: 'this folder only', subfolders: 'this folder and below', root: 'the whole root' }[res.scope] || (res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files')}</div>
         </div>
       </div>`;
     if (!res.hits.length) {
@@ -928,6 +1092,11 @@ class App {
     this.paletteLauncher = launcher;
     this.paletteSel = 0;
     this.paletteItems = [];
+    // The first screen is the address-bar dropdown: pins, then recently
+    // visited folders with their visit times. It repaints when they arrive.
+    this.loadNavData().then(() => {
+      if (this.overlay && !this.palInput?.value.trim()) this.paintPaletteStatic();
+    });
     const ov = document.createElement('div');
     ov.className = 'overlay';
     ov.innerHTML = `
@@ -972,8 +1141,19 @@ class App {
   paintPaletteStatic() {
     const list = this.overlay?.querySelector('.pal-list');
     if (!list) return;
+    const base = (p) => (p === '/' ? this.rootLabel : p.split('/').filter(Boolean).pop() || p);
     const groups = [
-      { name: 'Recent folders', items: (this.shell.activeTab()?.listing?.breadcrumbs || []).slice().reverse().map((b) => ({ kind: 'path', label: b.name || '/', hint: b.rel, rel: b.rel, icon: 'folder' })) },
+      { name: 'Pinned', items: (this.navData.pins || []).map((p) => ({ kind: 'path', label: base(p.rel), hint: `${p.rel} · pinned`, rel: p.rel, icon: 'pin' })) },
+      {
+        name: 'Recent folders',
+        items: (this.navData.recent || []).map((v) => ({
+          kind: 'path',
+          label: base(v.rel),
+          hint: `${v.rel} · visited ${this.whenLabel(v.last_ts)}${v.visits > 1 ? ` · ${v.visits}×` : ''}${v.pinned ? ' · pinned' : ''}`,
+          rel: v.rel,
+          icon: 'clock',
+        })),
+      },
       { name: 'Commands', items: COMMANDS.slice(0, 12).map((c) => ({ kind: 'command', label: c.label, hint: c.keys, id: c.id, icon: c.icon })) },
     ];
     this.paletteItems = [];
@@ -1271,6 +1451,54 @@ class App {
   closeMenus() {
     document.querySelectorAll('.ctxmenu').forEach((m) => m.remove());
     this.menu = null;
+  }
+
+  /**
+   * Right-click on a breadcrumb: this folder's own history, its pin, and a
+   * cascading submenu of its child folders. The children are fetched when
+   * the menu is asked for (one tree call), never while breadcrumbs paint.
+   */
+  async showCrumbMenu(e, crumb) {
+    e.preventDefault();
+    e.stopPropagation();
+    const [tree, visit, pins] = await Promise.all([
+      this.api(`/api/tree?path=${encodeURIComponent(crumb.rel)}`).catch(() => ({ children: [] })),
+      this.api(`/api/visit?path=${encodeURIComponent(crumb.rel)}`).catch(() => null),
+      this.api('/api/pins').catch(() => ({ pins: [] })),
+    ]);
+    const pinned = (pins.pins || []).some((p) => p.rel === crumb.rel);
+    const children = (tree.children || []).filter((c) => c.rel !== crumb.rel);
+    const items = [
+      { label: `Open ${crumb.name || '/'}`, icon: 'folderOpen', run: () => this.shell.navigate(crumb.rel) },
+      { label: 'Open in new tab', icon: 'plus', run: () => this.shell.newTab(crumb.rel) },
+      {
+        label: pinned ? 'Unpin this folder' : 'Pin this folder',
+        icon: 'pin',
+        checked: pinned,
+        run: async () => {
+          await this.api('/api/pins', { method: 'POST', body: { path: crumb.rel, pinned: !pinned } }).catch(() => {});
+          this.loadNavData();
+          this.toast('ok', pinned ? 'Unpinned' : 'Pinned', `${crumb.rel} ${pinned ? 'leaves' : 'joins'} the palette's first screen.`);
+        },
+      },
+      { separator: true },
+      {
+        label: visit?.visits
+          ? `Visited ${visit.visits}× · last ${this.whenLabel(visit.last_ts)}`
+          : 'Not visited yet this side of the log',
+        icon: 'clock',
+        run: () => this.shell.navigate(crumb.rel),
+      },
+      {
+        label: 'Child folders',
+        icon: 'folder',
+        submenu: () =>
+          children.length
+            ? children.map((c) => ({ label: c.name, icon: 'folder', run: () => this.shell.navigate(c.rel) }))
+            : [{ label: 'No subfolders', icon: 'info' }],
+      },
+    ];
+    this.openMenu(e.clientX, e.clientY, items);
   }
 
   showTabMenu(e, tab) {

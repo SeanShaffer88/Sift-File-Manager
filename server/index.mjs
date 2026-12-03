@@ -25,7 +25,8 @@ import { previewInfo } from './lib/preview.mjs';
 import { planAddress, launchProgram } from './lib/launch.mjs';
 import { recordPick, suggestByFrecency } from './lib/frecency.mjs';
 import { saveSession, getSession, listSessions, deleteSession, gitStatusForFolder, folderSize, diskUsage } from './lib/browse.mjs';
-import { searchNames, updateNameIndex } from './lib/nameindex.mjs';
+import { searchNames, updateNameIndex, rowsUnder } from './lib/nameindex.mjs';
+import { recordVisit, recentVisits, visitFor, listPins, setPin, compileNameFilter, resolveScope, namesInScope, REGEX_SNIPPETS } from './lib/nav.mjs';
 import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
@@ -706,17 +707,70 @@ route('GET', '/api/colors/resolve', async (q) => {
 route('POST', '/api/search', async (q, req) => {
   const body = await readBody(req);
   const t0 = performance.now();
+  // One scope, resolved in one place (nav.mjs), shared with the name filter:
+  // folder = the open folder only, subfolders = it and everything under it
+  // (the historic Ctrl+F behaviour), root = the whole managed root.
+  const resolved = resolveScope(body.scope, { folder: body.folder ? safe(body.folder) : null, root: ROOT });
   const out = await searchPool.call('search', {
     q: body.q,
     opts: {
-      rootFolder: body.folder ? safe(body.folder) : null,
+      rootFolder: resolved.rootFolder,
+      directOnly: resolved.directOnly,
       semantic: body.semantic !== false,
       keyword: body.keyword !== false,
       limit: body.limit || 40,
     },
   });
   out.wall_ms = round(performance.now() - t0);
+  out.scope = resolved.scope;
   return out;
+});
+
+// --- navigation history, pins, and the name filter ---------------------------
+route('POST', '/api/history', async (q, req) => {
+  const body = await readBody(req);
+  const v = recordVisit(db, safe(body.path || '/'));
+  return v ? { ...v, rel: rel(v.path) } : { ok: false };
+});
+route('GET', '/api/history', async (q) => ({
+  pins: listPins(db).map((p) => ({ path: p, rel: rel(p), pinned: true })),
+  recent: recentVisits(db, { limit: Number(q.limit || 10), exclude: q.exclude ? safe(q.exclude) : null }).map((v) => ({
+    ...v,
+    rel: rel(v.path),
+    pinned: listPins(db).includes(v.path),
+  })),
+}));
+route('POST', '/api/pins', async (q, req) => {
+  const body = await readBody(req);
+  const pins = setPin(db, safe(body.path || '/'), body.pinned !== false);
+  return { pins: pins.map((p) => ({ path: p, rel: rel(p), pinned: true })) };
+});
+route('GET', '/api/pins', async () => ({
+  pins: listPins(db).map((p) => ({ path: p, rel: rel(p), pinned: true })),
+}));
+route('GET', '/api/visit', async (q) => {
+  const v = q.path ? visitFor(db, safe(q.path)) : null;
+  return v ? { ...v, rel: rel(v.path) } : { visits: 0, last_ts: null };
+});
+route('POST', '/api/filter', async (q, req) => {
+  const body = await readBody(req);
+  const resolved = resolveScope(body.scope, { folder: body.folder ? safe(body.folder) : null, root: ROOT });
+  const compiled = compileNameFilter(body.q || '', {
+    mode: body.mode === 'regex' ? 'regex' : 'plain',
+    caseSensitive: body.caseSensitive === true,
+  });
+  const { rows, capped } = rowsUnder(db, resolved.scope === 'root' ? null : resolved.under, {});
+  const inScope = namesInScope(rows, resolved.scope === 'root' ? { ...resolved, under: null } : resolved);
+  const hits = inScope.filter((r) => compiled.test(r.name)).slice(0, 200);
+  return {
+    ok: compiled.ok,
+    error: compiled.error,
+    scope: resolved.scope,
+    capped,
+    total: inScope.length,
+    hits: hits.map((h) => ({ ...h, rel: rel(h.path) })),
+    snippets: REGEX_SNIPPETS,
+  };
 });
 
 route('POST', '/api/search/similar', async (q, req) => {

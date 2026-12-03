@@ -230,6 +230,22 @@ it works while the page has the keyboard. On Windows `Alt`+`Space` is also the
 key for a window's own menu, and which of the two wins there has not been
 tried.
 
+**The palette's first screen is the address-bar dropdown.** Before anything
+is typed it shows the folders you have pinned, then the folders you have
+visited most recently, each with when it was last visited ("3 h ago",
+"12 Mar, 14:02"). Opening a folder is what records a visit; the ranking is
+the same frecency the palette already used — visits discounted by age, so a
+folder opened once today outranks one opened three times last month. Pin a
+folder from the palette ("Pin / unpin current folder"), from the tree of
+things below, or by right-clicking its breadcrumb. Pins live in the
+database's settings, with everything else.
+
+**Right-clicking a breadcrumb** opens a menu for that folder: open it, open
+it in a new tab, pin or unpin it, its own history (how many times it has
+been visited, and when last), and a cascading submenu of its child folders.
+The children are read when the menu is asked for, not while the breadcrumbs
+are drawn.
+
 ### Colour-coded folders with path inheritance
 
 A colour is bound to a **path**, and every descendant inherits it. The most
@@ -327,8 +343,27 @@ says what the README says, and pointing at a badge says what it means. The
 picture above is of 1.0.0 and has the old word. The API still calls the
 retriever `semantic` in its field names.
 
-Two scopes, preserved as distinct behaviours: **filter this folder** (`Ctrl`+`F`,
-restricted to the current subtree) and **all indexed files** (`Ctrl`+`Shift`+`F`).
+**One scope control, shared by both kinds of search.** The search view has
+three scopes, and the name filter and the content search both take the same
+one, so they can never disagree about what "here" means:
+
+- **This folder** — the open folder only, not below it.
+- **Subfolders** — the open folder and everything under it. This is what
+  `Ctrl`+`F` has always done; it is the scope the view opens in.
+- **Whole root** — everything Sift manages (`Ctrl`+`Shift`+`F` opens here).
+  "Whole root" is the honest name for what a "system-wide" search can mean
+  in Sift: the managed root and the indexes built over it. Folders outside
+  the root are not searched, because they are not Sift's to search.
+
+**Filtering by name** sits in the same view, under the same scope. Plain
+substring matching is the default, as it has always been. The `.*` toggle
+switches to a regular expression: a pattern that does not parse shows its
+error and changes nothing — the list is never emptied by a half-typed
+pattern — `Aa` makes matching case-sensitive, and *Insert pattern* offers
+the common fragments (digits `\d+`, a file extension `\.ext$`, anchors,
+a year) at the cursor. Name results come from the name index, so a scope
+wider than the open folder can only find what the index has seen.
+
 Each folder's exclusion is a first-class record, and "clear index" exists because
 a privacy-conscious user needs a delete button, not a promise.
 
@@ -904,6 +939,8 @@ server/
     launch.mjs           address-bar plans: place first, known programs after
 
     frecency.mjs         palette picks, ranked by count discounted by age
+
+    nav.mjs              visits, pins, the name filter, and the one scope
 
     bulkrename.mjs       plan a multi-rename, execute it through the ledger
 
