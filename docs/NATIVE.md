@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.8.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.9.0, the latest release. The native shell in it is 1.8.0's, unchanged. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -77,13 +77,18 @@ the documents. In the native shell it deletes `dnd.rs`, the module 1.5.0 added
 and nothing called, and its 13 tests with it. Nothing a person can see is
 different. The count is 516 on Linux and 561 on Windows.
 
-1.8.0 is the release after that, and the latest. The setup program is no
+1.8.0 is the release after that. The setup program is no
 longer built here: it is CrimsonInstall 0.8.1 with `sift.exe` packed into it
 ([The setup program](#the-setup-program), and item 29). The two crates that
 were Sift's own setup program are deleted, with their 69 tests. The
 right-click menu has two of Explorer's entries, *Open with…* and *Properties*
 (item 30), which makes 42 commands in the registry. The count is 450 on Linux
 and 498 on Windows.
+
+1.9.0 is the release after that, and the latest. It changes the web app —
+navigation, the previewer, the Text Lab, the terminal, themes and the
+environment inspector — and nothing here: the window it installs, and the
+setup program that installs it, are 1.8.0's.
 
 ## The rules it is built on
 

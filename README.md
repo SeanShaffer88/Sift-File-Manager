@@ -77,12 +77,13 @@ it is `Sift-v<version>-x64-Setup.exe`, with `SHA256SUMS.txt` beside it:
 [CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), an installer
 by the same author, with Sift packed into it.
 
-**Its uninstaller has a fault.** Removing Sift 1.8.0 deletes its files and
+**Its uninstaller has a fault.** Removing Sift 1.9.0 deletes its files and
 leaves *Sift* in Installed apps and in the Start menu. Running the setup
 program once more, with `--uninstall`, removes those too
 ([what changed, and the fault](docs/NATIVE.md#the-setup-program)). The fault is
-in CrimsonInstall 0.8.1, which 1.8.0 is packed with. What follows is what
-1.8.0's setup program does, as CI found it on a Windows machine. Nobody had run
+in CrimsonInstall 0.8.1, which 1.8.0 was packed with and 1.9.0 is packed with
+too: the setup program is unchanged. What follows is what
+it does, as CI found it on a Windows machine. Nobody had run
 it by hand when 1.8.0 was released.
 
 - **Windows may warn before running it.** The setup program is not code-signed,
@@ -107,7 +108,7 @@ it by hand when 1.8.0 was released.
   Start menu. It empties the folder Sift was installed into, so do not install
   into a folder that holds anything else. `Uninstall.exe` itself stays until
   Windows restarts, or until you delete it. Then, for the fault above:
-  `Sift-v1.8.0-x64-Setup.exe --uninstall`.
+  `Sift-v1.9.0-x64-Setup.exe --uninstall`.
 - **What you get.** It browses and opens files and, since 1.3.0, renames,
   copies, moves and deletes them: in 1.3.0 by key only, and since 1.4.0 from a
   right-click menu as well. Since 1.6.0 files can be dragged inside the window

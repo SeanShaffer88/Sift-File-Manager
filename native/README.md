@@ -38,7 +38,9 @@ apps and in the Start menu
 ([NATIVE.md](../docs/NATIVE.md#the-setup-program) has that, and everything else
 the change brought and gave up).
 
-The latest release is 1.8.0, the first with *Open with…* and *Properties* in
+The latest release is 1.9.0, which changes the web app and nothing here:
+the window it installs is 1.8.0's. 1.8.0 was the first with *Open with…* and
+*Properties* in
 the right-click menu. 1.7.0 changed the web app and the documents: the
 window it installs is 1.6.0's. 1.6.0 was the first in which files can be
 dragged, and with *New folder* and *Paste* in the menu of every row. 1.5.0

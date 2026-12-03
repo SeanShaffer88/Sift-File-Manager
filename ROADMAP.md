@@ -19,8 +19,8 @@ themes as variable sets (two built in beyond dark and light, and a custom
 one pasted and read before it is trusted), and the environment inspector
 with secrets masked by name; it was built as PR #20 and merged after its
 conflicts with the other two slices were resolved, keeping all three.
-None of it is in a
-release yet, and the page half of all three slices is Unverified in a
+All of it is released in 1.9.0, and the page half of all three slices is
+Unverified in a
 browser, as the list below has said of every slice since 1.7.0: the
 engines are tested and their routes were exercised against a running
 server, and no browser drove the page.
@@ -105,7 +105,8 @@ program, run with `--uninstall`, removes the rest. It is in CrimsonInstall
 name in its plan and uses another.
 
 It was to stop the release. Its author, told of it, asked for the release, and
-1.8.0 has it, written into its notes. CI expects it for as long as
+1.8.0 has it, written into its notes. 1.9.0 is packed with the same
+CrimsonInstall and has it too, written into its notes the same way. CI expects it for as long as
 `native/crimsoninstall.json` lists it. When there is a CrimsonInstall without
 the fault, the pin moves to that, the fault comes off the list in the same
 change, CI will have checked that it is gone, and that is a release of its
@@ -115,23 +116,27 @@ own.
 
 | | |
 |---|---|
-| Latest release | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. In the web app, what turns text into vectors for search can be chosen, and an adapter for a real model is written and has not been run with one. Removing it leaves Sift in the list of installed apps (above). Nobody had run its setup program by hand, or chosen either of the menu's new entries in a real window, when it was released. |
-| The release before | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
-| Before that | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
-| Earlier | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
-| Earlier still | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
-| The engine and the browser shell | Changed in 1.5.0 for the first time since 1.1.0, and again in 1.7.0 and 1.8.0. They run from source with Node 22. |
+| Latest release | **1.9.0.** The web app, in three slices: the address bar remembers where you have been and folders can be pinned, a step of it has a right-click menu with that folder's child folders under it, the filter takes regular expressions, and one scope — this folder, subfolders, whole root — is shared by the filter and the search. The previewer loads text a piece at a time, colours code, edits under guards, finds within itself, edits pictures only into new files, compares two files, and shows any file as hex. And a Text Lab of 84 transforms that chain, a terminal that is not an interactive one and cannot leave the folder Sift manages, themes as variable sets (Midnight and Sepia beyond dark and light, and your own, checked before it is trusted), and the environment with its secrets masked. The native shell is 1.8.0's, unchanged, and removing it leaves Sift in the list of installed apps (above). None of the new page work had been run in a browser when it was released. |
+| The release before | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. In the web app, what turns text into vectors for search can be chosen, and an adapter for a real model is written and has not been run with one. Removing it leaves Sift in the list of installed apps (above). Nobody had run its setup program by hand, or chosen either of the menu's new entries in a real window, when it was released. |
+| Before that | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
+| Earlier | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
+| Earlier still | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
+| The engine and the browser shell | Changed in 1.5.0 for the first time since 1.1.0, and again in 1.7.0, 1.8.0 and 1.9.0. They run from source with Node 22. |
 
-## What 1.8.0 has not had
+## What 1.9.0 has not had
 
 A person running its setup program, or choosing *Open with…* or *Properties*
-in a real window. CI has installed with the one and opened the dialog of the
-other, and nobody has done either by hand.
+in a real window. The setup program is 1.8.0's, unchanged; CI has installed
+with it and opened the dialog of the other, and nobody has done either by
+hand.
 
-Its web app: a browser. Everything 1.7.0 added to the page was written and
-read and not run, and the web app has been run on Linux only
-([the 1.7.0 release notes](docs/releases/1.7.0.md) have the list). What 1.8.0
-adds to search, an adapter for a real model, has not been run with one.
+Its web app: a browser. Everything 1.9.0 adds to the page — the dropdown,
+the crumb menu, the filter bar, the previewer's panels, the Text Lab, the
+terminal, the themes — was written and read and not run, and the web app has
+been run on Linux only
+([the 1.7.0 release notes](docs/releases/1.7.0.md) have the list of what
+that meant then). What 1.8.0 adds to search, an adapter for a real model,
+has not been run with one. The terminal has not been run on Windows.
 
 In its native shell, what 1.6.0 had not had: a person dragging anything. Of
 the other file operations, one person has used copy, paste and delete, and
