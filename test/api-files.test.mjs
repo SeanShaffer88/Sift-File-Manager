@@ -147,7 +147,9 @@ test('a file another program moved has its tags once they are read back, and a d
   const again = await post('/api/tags/reconcile', {});
   assert.equal(again.json.adopted, 0, 'the file no longer names the tag');
   assert.equal(again.json.tags.some((x) => x.path === 'Moved/By hand'), false);
-  assert.equal((await get('/api/tags/sync')).json.last.reason, 'asked');
+  const last = (await get('/api/tags/sync')).json.last;
+  assert.equal(last.trigger, 'asked');
+  assert.equal(last.reason, null, 'and nothing stopped the files being read');
 });
 
 test('taking the last tag off a file that cannot be written to is not undone by the file', async (t) => {
@@ -207,7 +209,7 @@ test('with the pass left on, a file moved by hand in the folder on screen shows 
     }
     assert.notEqual(rev, before, 'the page is told the tags changed, without having asked for a pass');
     const sync = await api('GET', '/api/tags/sync');
-    assert.equal(sync.last.reason, 'folder changed');
+    assert.equal(sync.last.trigger, 'folder changed');
     assert.equal(sync.last.adopted, 1);
     const listing = rows({ json: await api('GET', `/api/list?path=${q('/in')}`) });
     assert.deepEqual(listing.find((x) => x.name === 'b.md').tags, [id]);

@@ -110,7 +110,9 @@ function runTagSync(reason, { forget = false } = {}) {
   tagSync.running = (async () => {
     try {
       const r = await reconcile({ db, root: ROOT, skip: tagSyncSkip(), forget });
-      tagSync.last = { ...r, reason };
+      // `reason` in a pass's own result is why the files could not be read,
+      // where they could not. What set the pass off is `trigger`.
+      tagSync.last = { ...r, trigger: reason };
       if (r.adopted || r.repaired || r.forgotten) {
         tagSync.rev++;
         pushLog(
@@ -121,7 +123,7 @@ function runTagSync(reason, { forget = false } = {}) {
       }
       return tagSync.last;
     } catch (e) {
-      tagSync.last = { ok: false, reason, error: String(e?.message || e), at: Date.now() };
+      tagSync.last = { ok: false, trigger: reason, error: String(e?.message || e), at: Date.now() };
       pushLog(`tags could not be read back: ${e.message}`);
       return tagSync.last;
     } finally {
