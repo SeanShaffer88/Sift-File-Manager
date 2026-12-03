@@ -694,42 +694,549 @@ class App {
     if (!host) return;
     this.shell.setPreviewVisible(true);
     host.innerHTML = `<div class="pv-head"><div class="pv-title skeleton" style="height:16px;width:60%"></div></div><div class="pv-body skeleton" style="height:120px"></div>`;
-    let d;
+    let info;
     try {
-      d = await this.api(`/api/file?path=${encodeURIComponent(path)}`);
+      info = await this.api(`/api/preview?path=${encodeURIComponent(path)}`);
     } catch (e) {
       host.innerHTML = `<div class="pv-head"><div class="pv-title">${escapeHtml(path.split('/').pop())}</div></div><div class="pv-body">Cannot preview: ${escapeHtml(e.message)}</div>`;
       return;
     }
-    const tagMap = new Map(this.tags.map((t) => [t.id, t]));
-    const isImage = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(path);
-    const head = `
-      <div class="pv-head">
-        <div class="pv-title">${escapeHtml(d.name || path.split('/').pop())}</div>
-        <div class="pv-sub">
-          <span>${d.binary || isImage ? fmtSize(d.size) : `${(d.text || '').length.toLocaleString()} chars`}</span>
-          ${d.size ? `<span>${fmtSize(d.size)}</span>` : ''}
-          ${d.mtime ? `<span>${fmtDate(d.mtime)}</span>` : ''}
-        </div>
-        <div class="pv-tags">${(d.tags || []).map((t) => tagChip({ ...t, path: t.path })).join('') || `<span class="hint">No tags</span>`}</div>
-      </div>`;
-    let body;
-    if (isImage) {
-      body = `<div class="pv-body" style="padding:0"><img src="/api/raw?path=${encodeURIComponent(path)}" alt="" style="max-width:100%;display:block" /></div>`;
-    } else if (d.binary) {
-      body = `<div class="pv-body">${escapeHtml(d.note || 'No text preview for this type.')}</div>`;
-    } else if (d.too_large) {
-      body = `<div class="pv-body">${escapeHtml(d.note)}</div>`;
-    } else {
-      const text = (d.text || '').slice(0, 60000);
-      body = `<div class="pv-body">${escapeHtml(text) || '<em>empty file</em>'}</div>`;
-      if (d.ads) {
-        body += `<div class="pv-section" style="padding:0 14px">Portable metadata (from the file itself)</div>
-          <div class="pv-body" style="font-size:11px">${escapeHtml(JSON.stringify(d.ads, null, 2))}</div>`;
-      }
+    // One state object for the pane: the toolbar's modes (view, highlight,
+    // edit, hex, compare, image edit) all read and write it, and a new file
+    // replaces it whole, so nothing from the last file can leak into this one.
+    const pv = (this.pv = {
+      path, info, mode: 'view',
+      text: '', next: 0, eof: true, mtime: null, binary: false,
+      highlight: false, findQ: '', findAt: 0,
+      hexNext: 0, hexEof: true,
+    });
+    const editableImg = /\.(png|jpe?g|webp|bmp)$/i.test(path);
+    const tools = [];
+    if (info.kind === 'text') {
+      tools.push(['find', 'Find'], ['highlight', 'Highlight'], ['edit', 'Edit'], ['compare', 'Compare…'], ['hex', 'Hex']);
+    } else if (info.kind === 'image') {
+      if (editableImg) tools.push(['imgedit', 'Edit image']);
+      tools.push(['compare', 'Compare…'], ['hex', 'Hex']);
+    } else if (!info.is_dir) {
+      tools.push(['compare', 'Compare…'], ['hex', 'Hex']);
     }
-    host.innerHTML = head + body;
+    host.innerHTML = `
+      <div class="pv-head">
+        <div class="pv-title">${escapeHtml(info.name)}</div>
+        <div class="pv-sub">
+          <span>${escapeHtml(info.kind)}</span>
+          ${info.size ? `<span>${fmtSize(info.size)}</span>` : ''}
+          ${info.mtime ? `<span>${fmtDate(info.mtime)}</span>` : ''}
+        </div>
+        <div class="pv-tags"><span class="hint">…</span></div>
+        ${tools.length ? `<div class="pv-tools">${tools.map(([m, label]) => `<button class="btn small pv-tool" data-tool="${m}">${label}</button>`).join('')}</div>` : ''}
+        <div class="pv-findbar" hidden>
+          <input class="input pv-find-input" placeholder="Find in this preview…" spellcheck="false" />
+          <span class="pv-find-count hint"></span>
+          <button class="btn small" data-find="prev">↑</button>
+          <button class="btn small" data-find="next">↓</button>
+          <button class="btn small ghost" data-find="close">Done</button>
+        </div>
+      </div>
+      <div class="pv-body"></div>`;
+    host.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => this.pvTool(b.dataset.tool)));
+    const findInput = host.querySelector('.pv-find-input');
+    findInput.addEventListener('input', () => this.pvFind(findInput.value));
+    findInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.pvFindStep(e.shiftKey ? -1 : 1);
+      if (e.key === 'Escape') this.pvFind('');
+    });
+    host.querySelectorAll('[data-find]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.find === 'close') this.pvFind('');
+      else this.pvFindStep(b.dataset.find === 'next' ? 1 : -1);
+    }));
+    // Tag chips, as before: /api/file carries them (and reads the file's own
+    // portable copy back into the record). Filled in when it answers; a file
+    // it will not read simply keeps the placeholder.
+    this.api(`/api/file?path=${encodeURIComponent(path)}`)
+      .then((d) => {
+        if (this.pv !== pv) return;
+        const slot = host.querySelector('.pv-tags');
+        if (slot) slot.innerHTML = (d.tags || []).map((t) => tagChip({ ...t, path: t.path })).join('') || '<span class="hint">No tags</span>';
+      })
+      .catch(() => {});
+    const body = host.querySelector('.pv-body');
+    if (info.kind === 'image') {
+      body.innerHTML = `<img src="/api/raw?path=${encodeURIComponent(path)}" alt="" style="max-width:100%;display:block" />`;
+    } else if (info.kind === 'video') {
+      body.innerHTML = `<video src="/api/media?path=${encodeURIComponent(path)}" controls style="max-width:100%"></video>`;
+    } else if (info.kind === 'audio') {
+      body.innerHTML = `<audio src="/api/media?path=${encodeURIComponent(path)}" controls></audio>`;
+    } else if (info.kind === 'text') {
+      await this.pvLoadChunk(true);
+    } else if (info.is_dir) {
+      body.textContent = 'Folder — pick a file to preview it.';
+    } else {
+      body.textContent = 'No preview for this type. Hex shows its bytes; Compare… sets it beside another file.';
+    }
     if (focus) host.scrollIntoView({ block: 'nearest' });
+  }
+
+  pvBody() {
+    return document.querySelector('.preview .pv-body');
+  }
+
+  pvMarkTool(mode) {
+    document.querySelectorAll('.pv-tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === mode));
+  }
+
+  // ------------------------------------------------------ previewer: text
+  // Text arrives a chunk at a time from /api/file/chunk and is appended, so
+  // opening a large file shows its first page at once and never waits for
+  // the rest. `pv.text` is everything loaded so far; find and edit work on
+  // that, and say so when the file is not all here yet.
+  async pvLoadChunk(first = false) {
+    const pv = this.pv;
+    if (!pv) return;
+    const body = this.pvBody();
+    try {
+      const c = await this.api(`/api/file/chunk?path=${encodeURIComponent(pv.path)}&offset=${first ? 0 : pv.next}`);
+      if (this.pv !== pv) return;
+      if (first) {
+        pv.text = '';
+        pv.binary = c.binary;
+        pv.mtime = c.mtime;
+      }
+      if (pv.binary) {
+        body.textContent = 'This file looks binary — no text preview. Hex shows its bytes.';
+        return;
+      }
+      pv.text += c.text;
+      pv.next = c.next_offset;
+      pv.eof = c.eof;
+      this.pvRenderText();
+    } catch (e) {
+      body.textContent = `Cannot read: ${e.message}`;
+    }
+  }
+
+  pvRenderText() {
+    const pv = this.pv;
+    const body = this.pvBody();
+    if (!body || !pv) return;
+    let html;
+    if (pv.findQ) {
+      html = this.pvWithMarks(pv.text, pv.findQ);
+    } else {
+      html = escapeHtml(pv.text) || '<em>empty file</em>';
+    }
+    body.innerHTML = `<pre class="pv-text">${html}</pre>` +
+      (pv.eof
+        ? ''
+        : `<div class="pv-more"><span class="hint">${pv.next.toLocaleString()} of ${pv.info.size.toLocaleString()} bytes loaded</span> <button class="btn small" data-more>Load more</button></div>`);
+    body.querySelector('[data-more]')?.addEventListener('click', () => this.pvLoadChunk());
+    if (pv.findQ) this.pvShowMark();
+  }
+
+  pvWithMarks(text, q) {
+    const lower = text.toLowerCase();
+    const needle = q.toLowerCase();
+    let out = '';
+    let i = 0;
+    let n = 0;
+    for (;;) {
+      const at = lower.indexOf(needle, i);
+      if (at === -1) {
+        out += escapeHtml(text.slice(i));
+        break;
+      }
+      out += escapeHtml(text.slice(i, at)) + `<mark data-m="${n++}">${escapeHtml(text.slice(at, at + q.length))}</mark>`;
+      i = at + q.length;
+    }
+    return out;
+  }
+
+  pvFind(q) {
+    const pv = this.pv;
+    if (!pv) return;
+    pv.findQ = q;
+    pv.findAt = 0;
+    const bar = document.querySelector('.pv-findbar');
+    if (bar) bar.hidden = !q && pv.mode !== 'find';
+    if (pv.highlight) {
+      pv.highlight = false;
+      this.pvMarkTool('view');
+    }
+    pv.mode = q ? 'find' : 'view';
+    this.pvRenderText();
+    this.pvFindCount();
+  }
+
+  pvFindCount() {
+    const pv = this.pv;
+    const el = document.querySelector('.pv-find-count');
+    if (!el || !pv) return;
+    if (!pv.findQ) {
+      el.textContent = '';
+      return;
+    }
+    const marks = this.pvBody()?.querySelectorAll('mark').length || 0;
+    el.textContent = marks ? `${pv.findAt + 1} of ${marks}${pv.eof ? '' : ' (loaded part)'}` : 'no matches';
+  }
+
+  pvShowMark() {
+    const pv = this.pv;
+    const marks = this.pvBody()?.querySelectorAll('mark');
+    if (!marks || !marks.length) return;
+    marks.forEach((m) => m.classList.remove('cur'));
+    const m = marks[Math.min(pv.findAt, marks.length - 1)];
+    m.classList.add('cur');
+    m.scrollIntoView({ block: 'center' });
+    this.pvFindCount();
+  }
+
+  pvFindStep(dir) {
+    const pv = this.pv;
+    const marks = this.pvBody()?.querySelectorAll('mark');
+    if (!pv || !marks || !marks.length) return;
+    pv.findAt = (pv.findAt + dir + marks.length) % marks.length;
+    this.pvShowMark();
+  }
+
+  async pvToggleHighlight() {
+    const pv = this.pv;
+    if (!pv) return;
+    if (pv.highlight) {
+      pv.highlight = false;
+      this.pvMarkTool('view');
+      this.pvRenderText();
+      return;
+    }
+    try {
+      const h = await this.api(`/api/file/highlight?path=${encodeURIComponent(pv.path)}`);
+      if (this.pv !== pv) return;
+      if (h.binary) {
+        this.toast('warn', 'No highlighting', h.note || 'This file looks binary.');
+        return;
+      }
+      pv.highlight = true;
+      pv.mode = 'highlight';
+      this.pvMarkTool('highlight');
+      this.pvBody().innerHTML =
+        `<pre class="pv-text pv-code">${h.html}</pre>` +
+        (h.language
+          ? h.truncated
+            ? `<div class="pv-more"><span class="hint">Coloured the first part only — the file is larger than the tokenizer's limit.</span></div>`
+            : ''
+          : `<div class="pv-more"><span class="hint">No colouring for this file type — shown plain.</span></div>`);
+    } catch (e) {
+      this.toast('warn', 'No highlighting', e.message);
+    }
+  }
+
+  async pvEdit() {
+    const pv = this.pv;
+    if (!pv) return;
+    let gate;
+    try {
+      gate = await this.api(`/api/file/editable?path=${encodeURIComponent(pv.path)}`);
+    } catch (e) {
+      this.toast('warn', 'Cannot edit', e.message);
+      return;
+    }
+    if (!gate.editable) {
+      this.toast('warn', 'Cannot edit this file', gate.reason || '');
+      return;
+    }
+    // The editor holds the whole file, so finish loading it first. The
+    // editable check above already refused anything over the editor's limit.
+    while (!pv.eof && !pv.binary) await this.pvLoadChunk();
+    if (this.pv !== pv || pv.binary) return;
+    pv.mode = 'edit';
+    this.pvMarkTool('edit');
+    const body = this.pvBody();
+    body.innerHTML = `
+      <textarea class="pv-editor" spellcheck="false"></textarea>
+      <div class="pv-more">
+        <button class="btn small primary" data-save>Save</button>
+        <button class="btn small ghost" data-cancel>Cancel</button>
+        <span class="hint">Saving writes the file atomically. If it changed on disk since it opened, the save is refused.</span>
+      </div>`;
+    const ta = body.querySelector('.pv-editor');
+    ta.value = pv.text;
+    ta.focus();
+    body.querySelector('[data-cancel]').addEventListener('click', () => {
+      pv.mode = 'view';
+      this.pvMarkTool('view');
+      this.pvRenderText();
+    });
+    body.querySelector('[data-save]').addEventListener('click', async () => {
+      try {
+        const r = await this.api('/api/file/save', {
+          method: 'POST',
+          body: { path: pv.path, text: ta.value, mtime: pv.mtime },
+        });
+        pv.text = ta.value;
+        pv.mtime = r.mtime;
+        pv.mode = 'view';
+        this.pvMarkTool('view');
+        this.pvRenderText();
+        this.toast('info', 'Saved', `${pv.info.name} — ${fmtSize(r.size)}`);
+      } catch (e) {
+        this.toast('warn', 'Not saved', e.message);
+      }
+    });
+  }
+
+  // ------------------------------------------------------- previewer: hex
+  async pvHex(offset = 0) {
+    const pv = this.pv;
+    if (!pv) return;
+    try {
+      const page = await this.api(`/api/hex?path=${encodeURIComponent(pv.path)}&offset=${offset}`);
+      if (this.pv !== pv) return;
+      pv.mode = 'hex';
+      pv.highlight = false;
+      this.pvMarkTool('hex');
+      const hex = (b) => b.toString(16).padStart(2, '0');
+      const rows = page.rows
+        .map(
+          (r) =>
+            `<tr><td class="hx-off">${r.offset.toString(16).padStart(8, '0')}</td>` +
+            `<td class="hx-bytes">${r.bytes.map(hex).join(' ')}</td><td class="hx-ascii">${escapeHtml(r.ascii)}</td></tr>`,
+        )
+        .join('');
+      this.pvBody().innerHTML = `
+        <table class="pv-hex">${rows || '<tr><td>empty file</td></tr>'}</table>
+        <div class="pv-more">
+          <button class="btn small" data-hexprev ${page.offset === 0 ? 'disabled' : ''}>← Previous</button>
+          <button class="btn small" data-hexnext ${page.eof ? 'disabled' : ''}>Next →</button>
+          <span class="hint">${page.size.toLocaleString()} bytes — one page at a time, the file is never loaded whole</span>
+        </div>`;
+      const body = this.pvBody();
+      body.querySelector('[data-hexprev]')?.addEventListener('click', () => this.pvHex(Math.max(0, page.offset - 8192)));
+      body.querySelector('[data-hexnext]')?.addEventListener('click', () => this.pvHex(page.next_offset));
+    } catch (e) {
+      this.toast('warn', 'Cannot read bytes', e.message);
+    }
+  }
+
+  // --------------------------------------------------- previewer: compare
+  async pvCompare() {
+    const pv = this.pv;
+    if (!pv) return;
+    const other = await this.prompt({
+      title: 'Compare with…',
+      label: 'Path of the other file',
+      sub: 'Text files get a line-by-line diff. Images stand side by side. Anything else is answered by size and, when small enough, by the bytes themselves.',
+      confirm: 'Compare',
+    });
+    if (!other) return;
+    try {
+      const r = await this.api('/api/compare', { method: 'POST', body: { a: pv.path, b: other } });
+      if (this.pv !== pv) return;
+      pv.mode = 'compare';
+      this.pvMarkTool('compare');
+      const body = this.pvBody();
+      const head = `<div class="pv-section">${escapeHtml(r.a.name)} (${fmtSize(r.a.size)}) beside ${escapeHtml(r.b.name)} (${fmtSize(r.b.size)})</div>`;
+      const imgA = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(r.a.path);
+      const imgB = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(r.b.path);
+      if (imgA && imgB) {
+        body.innerHTML =
+          head +
+          `<div class="pv-cmp-imgs"><div><img src="/api/raw?path=${encodeURIComponent(r.a.path)}" alt="" /><div class="hint">${escapeHtml(r.a.name)}</div></div>` +
+          `<div><img src="/api/raw?path=${encodeURIComponent(r.b.path)}" alt="" /><div class="hint">${escapeHtml(r.b.name)}</div></div></div>` +
+          (r.identical === true ? '<div class="pv-more"><span class="hint">The bytes are the same.</span></div>' : '');
+        return;
+      }
+      if (r.kind === 'text' && r.diff && !r.diff.too_large) {
+        const rows = r.diff.rows
+          .map(
+            (x) =>
+              `<tr class="df-${x.type}"><td>${x.a ?? ''}</td><td>${x.b ?? ''}</td><td>${x.type === 'del' ? '−' : x.type === 'add' ? '+' : ''}</td><td>${escapeHtml(x.text)}</td></tr>`,
+          )
+          .join('');
+        body.innerHTML =
+          head +
+          (r.identical
+            ? '<div class="pv-more"><span class="hint">Identical.</span></div>'
+            : `<table class="pv-diff">${rows}</table><div class="pv-more"><span class="hint">${r.diff.changed} line(s) differ</span></div>`);
+        return;
+      }
+      body.innerHTML = head + `<div class="pv-more"><span class="hint">${escapeHtml(r.note || (r.diff?.too_large ? 'Too many lines to diff here.' : 'Nothing to show.'))}</span></div>`;
+    } catch (e) {
+      this.toast('warn', 'Cannot compare', e.message);
+    }
+  }
+
+  // ----------------------------------------------- previewer: image editor
+  // The editing itself is the page's canvas — no codec is shipped for it.
+  // What it produces is always saved as a NEW file beside the original;
+  // the server refuses a name that is taken, so an edit cannot overwrite.
+  async pvImageEdit() {
+    const pv = this.pv;
+    if (!pv) return;
+    pv.mode = 'imgedit';
+    this.pvMarkTool('imgedit');
+    const body = this.pvBody();
+    body.innerHTML = `
+      <div class="imged">
+        <div class="imged-stage"><canvas></canvas><div class="imged-crop" hidden></div></div>
+        <div class="pv-tools imged-tools">
+          <button class="btn small" data-ie="rotl">Rotate ←</button>
+          <button class="btn small" data-ie="rotr">Rotate →</button>
+          <button class="btn small" data-ie="fliph">Flip ↔</button>
+          <button class="btn small" data-ie="flipv">Flip ↕</button>
+          <button class="btn small" data-ie="crop">Crop: drag on the picture, then Apply</button>
+          <button class="btn small" data-ie="applycrop" hidden>Apply crop</button>
+          <label class="hint">Width <input class="input imged-w" type="number" min="1" style="width:80px" /></label>
+          <button class="btn small" data-ie="resize">Resize</button>
+          <button class="btn small primary" data-ie="save">Save as new file…</button>
+        </div>
+        <div class="hint">Edits are saved as a new file beside the original — the original is never overwritten. PNG, JPEG or WebP, up to about 3 MB.</div>
+      </div>`;
+    const canvas = body.querySelector('canvas');
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    img.src = `/api/raw?path=${encodeURIComponent(pv.path)}`;
+    await img.decode().catch(() => {});
+    if (this.pv !== pv) return;
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    ctx.drawImage(img, 0, 0);
+    body.querySelector('.imged-w').value = canvas.width;
+    const swap = (make) => {
+      const next = document.createElement('canvas');
+      make(next, canvas);
+      canvas.width = next.width;
+      canvas.height = next.height;
+      ctx.drawImage(next, 0, 0);
+      body.querySelector('.imged-w').value = canvas.width;
+    };
+    let cropRect = null;
+    const cropBox = body.querySelector('.imged-crop');
+    const stage = body.querySelector('.imged-stage');
+    let dragFrom = null;
+    const toCanvas = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - r.left) / r.width) * canvas.width,
+        y: ((e.clientY - r.top) / r.height) * canvas.height,
+      };
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      dragFrom = toCanvas(e);
+      cropRect = null;
+      cropBox.hidden = true;
+      body.querySelector('[data-ie="applycrop"]').hidden = true;
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!dragFrom) return;
+      const now = toCanvas(e);
+      cropRect = {
+        x: Math.min(dragFrom.x, now.x),
+        y: Math.min(dragFrom.y, now.y),
+        w: Math.abs(now.x - dragFrom.x),
+        h: Math.abs(now.y - dragFrom.y),
+      };
+      const r = canvas.getBoundingClientRect();
+      const sr = stage.getBoundingClientRect();
+      cropBox.hidden = false;
+      cropBox.style.left = `${r.left - sr.left + (cropRect.x / canvas.width) * r.width}px`;
+      cropBox.style.top = `${r.top - sr.top + (cropRect.y / canvas.height) * r.height}px`;
+      cropBox.style.width = `${(cropRect.w / canvas.width) * r.width}px`;
+      cropBox.style.height = `${(cropRect.h / canvas.height) * r.height}px`;
+    });
+    canvas.addEventListener('pointerup', () => {
+      dragFrom = null;
+      if (cropRect && cropRect.w > 4 && cropRect.h > 4) body.querySelector('[data-ie="applycrop"]').hidden = false;
+    });
+    body.querySelectorAll('[data-ie]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const op = b.dataset.ie;
+        if (op === 'rotl' || op === 'rotr') {
+          const dir = op === 'rotr' ? 1 : -1;
+          swap((next, cur) => {
+            next.width = cur.height;
+            next.height = cur.width;
+            const nctx = next.getContext('2d');
+            nctx.translate(next.width / 2, next.height / 2);
+            nctx.rotate((dir * Math.PI) / 2);
+            nctx.drawImage(cur, -cur.width / 2, -cur.height / 2);
+          });
+        } else if (op === 'fliph' || op === 'flipv') {
+          swap((next, cur) => {
+            next.width = cur.width;
+            next.height = cur.height;
+            const nctx = next.getContext('2d');
+            nctx.translate(op === 'fliph' ? cur.width : 0, op === 'flipv' ? cur.height : 0);
+            nctx.scale(op === 'fliph' ? -1 : 1, op === 'flipv' ? -1 : 1);
+            nctx.drawImage(cur, 0, 0);
+          });
+        } else if (op === 'resize') {
+          const w = Math.max(1, Math.trunc(Number(body.querySelector('.imged-w').value) || canvas.width));
+          const h = Math.max(1, Math.round((canvas.height * w) / canvas.width));
+          swap((next, cur) => {
+            next.width = w;
+            next.height = h;
+            next.getContext('2d').drawImage(cur, 0, 0, w, h);
+          });
+        } else if (op === 'applycrop') {
+          if (!cropRect) return;
+          const r = { ...cropRect };
+          swap((next, cur) => {
+            next.width = Math.round(r.w);
+            next.height = Math.round(r.h);
+            next.getContext('2d').drawImage(cur, r.x, r.y, r.w, r.h, 0, 0, next.width, next.height);
+          });
+          cropRect = null;
+          cropBox.hidden = true;
+          b.hidden = true;
+        } else if (op === 'save') {
+          const dot = pv.info.name.lastIndexOf('.');
+          const stem = dot > 0 ? pv.info.name.slice(0, dot) : pv.info.name;
+          const name = await this.prompt({
+            title: 'Save edited image',
+            label: 'New file name (beside the original)',
+            value: `${stem}-edited.png`,
+            sub: 'A new file — the original is not touched. A name that is already taken is refused.',
+            confirm: 'Save',
+          });
+          if (!name) return;
+          const type = /\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : 'image/png';
+          const blob = await new Promise((res) => canvas.toBlob(res, type, 0.92));
+          if (!blob) {
+            this.toast('warn', 'Not saved', 'The browser could not encode the picture.');
+            return;
+          }
+          const buf = new Uint8Array(await blob.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode(...buf.subarray(i, i + 32768));
+          try {
+            const r = await this.api('/api/image/save', {
+              method: 'POST',
+              body: { path: pv.path, name, data: btoa(bin) },
+            });
+            this.toast('info', 'Saved as new file', `${r.name} — ${fmtSize(r.size)}`);
+          } catch (e) {
+            this.toast('warn', 'Not saved', e.message);
+          }
+        }
+      }),
+    );
+  }
+
+  pvTool(tool) {
+    const pv = this.pv;
+    if (!pv) return;
+    if (tool === 'find') {
+      const bar = document.querySelector('.pv-findbar');
+      if (bar) {
+        bar.hidden = false;
+        bar.querySelector('.pv-find-input')?.focus();
+      }
+      pv.mode = 'find';
+      this.pvMarkTool('find');
+    } else if (tool === 'highlight') this.pvToggleHighlight();
+    else if (tool === 'edit') this.pvEdit();
+    else if (tool === 'hex') this.pvHex(0);
+    else if (tool === 'compare') this.pvCompare();
+    else if (tool === 'imgedit') this.pvImageEdit();
   }
 
   // -------------------------------------------------------------- DirectLook
@@ -773,8 +1280,11 @@ class App {
       } else if (info.kind === 'audio') {
         body.innerHTML = `<audio src="/api/media?path=${encodeURIComponent(path)}" controls autoplay></audio>`;
       } else if (info.kind === 'text') {
-        const d = await this.api(`/api/file?path=${encodeURIComponent(path)}`);
-        body.innerHTML = d.binary || d.too_large ? details : `<pre>${escapeHtml((d.text || '').slice(0, 120000))}</pre>`;
+        const d = await this.api(`/api/file/chunk?path=${encodeURIComponent(path)}`);
+        body.innerHTML = d.binary
+          ? details
+          : `<pre>${escapeHtml(d.text || '')}</pre>` +
+            (d.eof ? '' : `<div class="dl-details"><div class="sub">First part only — the preview pane loads the rest a chunk at a time.</div></div>`);
       } else if (info.kind === 'archive') {
         const d = await this.api(`/api/archive?path=${encodeURIComponent(path)}`);
         body.innerHTML = `<div class="dl-list">${(d.entries || []).map((en) => `<div class="dl-row"><span>${escapeHtml(en.name)}</span><span>${en.dir ? '' : fmtSize(en.size)}</span></div>`).join('') || '<div class="dl-row">empty archive</div>'}</div>`;

@@ -22,6 +22,7 @@ something was not tried, it says that instead.
 - [Long paths on Windows](#long-paths-on-windows)
 - [Network shares](#network-shares)
 - [Above 100,000 entries](#above-100000-entries)
+- [Editing in the preview pane](#editing-in-the-preview-pane)
 - [The two shells do not share anything live](#the-two-shells-do-not-share-anything-live)
 
 ## Where things are
@@ -538,6 +539,27 @@ Medians of three warm runs, 2 CPUs, Node 22, on a memory file system, at
   for a few thousand chunks of text. At a million chunks it needs an
   approximate index, which is not built
   ([SEARCH.md](SEARCH.md)).
+
+## Editing in the preview pane
+
+The preview pane can change files in exactly two ways, both narrow:
+
+- **Text edit.** Only a file the editor may open: not binary, not over
+  1 MB, not read-only. Saving writes a temporary file in the same folder
+  and renames it over the original, keeping the file's permissions. If
+  the file's modified time is not the one the editor loaded — it changed
+  on disk in between — the save is refused and nothing is written. An
+  edit is not an operation: it does not go through the queue and cannot
+  be undone from the history. The file's own undo is whatever copy you
+  keep.
+- **Image edit.** Rotate, flip, resize and crop happen on the page's
+  canvas and are saved as a **new file** beside the original, as PNG,
+  JPEG or WebP. The original is never overwritten, and neither is
+  anything else: a name that is already taken is refused. The edited
+  copy crosses the API as base64, which caps it at about 3 MB.
+
+Everything else in the previewer only reads: chunked text, hex pages,
+highlighting, find, and compare.
 
 ## The two shells do not share anything live
 

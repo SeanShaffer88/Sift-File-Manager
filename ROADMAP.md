@@ -35,6 +35,31 @@ one did that this one does not is in [NATIVE.md](docs/NATIVE.md), under *The
 setup program*. If it is ever wanted, it is in the history, one commit to
 bring back.
 
+## The staged feature batch
+
+A long feature list was picked in three slices, in this order. Slice 1 —
+navigation, filtering and one search scope — is built on its own branch
+(PR #18). This is slice 2.
+
+**Slice 2, the previewer, is built** (on its own branch, based on main, so
+it and slice 1 can be reviewed apart). Text previews load a chunk at a
+time with find-in-preview; a hand-rolled tokenizer colours code for seven
+languages plus JSON, honestly bounded; text can be edited in the pane
+under guards (binary, size, read-only, changed-on-disk) with an atomic
+save; images can be rotated, flipped, resized and cropped on the page's
+canvas and are saved only as new files; two files can be compared in the
+pane — a line diff for text, side by side for images, an honest byte
+answer otherwise; and a hex view pages any file's bytes 8 KB at a time.
+What a browser makes of the pane is Unverified: the engine and the routes
+are tested, no browser drove the page.
+
+**Slice 3 is the remainder, and is not built:** a text lab of chained
+transforms in the previewer, a lightweight terminal, custom stylesheet
+themes, and an environment-variable inspector. The text lab overlaps
+DevTextTools, its author's separate all-in-one text program; whether it
+belongs inside Sift at all is a decision slice 3 starts with, not one it
+assumes.
+
 ## Decided, and not done
 
 **The Win32 that only the old setup program called goes too.** `sift-platform`
