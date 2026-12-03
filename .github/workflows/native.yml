@@ -351,6 +351,13 @@ jobs:
             echo "FAIL: no setup program was built" | tee -a ci.log
             exit 1
           fi
+          echo "=== portable installer: build ===" | tee -a ci.log
+          check .github/scripts/build-paf.ps1 || bad="$bad paf"
+          paf="$(ls native/target/installer/SiftPortable_*.paf.exe 2>/dev/null | head -n 1 || true)"
+          if [ -z "$paf" ]; then
+            echo "FAIL: no portable installer was built" | tee -a ci.log
+            exit 1
+          fi
           echo "=== what the programs need from the machine ===" | tee -a ci.log
           check .github/scripts/check-pe-imports.ps1 -Exe native/target/release/sift.exe || bad="$bad sift-imports"
           check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -WindowsCrt || bad="$bad setup-imports"
@@ -403,9 +410,14 @@ jobs:
           out=native/target/installer-earlier
           bad=""
           check .github/scripts/build-installer.ps1 -ProgramFrom earlier -Out "$out" || bad="$bad build"
+          check .github/scripts/build-paf.ps1 -Out "$out" -Version "${INSTALLER_FOR#v}" || bad="$bad paf"
           setup="$out/Sift-v${INSTALLER_FOR#v}-x64-Setup.exe"
           if [ ! -f "$setup" ]; then
             echo "FAIL: $setup was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
+            exit 1
+          fi
+          if [ ! -f "$out/SiftPortable_${INSTALLER_FOR#v}.0.paf.exe" ]; then
+            echo "FAIL: $out/SiftPortable_${INSTALLER_FOR#v}.0.paf.exe was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
             exit 1
           fi
           check .github/scripts/check-pe-imports.ps1 -Exe "$out/payload/sift.exe" || bad="$bad sift-imports"
@@ -467,14 +479,16 @@ jobs:
           if-no-files-found: error
 
       - name: Upload the setup program
-        # The same file the steps above installed with. On a tag, this is what
-        # the release job attaches.
+        # The same file the steps above installed with, and the portable
+        # installer built beside it. On a tag, these are what the release job
+        # attaches.
         if: always() && steps.results.outputs.failed == ''
         uses: actions/upload-artifact@v4
         with:
           name: sift-setup-windows
           path: |
             native/target/installer/Sift-v*-x64-Setup.exe
+            native/target/installer/SiftPortable_*.paf.exe
             native/target/installer/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -485,6 +499,7 @@ jobs:
           name: sift-setup-earlier
           path: |
             native/target/installer-earlier/Sift-v*-x64-Setup.exe
+            native/target/installer-earlier/SiftPortable_*.paf.exe
             native/target/installer-earlier/SHA256SUMS.txt
           if-no-files-found: error
 
