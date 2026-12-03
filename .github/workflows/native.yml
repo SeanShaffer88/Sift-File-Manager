@@ -28,11 +28,13 @@ name: native
 #             length of the listing.
 #   checks    `unsafe` appears in exactly one file, the std-only lockfile names no
 #             registry, and the finished .exe really carries its icon and manifest.
-#   installer the setup program is built with the program inside it, and both
-#             need nothing from the machine but Windows itself.
+#   installer the setup program is packed: CrimsonInstall, the release pinned
+#             in native/crimsoninstall.json and held to its SHA-256, with the
+#             program inside it. What went in is read back out and compared.
 #   setup     Sift is installed on the runner with that setup program, what
-#             arrived is compared with what was sent, and it is removed again:
-#             unattended, and through its dialogs.
+#             arrived is compared with what was sent, it is updated, repaired
+#             and removed again, and the same is done over a Sift that the
+#             setup program of 1.7.0 installed.
 #   engine    everything `npm test` runs, on Linux: the engine, the server's
 #             rules for whom it answers, the schema, a cancel. Then the headless
 #             benchmark, and the tables in the documents held to it. Until 1.7.0
@@ -327,33 +329,31 @@ jobs:
         id: installer
         continue-on-error: true
         # On every run, not only for a release: a release must not be the first
-        # time any of this is tried. The setup program is built with the program
-        # inside it; then the finished files are read, because each thing below
-        # is a setting that can be lost without anything else noticing.
+        # time any of this is tried. The setup program is CrimsonInstall with the
+        # program packed into it (build-installer.ps1 says how, and reads the
+        # result back before anything is installed with it). Then the finished
+        # files are read for what they need from the machine:
         #
-        #   resources  the setup program has its icon, and the manifest that
-        #              gives it real dialogs and keeps Windows from elevating it.
-        #   imports    neither program needs the C runtime as a DLL, which a
-        #              clean Windows does not have.
-        #   0x800      the setup program's libraries are loaded from the Windows
-        #              system folder only. It is run from the downloads folder.
+        #   imports    sift.exe needs no C runtime as a DLL, which a clean
+        #              Windows does not have. The setup program is built with
+        #              other tools and uses msvcrt.dll, which every Windows has;
+        #              any other runtime DLL fails it too.
+        #   from where the setup program's DLLs are looked for is written into
+        #              the log, not enforced: it is CrimsonInstall's setting.
         run: |
           set -o pipefail
           check() { pwsh -NoProfile -NonInteractive -File "$@" 2>&1 | tee -a ci.log; }
           bad=""
           echo "=== setup program: build ===" | tee -a ci.log
           check .github/scripts/build-installer.ps1 || bad="$bad build"
-          setup="$(ls native/target/installer/Sift-Setup-*-x64.exe 2>/dev/null | head -n 1 || true)"
+          setup="$(ls native/target/installer/Sift-v*-x64-Setup.exe 2>/dev/null | head -n 1 || true)"
           if [ -z "$setup" ]; then
             echo "FAIL: no setup program was built" | tee -a ci.log
             exit 1
           fi
-          echo "=== setup program: resources ===" | tee -a ci.log
-          version="$(node -p "require('./package.json').version")"
-          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" -Version "$version" || bad="$bad resources"
           echo "=== what the programs need from the machine ===" | tee -a ci.log
           check .github/scripts/check-pe-imports.ps1 -Exe native/target/release/sift.exe || bad="$bad sift-imports"
-          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -DependentLoadFlags 2048 || bad="$bad setup-imports"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -SystemCrt || bad="$bad setup-imports"
           # The notices travel back with the log: they are what a person would
           # want to read, and they are only ever generated here.
           mkdir -p ci-extra
@@ -363,12 +363,13 @@ jobs:
       - name: Install Sift with it, and remove it again
         id: setup
         continue-on-error: true
-        # A dialog that nobody answers would otherwise hold the job until its
-        # own limit. The script gives each one a minute; this is the backstop.
+        # A window that nobody closes would otherwise hold the job until its
+        # own limit. The script gives each program three minutes; this is the
+        # backstop.
         timeout-minutes: 15
         run: |
           set -o pipefail
-          echo "=== setup program: install, update, remove ===" | tee -a ci.log
+          echo "=== setup program: install, update, repair, remove ===" | tee -a ci.log
           pwsh -NoProfile -NonInteractive -File .github/scripts/check-installer.ps1 2>&1 | tee -a ci.log
 
       - name: Check out the earlier release
@@ -383,8 +384,8 @@ jobs:
         if: github.event.inputs.installer_for != ''
         continue-on-error: true
         timeout-minutes: 30
-        # That release's own program, licence and version, inside this
-        # checkout's setup program, and through the same checks as above.
+        # That release's own program, licence and version, packed this
+        # checkout's way, and through the same checks as above.
         env:
           INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
         run: |
@@ -402,14 +403,13 @@ jobs:
           out=native/target/installer-earlier
           bad=""
           check .github/scripts/build-installer.ps1 -ProgramFrom earlier -Out "$out" || bad="$bad build"
-          setup="$out/Sift-Setup-${INSTALLER_FOR#v}-x64.exe"
+          setup="$out/Sift-v${INSTALLER_FOR#v}-x64-Setup.exe"
           if [ ! -f "$setup" ]; then
             echo "FAIL: $setup was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
             exit 1
           fi
-          check .github/scripts/check-pe-resources.ps1 -Exe "$setup" -Version "${INSTALLER_FOR#v}" || bad="$bad resources"
           check .github/scripts/check-pe-imports.ps1 -Exe "$out/payload/sift.exe" || bad="$bad sift-imports"
-          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -DependentLoadFlags 2048 || bad="$bad setup-imports"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -SystemCrt || bad="$bad setup-imports"
           mkdir -p ci-extra/earlier
           cp "$out/payload/THIRD-PARTY-NOTICES.txt" ci-extra/earlier/ || true
           check .github/scripts/check-installer.ps1 -Dir "$out" -Extra ci-extra/earlier || bad="$bad install"
@@ -473,7 +473,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sift-setup-windows
-          path: native/target/installer/Sift-Setup-*-x64.exe
+          path: |
+            native/target/installer/Sift-v*-x64-Setup.exe
+            native/target/installer/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Upload the earlier release's setup program
@@ -481,7 +483,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sift-setup-earlier
-          path: native/target/installer-earlier/Sift-Setup-*-x64.exe
+          path: |
+            native/target/installer-earlier/Sift-v*-x64-Setup.exe
+            native/target/installer-earlier/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Verdict

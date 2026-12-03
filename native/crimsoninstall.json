@@ -1,0 +1,19 @@
+{
+  "about": "Two files this repository runs and does not build. 'crimsoninstall' is the release of CrimsonInstall that Sift's setup program is made from: .github/scripts/build-installer.ps1 downloads it and runs it only if its size and SHA-256 are the ones written here. 'previous_setup' is the last setup program made the old way, which check-installer.ps1 installs first, to see what the new one does on a machine that already has Sift. test/installer.test.mjs holds this file to its shape.",
+  "crimsoninstall": {
+    "version": "0.8.0",
+    "tag": "v0.8.0",
+    "commit": "d36ada5f362e9d1468ba9c12db356a9436f6b09a",
+    "asset": "CrimsonInstall-v0.8.0-x64-Setup.exe",
+    "url": "https://github.com/SeanShaffer88/CrimsonInstall/releases/download/v0.8.0/CrimsonInstall-v0.8.0-x64-Setup.exe",
+    "size": 631296,
+    "sha256": "1dfdcda896e30596bdb45778555af71b8f88e1a9fdd2ba634c69dd61e449cbc5"
+  },
+  "previous_setup": {
+    "version": "1.7.0",
+    "asset": "Sift-Setup-1.7.0-x64.exe",
+    "url": "https://github.com/SeanShaffer88/Sift-File-Manager/releases/download/v1.7.0/Sift-Setup-1.7.0-x64.exe",
+    "size": 11781632,
+    "sha256": "cbab018807de9d7c090525a9fdad756c444e79710391966aa06683982f29ff24"
+  }
+}

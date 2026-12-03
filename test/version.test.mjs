@@ -1,9 +1,10 @@
 // A release is one number. The tag, the setup program's file name, the entry in
 // Windows' list of installed apps, `sift --version` and the browser shell all
-// show it, and it is written in five files because two build systems and their
-// lockfiles each keep a copy. tools/set-version.mjs writes all five; this is
-// what notices when one was changed by hand — before a release is built from
-// the disagreement rather than after.
+// show it, and it is written in six files because two build systems and their
+// lockfiles each keep a copy, and so does the description the setup program is
+// packed from. tools/set-version.mjs writes all six; this is what notices when
+// one was changed by hand — before a release is built from the disagreement
+// rather than after.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -57,7 +58,7 @@ function copyOfTheFiles() {
   return dir;
 }
 
-test('setting a version writes it to all five places and to nothing else', () => {
+test('setting a version writes it to every place and to nothing else', () => {
   const dir = copyOfTheFiles();
   try {
     const before = Object.fromEntries(PLACES.map((p) => [p.file, fs.readFileSync(path.join(dir, p.file), 'utf8')]));

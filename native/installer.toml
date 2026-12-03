@@ -1,0 +1,45 @@
+# What Sift's setup program is, as CrimsonInstall reads it.
+#
+# The setup program is not built from this repository any more. It is
+# CrimsonInstall (https://github.com/SeanShaffer88/CrimsonInstall), the release
+# pinned in native/crimsoninstall.json, with Sift packed into it:
+#
+#   crimsoninstall pack --manifest native/installer.toml --payload <folder>
+#       --stub <CrimsonInstall's own Setup.exe> --out Sift-v<version>-x64-Setup.exe
+#
+# .github/scripts/build-installer.ps1 does that on every run of the workflow,
+# and check-installer.ps1 installs with the result. docs/NATIVE.md has what
+# changed for whoever installs it.
+#
+# The format is CrimsonInstall's own, and is not TOML proper: flat key = value
+# lines, strings in double quotes. Its schema is docs/AI_PACKAGING.md there.
+# Paths are relative to this file.
+
+program_name = "Sift"
+# Kept in step with package.json by tools/set-version.mjs, and held to it by
+# test/version.test.mjs. The build passes --version as well, from the same place.
+version = "1.7.0"
+tagline = "A file manager that never freezes"
+# What the shortcuts start, and what "Launch" starts. At the root of the payload.
+exe_name = "sift.exe"
+publisher = "Sean Shaffer"
+license_file = "../LICENSE"
+icon_file = "../assets/sift.ico"
+
+# For the person running it, in %LocalAppData%\Programs\Sift, without
+# administrator rights: where every release before this one put it. "All users"
+# can be chosen in the window, and asks for those rights.
+default_scope = "user"
+default_start_menu = true
+default_desktop = false
+
+# Sift has no tray icon and nothing to start at login, so those boxes are not shown.
+show_autostart = false
+show_tray = false
+show_minimized = false
+
+# No floor is declared: none was before, and nothing here has measured one.
+min_windows_build = 0
+
+# sift.exe is most of the payload and compresses to about half.
+compression = "deflate"

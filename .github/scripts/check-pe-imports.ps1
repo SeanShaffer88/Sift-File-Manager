@@ -13,16 +13,24 @@
 # list goes into the log: it is the answer to "what does this need?".
 #
 # With -DependentLoadFlags it also checks the value the linker was asked to
-# record for where those DLLs may be loaded from. The setup program asks for
-# 0x800, the Windows system folder only, because it is run from the downloads
-# folder; a link flag that was dropped would leave no other trace.
+# record for where those DLLs may be loaded from: 0x800 is the Windows system
+# folder only. The setup program Sift built for itself until 1.7.0 asked for
+# that, because a setup program is run from the downloads folder. Without the
+# option the value is not held to anything, and is said: it is part of the
+# answer to "what does this need, and from where?".
+#
+# With -SystemCrt the program is one built with the GNU tools, which use
+# msvcrt.dll: the C runtime that is part of Windows itself, in every version.
+# That one name is then allowed. Every other runtime DLL is still a failure.
 #
 # Dependency-free, like check-pe-resources.ps1: just the bytes of the file.
 
 param(
     [Parameter(Mandatory = $true)][string[]]$Exe,
     # Expected IMAGE_LOAD_CONFIG_DIRECTORY.DependentLoadFlags, or -1 not to check.
-    [int]$DependentLoadFlags = -1
+    [int]$DependentLoadFlags = -1,
+    # Allow msvcrt.dll, which every Windows has. See above.
+    [switch]$SystemCrt
 )
 
 $ErrorActionPreference = "Stop"
@@ -129,18 +137,30 @@ foreach ($path in $Exe) {
         continue
     }
     $needs = @($names | Where-Object { $_ -match $runtime })
+    if ($SystemCrt) { $needs = @($needs | Where-Object { $_ -notmatch '^msvcrt\.dll$' }) }
     if ($needs.Count -gt 0) {
         Write-Host ("FAIL: {0} needs the C runtime as a DLL: {1}. Windows does not come with it. native/.cargo/config.toml asks for it to be built in (+crt-static); that setting did not reach this build." -f $path, ($needs -join ", "))
         $failed = $true
+    } elseif ($SystemCrt) {
+        Write-Host ("OK: {0} names no C runtime DLL but msvcrt.dll, which is part of Windows." -f $path)
     } else {
         Write-Host ("OK: {0} names no C runtime DLL; the runtime is built in." -f $path)
     }
 
-    if ($DependentLoadFlags -ge 0) {
-        # Data directory 10: the load configuration. In a 64-bit program the
-        # DependentLoadFlags word is 78 bytes in.
-        $configRva = & $u32 ($dirs + 10 * 8)
-        $o = if ($configRva -ne 0) { & $at $configRva } else { -1 }
+    # Data directory 10: the load configuration. In a 64-bit program the
+    # DependentLoadFlags word is 78 bytes in.
+    $configRva = & $u32 ($dirs + 10 * 8)
+    $o = if ($configRva -ne 0) { & $at $configRva } else { -1 }
+    if ($DependentLoadFlags -lt 0) {
+        # Not held to a value. Said, because it decides where the DLLs listed
+        # above are looked for when the program is started from a folder that
+        # other things can be put in.
+        if ($o -lt 0 -or (& $u32 $o) -lt 80) {
+            Write-Host ("note: {0} records no DependentLoadFlags: the DLLs it names that Windows does not keep a fixed copy of are looked for beside the program first." -f $path)
+        } else {
+            Write-Host ("note: {0}: DependentLoadFlags is 0x{1:X}." -f $path, (& $u16 ($o + 78)))
+        }
+    } else {
         if ($o -lt 0 -or (& $u32 $o) -lt 80) {
             Write-Host ("FAIL: {0} has no load configuration that reaches DependentLoadFlags, so the /DEPENDENTLOADFLAG it was linked with has nowhere to be" -f $path)
             $failed = $true
