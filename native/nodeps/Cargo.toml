@@ -12,7 +12,7 @@
 # `unsafe` is forbidden for every member at the workspace level. The one crate
 # that may use it — the Win32 adapter — lives outside, in `native/platform`.
 [workspace]
-members = ["core", "fs", "install", "resgen"]
+members = ["core", "fs", "resgen"]
 resolver = "2"
 
 [workspace.package]
