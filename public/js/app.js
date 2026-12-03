@@ -1910,13 +1910,13 @@ class App {
           ]
         : []),
       ...(row.dir && this.shell.layout === 'dual' ? [{ label: 'Open in other pane', icon: 'panes', run: () => (side === 'left' ? this.shell.navigateRight(path) : this.shell.navigate(path)) }] : []),
-      ...(/\\.(zip|tar|tgz)$|\\.tar\\.gz$/i.test(row.name)
+      ...(/\.(zip|tar|tgz)$|\.tar\.gz$/i.test(row.name)
         ? [
             {
               label: 'Extract here',
               icon: 'archive',
               run: async () => {
-                const dest = path.replace(/\\.(tar\\.gz|zip|tar|tgz)$/i, '');
+                const dest = path.replace(/\.(tar\.gz|zip|tar|tgz)$/i, '');
                 const r = await this.api('/api/archive/extract', { method: 'POST', body: { path, dest } });
                 this.toast(r.op.status === 'done' ? 'ok' : 'err', r.op.status === 'done' ? 'Extracted' : 'Extract failed', r.op.error || `${r.op.items} file(s) — undo from Ctrl+Z.`);
                 this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
