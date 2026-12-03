@@ -1,8 +1,9 @@
 # Build the setup program: Sift-v<version>-x64-Setup.exe.
 #
-# What a release hands out is one file. This is how it is made, and it is made
-# the same way on every run of the workflow, release or not, so that the release
-# is not the first time any of it is tried.
+# What a release hands out is two files: this one, and the portable installer
+# build-paf.ps1 makes from the payload folder below, right after this script
+# in the workflow. This one is made the same way on every run of the workflow,
+# release or not, so that the release is not the first time any of it is tried.
 #
 # The setup program is CrimsonInstall (github.com/SeanShaffer88/CrimsonInstall)
 # with Sift packed into it. Until 1.7.0 it was a program of Sift's own, built
@@ -324,7 +325,8 @@ if ($setupSize -ge ($packerSize + $programSize)) {
 }
 
 # ---- 6. the sums ---------------------------------------------------------------
-# One line, in the form sha256sum reads: the hash, two spaces, the name.
+# The first of two lines, in the form sha256sum reads: the hash, two spaces,
+# the name. build-paf.ps1 adds the portable installer's line under it.
 $sums = Join-Path $Out "SHA256SUMS.txt"
 [System.IO.File]::WriteAllText($sums, ("{0}  {1}`n" -f $setupSum, $setupName), [System.Text.Encoding]::ASCII)
 

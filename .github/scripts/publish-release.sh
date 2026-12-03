@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Put the setup program on its release.
 #
-# The rule this exists for: every release has a setup program attached. A rule
+# The rule this exists for: every release has both its installers attached,
+# the setup program and the portable installer. A rule
 # like that is kept by making it impossible to do otherwise, not by remembering,
 # so a release is not made by hand any more. Pushing a tag vX.Y.Z runs the whole
 # workflow on that commit; if all of it passes, this runs last and:
 #
 #   1. checks that the tag is the version the sources say they are, that the
-#      setup program the Windows job packed and installed is that version, and
-#      that the SHA256SUMS.txt it wrote is about this very file;
+#      setup program the Windows job packed and installed is that version,
+#      that the portable installer it built is that version too, and that
+#      the SHA256SUMS.txt it wrote is about these very files;
 #   2. creates the release as a draft, with the notes from
-#      docs/releases/X.Y.Z.md and both files attached;
+#      docs/releases/X.Y.Z.md and both installers and the sums attached;
 #   3. looks at the draft to see the files are really there, whole;
 #   4. only then publishes it.
 #
@@ -19,8 +21,8 @@
 # release, and the run is red.
 #
 # A release that already exists for the tag — made by hand on the website, or
-# by an earlier run of this — is not recreated: the setup program is attached
-# to it, replacing one of the same name.
+# by an earlier run of this — is not recreated: both installers are attached
+# to it, replacing ones of the same name.
 #
 # Nothing is published while native/crimsoninstall.json lists a fault of the
 # setup program that blocks a release.
@@ -32,7 +34,7 @@
 # Needs: gh (on every GitHub runner) and GH_TOKEN with contents: write.
 set -euo pipefail
 
-dir="${1:?usage: publish-release.sh <folder holding the setup program and SHA256SUMS.txt>}"
+dir="${1:?usage: publish-release.sh <folder holding the setup program, the portable installer and SHA256SUMS.txt>}"
 repo="${GITHUB_REPOSITORY:?}"
 
 fail() { echo "::error::$*"; echo "FAIL: $*"; exit 1; }
@@ -64,10 +66,21 @@ ls -l "$dir" || true
 size="$(stat -c %s "$asset")"
 sum="$(sha256sum "$asset" | cut -d' ' -f1)"
 echo "$(basename "$asset"): $size bytes, sha256 $sum"
-# One line, as sha256sum reads it, and about the file that is being attached:
-# a sums file from another build would send people away from a good download.
+# The portable installer, named as the PortableApps.com Installer names what
+# it builds: <AppID>_<PackageVersion>.paf.exe, the version padded to four
+# parts. It is checked the way the setup program is checked.
+paf="$dir/SiftPortable_$version.0.paf.exe"
+[ -s "$paf" ] || fail "the Windows job did not hand over $(basename "$paf"). What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
+[ "$(head -c 2 "$paf")" = "MZ" ] || fail "$(basename "$paf") is not a Windows program"
+paf_size="$(stat -c %s "$paf")"
+paf_sum="$(sha256sum "$paf" | cut -d' ' -f1)"
+echo "$(basename "$paf"): $paf_size bytes, sha256 $paf_sum"
+# Two lines, as sha256sum reads them, and about the files that are being
+# attached: a sums file from another build would send people away from a
+# good download.
 [ -s "$sums" ] || fail "the Windows job did not hand over SHA256SUMS.txt. What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
-[ "$(tr -d '\r' < "$sums")" = "$sum  $(basename "$asset")" ] || fail "SHA256SUMS.txt says '$(cat "$sums")' and the file is $sum  $(basename "$asset")"
+expected_sums="$(printf '%s  %s\n%s  %s' "$sum" "$(basename "$asset")" "$paf_sum" "$(basename "$paf")")"
+[ "$(tr -d '\r' < "$sums")" = "$expected_sums" ] || fail "SHA256SUMS.txt says '$(cat "$sums")' and the files are $expected_sums"
 sums_size="$(stat -c %s "$sums")"
 
 # The setup program is CrimsonInstall with Sift packed into it. A fault of the
@@ -102,19 +115,22 @@ attached() {
 
 if gh release view "$tag" --repo "$repo" --json url,isDraft > /tmp/release.json 2>/dev/null; then
   echo "a release for $tag exists already: $(cat /tmp/release.json)"
-  gh release upload "$tag" "$asset" "$sums" --repo "$repo" --clobber
+  gh release upload "$tag" "$asset" "$paf" "$sums" --repo "$repo" --clobber
 else
   [ -z "$earlier" ] || fail "there is no release for $tag to attach a setup program to"
   notes="docs/releases/$version.md"
   [ -s "$notes" ] || fail "$notes does not exist. A release is published with its notes; write them and tag again."
   # The tag is the one this run was started by; --verify-tag refuses to invent it.
-  gh release create "$tag" "$asset" "$sums" --repo "$repo" --draft --verify-tag \
+  gh release create "$tag" "$asset" "$paf" "$sums" --repo "$repo" --draft --verify-tag \
     --title "Sift $version" --notes-file "$notes"
 fi
 
 got="$(attached || true)"
 [ "$got" = "$size uploaded" ] || fail "the release should have $(basename "$asset") attached, $size bytes and whole; it has: '${got:-nothing by that name}'"
 echo "attached: $got"
+got="$(attached "$(basename "$paf")" || true)"
+[ "$got" = "$paf_size uploaded" ] || fail "the release should have $(basename "$paf") attached, $paf_size bytes and whole; it has: '${got:-nothing by that name}'"
+echo "attached: $(basename "$paf"), $got"
 got="$(attached SHA256SUMS.txt || true)"
 [ "$got" = "$sums_size uploaded" ] || fail "the release should have SHA256SUMS.txt attached, $sums_size bytes; it has: '${got:-nothing by that name}'"
 echo "attached: SHA256SUMS.txt, $got"
@@ -129,4 +145,6 @@ gh release view "$tag" --repo "$repo" --json url,isDraft,isPrerelease,tagName,na
 [ "$(gh release view "$tag" --repo "$repo" --json isDraft --jq .isDraft)" = "false" ] || fail "the release for $tag is still a draft"
 got="$(attached || true)"
 [ "$got" = "$size uploaded" ] || fail "after publishing, the release has: '${got:-nothing by that name}'"
-echo "OK: $tag is published with $(basename "$asset") ($size bytes, sha256 $sum)"
+got="$(attached "$(basename "$paf")" || true)"
+[ "$got" = "$paf_size uploaded" ] || fail "after publishing, the release should have $(basename "$paf") attached, $paf_size bytes and whole; it has: '${got:-nothing by that name}'"
+echo "OK: $tag is published with $(basename "$asset") ($size bytes, sha256 $sum) and $(basename "$paf") ($paf_size bytes, sha256 $paf_sum)"
