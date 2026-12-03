@@ -577,6 +577,29 @@ route('GET', '/api/raw', async (q, req, res) => {
   return STREAMED;
 });
 
+// --- bytes, for the hex viewer ---------------------------------------------
+// A window of any file under the root, at most 64 KiB at a time, so that a
+// file of any size can be looked through without being read whole.
+const BYTES_MAX = 64 * 1024;
+route('GET', '/api/bytes', async (q) => {
+  const p = safe(q.path);
+  const st = await fsp.stat(p);
+  if (st.isDirectory()) throw Object.assign(new Error('is a directory'), { status: 400 });
+  const offset = Math.max(0, Math.floor(Number(q.offset) || 0));
+  const want = Math.max(0, Math.min(BYTES_MAX, Math.floor(Number(q.length) || 4096)));
+  const length = Math.max(0, Math.min(want, st.size - offset));
+  const buf = Buffer.alloc(length);
+  if (length) {
+    const fh = await fsp.open(p, 'r');
+    try {
+      await fh.read(buf, 0, length, offset);
+    } finally {
+      await fh.close();
+    }
+  }
+  return { path: rel(p), size: st.size, mtime: Math.round(st.mtimeMs), offset, length, data: buf.toString('base64') };
+});
+
 // --- tags ------------------------------------------------------------------
 route('POST', '/api/tags', async (q, req) => {
   const body = await readBody(req);

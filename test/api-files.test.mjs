@@ -375,3 +375,23 @@ test('the recycle area says what it holds, and is emptied only when asked', asyn
     assert.match(s.blocked_reason, /recycle area was emptied/);
   }
 });
+
+// ------------------------------------------------------------------ bytes
+
+test('bytes are read in windows, and never past the end or outside the root', async () => {
+  const body = Buffer.from(Array.from({ length: 300 }, (_, i) => i & 0xff));
+  await fsp.writeFile(path.join(root, 'docs/blob.bin'), body);
+  const r = await get(`/api/bytes?path=${q('/docs/blob.bin')}&offset=250&length=100`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.size, 300);
+  assert.equal(r.json.length, 50, 'cut at the end of the file');
+  assert.deepEqual([...Buffer.from(r.json.data, 'base64')], [...body.subarray(250)]);
+  const big = await get(`/api/bytes?path=${q('/docs/blob.bin')}&length=99999999`);
+  assert.equal(big.json.length, 300, 'and at 64 KiB, which this file is under');
+  const past = await get(`/api/bytes?path=${q('/docs/blob.bin')}&offset=1000`);
+  assert.equal(past.json.length, 0);
+  const out = await get(`/api/bytes?path=${q(path.join(outsideDir, 'secret.txt'))}`);
+  assert.equal(out.status, 403);
+  const dir = await get(`/api/bytes?path=${q('/docs')}`);
+  assert.equal(dir.status, 400);
+});

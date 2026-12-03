@@ -63,6 +63,7 @@ own.
 
 | | |
 |---|---|
+| Not released yet | On branches, waiting to be merged, in the web app. Two ways to stop the server are closed: one odd web address, sent from any page, and a program in the address bar that is not installed. The tests pass on a Windows checkout, where 13 failed. A filter bar finds names by text or pattern, in the folder, below it, or in the whole root. Breadcrumbs list their folders and their history. Folders can be pinned, and recent ones are listed with when they were visited. The preview colours code, finds in a file, shows any file as bytes, and compares two files side by side. *Extract here* shows on archives again. All of it was tried in a browser on Windows, except *Extract here* and DirectLook's colours. Nobody but its author has used any of it. |
 | Latest release | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. In the web app, what turns text into vectors for search can be chosen, and an adapter for a real model is written and has not been run with one. Removing it leaves Sift in the list of installed apps (above). Nobody had run its setup program by hand, or chosen either of the menu's new entries in a real window, when it was released. |
 | The release before | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
 | Before that | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
@@ -270,6 +271,61 @@ it wrote. What they left undone is here with the rest.
     Nothing tests the page: the commands 1.7.0 added to it were checked by
     reading them and by the routes they call.
 12. **Strings that can be translated.**
+
+### To replace OneCommander, offline
+
+Asked for on 2026-12-03: everything a OneCommander user would look for,
+with nothing that needs the internet. The list it came with was checked
+against Sift, and against the rules at the end of this file. Where an item
+changes files, it goes through the operation queue and undo like every other
+change, and it makes new files rather than replacing old ones.
+
+**Already in Sift** (some of it on the branches above, not yet released):
+list, column and dual-pane layouts; tabs; a folder tree;
+sorting; filtering names by text or pattern, here, below, or in the whole
+root; search inside files; a preview with coloured code, find, hex and
+Compare; bulk rename with numbering (which also changes extensions);
+copy, move, delete to a recycle area, undo; ZIP made and opened, tar opened;
+a disk-usage treemap; organizing rules; pinned and recent folders; light and
+dark themes.
+
+**Next, in groups.** Each group is its own piece of work.
+
+1. *Files, deeper.* Duplicate in place ("name (2).ext"); create a ZIP or tar
+   from a selection with a choice of name and place; the file's real type
+   read from its first bytes and shown when it disagrees with the extension;
+   dates and the read-only attribute edited, with the old values kept for
+   undo; filter and search by size and date as well as name.
+2. *Split, merge, checksums.* Split a large file into numbered parts and
+   join them again, with a checksum to prove the join; merge text files
+   into one; SHA-256 and other hashes of a file, compared with a sum a
+   person pastes.
+3. *Folder compare and sync.* Two folders side by side: only in one, only
+   in the other, different, the same. Sync copies what is chosen, one way or
+   both; what it would remove goes to the recycle area and nothing is
+   overwritten without a copy. A preview of every step first, as the rules do.
+4. *Encryption.* A file encrypted with a password into a new file
+   (AES-256-GCM, key from scrypt, both in Node itself), and decrypted the
+   same way. The original stays until a person removes it. A wrong password
+   says so and writes nothing.
+5. *System and drives.* The machine's processor, memory and drives, and each
+   drive's free space, from Node's own `os` and `statfs`; live use of
+   processor and memory. Disk cleanup that finds what can go (temporary
+   files, the recycle area, large old files) and sends it to the recycle
+   area after showing it. Defragmenting is the system's own job: Sift opens
+   Windows' *Optimize Drives* and does not do it itself.
+6. *Themes and layout.* Themes as small stylesheets a person can make, copy
+   and share as files; the colours, density and panes saved per theme.
+7. *Scripts and batches.* Run a command over a selection, with `{path}`
+   and `{name}` filled in, and see its output; scripts saved by name; scripts
+   run on a schedule. **Not before item 1 of the engine list above** (a token
+   for the API): until the API answers only its owner, a script runner would
+   let any program on the machine run anything as the person.
+
+**Not taken as written:** the list also named a command-line file explorer,
+which OneCommander is not; "file signature setting", which would rewrite a
+file's first bytes and is not a thing a file manager should do; and
+defragmenting, which is the operating system's (see group 5).
 
 ## Not known
 

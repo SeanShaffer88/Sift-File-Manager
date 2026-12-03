@@ -5,6 +5,8 @@ import { perf } from './perf.js';
 import { fmtSize, fmtDate } from './vlist.js';
 import { DENSE_LABEL, DENSE_TITLE, retrieverLabel, hitBadge } from './labels.js';
 import { FilterBar } from './filterbar.js';
+import { Previewer } from './preview.js';
+import { tokenize, renderTokens, languageFor } from './highlight.js';
 import { normaliseRecent, recordVisit, normalisePins, togglePin, timeAgo, placeName } from './places.js';
 
 export const COLORS = [
@@ -103,6 +105,7 @@ class App {
     this.shell = new Shell(this);
     this.places = new PlaceStore(this);
     this.filterBar = new FilterBar(this, this.shell);
+    this.previewer = new Previewer(this);
     this.shell.mount(root);
     this.filterBar.mount(this.shell.el.toolbar);
     // The drop-down opens on this click; the document's click would close it again.
@@ -710,46 +713,7 @@ class App {
       this.toast('info', 'Preview pane is off', 'Ctrl+P turns it back on.');
       return;
     }
-    const host = document.querySelector('.preview');
-    if (!host) return;
-    this.shell.setPreviewVisible(true);
-    host.innerHTML = `<div class="pv-head"><div class="pv-title skeleton" style="height:16px;width:60%"></div></div><div class="pv-body skeleton" style="height:120px"></div>`;
-    let d;
-    try {
-      d = await this.api(`/api/file?path=${encodeURIComponent(path)}`);
-    } catch (e) {
-      host.innerHTML = `<div class="pv-head"><div class="pv-title">${escapeHtml(path.split('/').pop())}</div></div><div class="pv-body">Cannot preview: ${escapeHtml(e.message)}</div>`;
-      return;
-    }
-    const tagMap = new Map(this.tags.map((t) => [t.id, t]));
-    const isImage = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(path);
-    const head = `
-      <div class="pv-head">
-        <div class="pv-title">${escapeHtml(d.name || path.split('/').pop())}</div>
-        <div class="pv-sub">
-          <span>${d.binary || isImage ? fmtSize(d.size) : `${(d.text || '').length.toLocaleString()} chars`}</span>
-          ${d.size ? `<span>${fmtSize(d.size)}</span>` : ''}
-          ${d.mtime ? `<span>${fmtDate(d.mtime)}</span>` : ''}
-        </div>
-        <div class="pv-tags">${(d.tags || []).map((t) => tagChip({ ...t, path: t.path })).join('') || `<span class="hint">No tags</span>`}</div>
-      </div>`;
-    let body;
-    if (isImage) {
-      body = `<div class="pv-body" style="padding:0"><img src="/api/raw?path=${encodeURIComponent(path)}" alt="" style="max-width:100%;display:block" /></div>`;
-    } else if (d.binary) {
-      body = `<div class="pv-body">${escapeHtml(d.note || 'No text preview for this type.')}</div>`;
-    } else if (d.too_large) {
-      body = `<div class="pv-body">${escapeHtml(d.note)}</div>`;
-    } else {
-      const text = (d.text || '').slice(0, 60000);
-      body = `<div class="pv-body">${escapeHtml(text) || '<em>empty file</em>'}</div>`;
-      if (d.ads) {
-        body += `<div class="pv-section" style="padding:0 14px">Portable metadata (from the file itself)</div>
-          <div class="pv-body" style="font-size:11px">${escapeHtml(JSON.stringify(d.ads, null, 2))}</div>`;
-      }
-    }
-    host.innerHTML = head + body;
-    if (focus) host.scrollIntoView({ block: 'nearest' });
+    return this.previewer.show(path, row, { focus });
   }
 
   // -------------------------------------------------------------- DirectLook
@@ -794,7 +758,7 @@ class App {
         body.innerHTML = `<audio src="/api/media?path=${encodeURIComponent(path)}" controls autoplay></audio>`;
       } else if (info.kind === 'text') {
         const d = await this.api(`/api/file?path=${encodeURIComponent(path)}`);
-        body.innerHTML = d.binary || d.too_large ? details : `<pre>${escapeHtml((d.text || '').slice(0, 120000))}</pre>`;
+        body.innerHTML = d.binary || d.too_large ? details : `<pre class="pv-code">${renderTokens(tokenize((d.text || '').slice(0, 120000), this.settings.preview_highlight === false ? 'text' : languageFor(info.name)))}</pre>`;
       } else if (info.kind === 'archive') {
         const d = await this.api(`/api/archive?path=${encodeURIComponent(path)}`);
         body.innerHTML = `<div class="dl-list">${(d.entries || []).map((en) => `<div class="dl-row"><span>${escapeHtml(en.name)}</span><span>${en.dir ? '' : fmtSize(en.size)}</span></div>`).join('') || '<div class="dl-row">empty archive</div>'}</div>`;
@@ -1176,13 +1140,13 @@ class App {
           ]
         : []),
       ...(row.dir && this.shell.layout === 'dual' ? [{ label: 'Open in other pane', icon: 'panes', run: () => (side === 'left' ? this.shell.navigateRight(path) : this.shell.navigate(path)) }] : []),
-      ...(/\\.(zip|tar|tgz)$|\\.tar\\.gz$/i.test(row.name)
+      ...(/\.(zip|tar|tgz)$|\.tar\.gz$/i.test(row.name)
         ? [
             {
               label: 'Extract here',
               icon: 'archive',
               run: async () => {
-                const dest = path.replace(/\\.(tar\\.gz|zip|tar|tgz)$/i, '');
+                const dest = path.replace(/\.(tar\.gz|zip|tar|tgz)$/i, '');
                 const r = await this.api('/api/archive/extract', { method: 'POST', body: { path, dest } });
                 this.toast(r.op.status === 'done' ? 'ok' : 'err', r.op.status === 'done' ? 'Extracted' : 'Extract failed', r.op.error || `${r.op.items} file(s) — undo from Ctrl+Z.`);
                 this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
@@ -1235,6 +1199,10 @@ class App {
       { label: 'Copy to…', icon: 'copy', keys: 'Ctrl C', run: () => this.copyPathsTo(paths, 'copy') },
       { label: 'Move to…', icon: 'move', keys: 'Ctrl X', run: () => this.copyPathsTo(paths, 'move') },
       { label: 'Copy path', icon: 'copy', run: () => this.copyText(path) },
+      ...(() => {
+        const cmp = this.previewer.rowMenuItems(paths, row);
+        return cmp.length ? [{ separator: true }, ...cmp] : [];
+      })(),
       { separator: true },
       { label: `Delete ${paths.length > 1 ? `${paths.length} items` : 'item'}`, icon: 'trash', danger: true, keys: 'Del', run: () => this.deletePaths(paths) },
     ];
@@ -2225,6 +2193,11 @@ class App {
     if (e.altKey && !mod && e.key === 'ArrowDown') {
       e.preventDefault();
       return this.command('places-menu');
+    }
+    // Ctrl+F inside the preview finds in the file shown there.
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'f' && e.target.closest?.('.preview') && this.previewer.focusFind()) {
+      e.preventDefault();
+      return;
     }
     if (typing) return;
     // Typing a letter or a digit over the list starts filtering it by name.
