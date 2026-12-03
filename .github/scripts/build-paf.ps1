@@ -18,12 +18,20 @@
 #      downloaded and checked — reads native/installer.toml (its [paf]
 #      section is Sift's part of it) and the payload folder, makes the
 #      PortableApps tree, and runs the builder from step 1 on it. The
-#      builder names what it makes: <AppID>_<PackageVersion>.paf.exe, next
-#      to the tree.
-#   3. What paf-tree reports is read back: that it said ok, that the one
-#      file it produced is the file of that name, and that the tree holds
-#      every payload file. Then the file's own line is added to
-#      SHA256SUMS.txt, under the setup program's.
+#      builder names what it makes: <AppID>_<version>.paf.exe, next to the
+#      tree, the version as written — three parts, not the four-part
+#      PackageVersion paf-tree derives. That is not a guess: the first run
+#      of this script (workflow run 47045573719) had paf-tree's JSON report
+#      SiftPortable_1.9.0.0.paf.exe while the file on disk was
+#      SiftPortable_1.9.0.paf.exe. The file on disk is the authority; what
+#      paf-tree reports is a claim, and a claim that disagrees with the
+#      disk by only the trailing .0 is said, not failed.
+#   3. What paf-tree reports is read back: that it said ok, that its
+#      package version is the padded one, and that the tree holds every
+#      payload file. The produced file itself is found on disk, not taken
+#      from the report: exactly one SiftPortable_*.paf.exe must be beside
+#      the tree. Then the file's own line is added to SHA256SUMS.txt, under
+#      the setup program's.
 #
 # The version is the one in package.json, as in build-installer.ps1; -Version
 # names another, for the workflow's earlier-release build, whose payload was
@@ -128,10 +136,12 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     Write-Host ("FAIL: the version is '{0}', not three numbers" -f $Version)
     exit 1
 }
-# PackageVersion is the version padded to four parts, as paf-tree derives it.
+# PackageVersion is the version padded to four parts, as paf-tree derives it
+# and reports it. It is not the file's name: the builder names what it makes
+# with the version as written, three parts.
 $padded = "{0}.0" -f $Version
-$pafName = "SiftPortable_{0}.paf.exe" -f $padded
-Write-Host ("=== portable installer: Sift {0} ({1}) ===" -f $Version, $pafName)
+$pafName = "SiftPortable_{0}.paf.exe" -f $Version
+Write-Host ("=== portable installer: Sift {0} ===" -f $Version)
 
 $payload = Join-Path $Out "payload"
 if (-not (Test-Path -LiteralPath (Join-Path $payload "sift.exe"))) {
@@ -204,10 +214,18 @@ Write-Host ("  builder: {0} bytes" -f (Get-Item -LiteralPath $builder).Length)
 # ---- 2. the tree, and the builder run on it -----------------------------------
 $tree = Join-Path $Out "SiftPortable"
 if (Test-Path -LiteralPath $tree) { Remove-Item -Recurse -Force -LiteralPath $tree }
+# What the run makes is found on disk afterwards, so nothing stale may be
+# beside the tree when it starts. $pafName stays the three-part name the
+# builder is expected to give it, so a failure still names the file it looked
+# for.
 $paf = Join-Path $Out $pafName
-Remove-Item -LiteralPath $paf -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $Out) {
+    foreach ($stale in @(Get-ChildItem -LiteralPath $Out -Filter "SiftPortable_*.paf.exe" -File -Force)) {
+        Remove-Item -LiteralPath $stale.FullName -Force
+    }
+}
 $manifest = Join-Path $repo "native\installer.toml"
-Write-Host ("--- paf-tree: {0}" -f $pafName)
+Write-Host "--- paf-tree"
 $r = Invoke-Program $packer @(
     "paf-tree", "--manifest", $manifest, "--payload", $payload, "--out", $tree,
     "--invoke-installer", $builder, "--json") 1500
@@ -226,20 +244,34 @@ if ($made.package_version -cne $padded) {
 if ([int]$made.payload_files -ne $carried) {
     $problems.Add(("paf-tree reports {0} payload files; the folder holds {1}" -f $made.payload_files, $carried))
 }
+# The produced file is found on disk. paf-tree's report is cross-checked
+# against it, not trusted for it: the first run of this script had the
+# report claim SiftPortable_1.9.0.0.paf.exe while the disk held
+# SiftPortable_1.9.0.paf.exe, and the run was rightly failed over it.
+$onDisk = @(Get-ChildItem -LiteralPath $Out -Filter "SiftPortable_*.paf.exe" -File -Force)
+if ($onDisk.Count -ne 1) {
+    $problems.Add(("the builder left {0} portable installers in {1} ({2}); one was expected" -f $onDisk.Count, $Out, (($onDisk | ForEach-Object { $_.Name }) -join ", ")))
+} else {
+    $paf = $onDisk[0].FullName
+    $pafName = $onDisk[0].Name
+}
 $produced = @($made.paf_files)
 if ($produced.Count -ne 1) {
     $problems.Add(("paf-tree reports {0} files produced ({1}); one was expected" -f $produced.Count, ($produced -join ", ")))
 } else {
     $leaf = Split-Path -Leaf ([string]$produced[0])
     if ($leaf -cne $pafName) {
-        $problems.Add(("the builder made '{0}', not '{1}': the sums and the release would name a file that is not there" -f $leaf, $pafName))
+        # The only disagreement the builder is known to make: the report
+        # pads the version to four parts, the file on disk has three. That
+        # is said in the log, and the disk is what the sums name.
+        if ($leaf -ceq ("SiftPortable_{0}.paf.exe" -f $padded) -and $pafName -ceq ("SiftPortable_{0}.paf.exe" -f $Version)) {
+            Write-Host ("  NOTE: paf-tree reported '{0}' and the builder made '{1}': the file on disk is the one the sums and the release name" -f $leaf, $pafName)
+        } else {
+            $problems.Add(("paf-tree reported '{0}' and the builder made '{1}': the sums and the release would name a file that is not there" -f $leaf, $pafName))
+        }
     }
-    if (-not (Test-Path -LiteralPath ([string]$produced[0]))) {
+    if ($leaf -ceq $pafName -and -not (Test-Path -LiteralPath ([string]$produced[0]))) {
         $problems.Add(("paf-tree reports {0}, and it is not on disk" -f $produced[0]))
-    } elseif (([string]$produced[0]) -ne $paf) {
-        # Named by the builder, and expected beside the tree; keep the one
-        # copy the release hands out, where the sums line is written for it.
-        Copy-Item -LiteralPath ([string]$produced[0]) -Destination $paf -Force
     }
 }
 if (-not (Test-Path -LiteralPath $paf)) {

@@ -67,9 +67,15 @@ size="$(stat -c %s "$asset")"
 sum="$(sha256sum "$asset" | cut -d' ' -f1)"
 echo "$(basename "$asset"): $size bytes, sha256 $sum"
 # The portable installer, named as the PortableApps.com Installer names what
-# it builds: <AppID>_<PackageVersion>.paf.exe, the version padded to four
-# parts. It is checked the way the setup program is checked.
-paf="$dir/SiftPortable_$version.0.paf.exe"
+# it builds: <AppID>_<version>.paf.exe, the version as written — three parts,
+# not the four-part PackageVersion paf-tree reports. The first run of the
+# workflow that built one (run 47045573719) proved the padded name wrong:
+# the file on disk was SiftPortable_1.9.0.paf.exe. So the file in the folder
+# is the authority: exactly one must be there, and it is the one published,
+# whatever its version part. It is checked the way the setup program is.
+paf_files=( $(compgen -G "$dir/SiftPortable_*.paf.exe" || true) )
+[ "${#paf_files[@]}" -eq 1 ] || fail "the Windows job did not hand over exactly one portable installer (found ${#paf_files[@]}). What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
+paf="${paf_files[0]}"
 [ -s "$paf" ] || fail "the Windows job did not hand over $(basename "$paf"). What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
 [ "$(head -c 2 "$paf")" = "MZ" ] || fail "$(basename "$paf") is not a Windows program"
 paf_size="$(stat -c %s "$paf")"
