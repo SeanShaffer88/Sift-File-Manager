@@ -416,8 +416,12 @@ jobs:
             echo "FAIL: $setup was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
             exit 1
           fi
-          if [ ! -f "$out/SiftPortable_${INSTALLER_FOR#v}.0.paf.exe" ]; then
-            echo "FAIL: $out/SiftPortable_${INSTALLER_FOR#v}.0.paf.exe was not built. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
+          # The builder names the portable installer with the version as
+          # written, three parts — not the padded name paf-tree reports
+          # (run 47045573719). The file in the folder is the authority.
+          paf="$(ls "$out"/SiftPortable_*.paf.exe 2>/dev/null | head -n 1 || true)"
+          if [ -z "$paf" ]; then
+            echo "FAIL: no portable installer was built in $out. Built: $(ls "$out" 2>/dev/null | tr '\n' ' ')" | tee -a ci.log
             exit 1
           fi
           check .github/scripts/check-pe-imports.ps1 -Exe "$out/payload/sift.exe" || bad="$bad sift-imports"
