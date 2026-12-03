@@ -336,8 +336,8 @@ jobs:
         #
         #   imports    sift.exe needs no C runtime as a DLL, which a clean
         #              Windows does not have. The setup program is built with
-        #              other tools and uses msvcrt.dll, which every Windows has;
-        #              any other runtime DLL fails it too.
+        #              other tools and uses the C runtime Windows has carried
+        #              since 10; one that comes with Visual Studio fails it too.
         #   from where the setup program's DLLs are looked for is written into
         #              the log, not enforced: it is CrimsonInstall's setting.
         run: |
@@ -353,7 +353,7 @@ jobs:
           fi
           echo "=== what the programs need from the machine ===" | tee -a ci.log
           check .github/scripts/check-pe-imports.ps1 -Exe native/target/release/sift.exe || bad="$bad sift-imports"
-          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -SystemCrt || bad="$bad setup-imports"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -WindowsCrt || bad="$bad setup-imports"
           # The notices travel back with the log: they are what a person would
           # want to read, and they are only ever generated here.
           mkdir -p ci-extra
@@ -409,7 +409,7 @@ jobs:
             exit 1
           fi
           check .github/scripts/check-pe-imports.ps1 -Exe "$out/payload/sift.exe" || bad="$bad sift-imports"
-          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -SystemCrt || bad="$bad setup-imports"
+          check .github/scripts/check-pe-imports.ps1 -Exe "$setup" -WindowsCrt || bad="$bad setup-imports"
           mkdir -p ci-extra/earlier
           cp "$out/payload/THIRD-PARTY-NOTICES.txt" ci-extra/earlier/ || true
           check .github/scripts/check-installer.ps1 -Dir "$out" -Extra ci-extra/earlier || bad="$bad install"

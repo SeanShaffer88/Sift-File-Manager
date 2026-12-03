@@ -1,13 +1,14 @@
 # The native shell
 
-**Version:** 1.7.0, the latest release, which changes nothing a person can
-see in the native shell: the window it installs is 1.6.0's. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.8.0 on `main`, which is not a release. The latest release is
+1.7.0, whose window is 1.6.0's. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
 the Recycle Bin, copy and move, since 1.3.0), and shows the
-engine's tags and folder colours; and, since 1.2.0, the setup program that
-installs it.
+engine's tags and folder colours; and the way it is installed: by a setup
+program of its own from 1.2.0 to 1.7.0, and since then by CrimsonInstall with
+Sift packed into it.
 
 [native/README.md](../native/README.md) says how to run it and what is in each
 crate. This document is the reasoning: the rules it is built on, how each claim
@@ -76,6 +77,12 @@ dragged anything in a real window.
 the documents. In the native shell it deletes `dnd.rs`, the module 1.5.0 added
 and nothing called, and its 13 tests with it. Nothing a person can see is
 different. The count is 516 on Linux and 561 on Windows.
+
+1.8.0 is the number `main` carries now. The setup program is no longer built
+here: it is CrimsonInstall 0.8.0 with `sift.exe` packed into it
+([The setup program](#the-setup-program), and item 29). The two crates that
+were Sift's own setup program are deleted, with their 69 tests. The count is
+447 on Linux and 493 on Windows.
 
 ## The rules it is built on
 
@@ -159,19 +166,23 @@ reads the finished executable and checks the icon group against the `.ico`. It
 also asks Windows to read the version back, because a version block can be in
 the file and unreadable (item 15).
 
-**Nothing to install first.** `check-pe-imports.ps1` reads the import tables of
-`sift.exe` and of the setup program and fails if either names a C runtime DLL.
-The setup program must also carry the mark that makes Windows load its DLLs
-from the system folder only, since a setup program is run from a downloads
-folder that anything may have written to.
+**Nothing to install first.** `check-pe-imports.ps1` reads the import table of
+`sift.exe` and fails if it names a C runtime DLL. The setup program is held to
+less, because it is not built here: it may name the C runtime that Windows has
+carried since 10, and does, and what it names is written into the log. The
+setup program Sift built for itself also carried the mark that makes Windows
+load its DLLs from the system folder only, since a setup program is run from a
+downloads folder that anything may have written to. CrimsonInstall's does not
+(item 29).
 
-**One version number.** `tools/set-version.mjs` writes it to the five places
+**One version number.** `tools/set-version.mjs` writes it to the six places
 that hold it; `test/version.test.mjs` fails if they disagree, or if the version
 has no notes in `docs/releases/`.
 
 **A release has its setup program.** Releases are published by the workflow,
-as the last job of a run in which the setup program was built and Sift was
-installed with it. See below.
+as the last job of a run in which the setup program was packed and Sift was
+installed with it, and not while the setup program has a fault that is listed
+as blocking one. See below.
 
 ## How it is verified
 
@@ -183,11 +194,11 @@ workspace with nothing to resolve from; clippy with warnings as errors on both
 workspaces; every test; the real binary listing a real folder; the path from the
 engine's database to a tagged row; and the cost harness. The Windows job also
 makes the release build, reads the finished `sift.exe` for its resources, runs
-the boundary checks, builds the setup program, and installs, updates and removes
-Sift with it on the runner. Each job pushes its log to a `ci-log-<os>` ref,
+the boundary checks, packs the setup program, and installs, updates, repairs
+and removes Sift with it on the runner. Each job pushes its log to a `ci-log-<os>` ref,
 because GitHub's log API is unreachable from where this was written and a red
-mark with no text is not a feedback loop. Pictures of the dialogs travel on the
-same ref.
+mark with no text is not a feedback loop. A picture of the setup program's
+window travels on the same ref.
 
 **A local toolchain, treated as untrusted.** crates.io and the official Rust
 distribution are unreachable from the development sandbox. What was reachable
@@ -211,9 +222,8 @@ claim below about Windows, clippy or the real window comes from CI.
 | Win32 module | type-checked for Windows | run on Windows |
 | Addresses with drives and shares (`D:`, `\\server\share`) | type-checked for Windows | run on Windows |
 | The window (`eframe`) | type-checked against a stand-in | built and linked; it cannot open on the runner (item 16) |
-| What installing means (`sift-install`) | run, against a machine made of temporary folders | run |
 | The registry, the shortcut, the dialogs | type-checked for Windows | run on Windows |
-| The setup program, start to finish | — | run on Windows: installed, updated, refused, removed |
+| The setup program, start to finish | packed, installed and removed by a CrimsonInstall built for Linux, which has no registry and no shortcuts | run on Windows: packed, installed, updated, refused a step back, repaired, removed, and all of it again over a Sift that 1.7.0's setup program installed |
 | The scripts CI runs (PowerShell) | parsed for syntax only | run |
 | clippy | not available | run, warnings are errors |
 | Opening a file, revealing one in Explorer | — | not run: both open windows |
@@ -258,10 +268,12 @@ to the second took a click or a key, and it worked, and so did one
 right-click. Of the file operations, copy, paste and delete are said to
 work. Which way the paste was made is not said, and rename, a new folder, a
 move, and the way back out of the Recycle Bin have not been reported on.
-Nobody has dragged anything. Of the setup program the same person has said two things:
-that he installed Sift with it, and that Windows gave no warning first. These
-documents had said that Windows would warn. Nothing else about that run has
-been reported: not how the dialogs read, nor updating, nor removing.
+Nobody has dragged anything. Of the setup program that was built here, the
+same person has said two things: that he installed Sift with it, and that
+Windows gave no warning first. These documents had said that Windows would
+warn. Nothing else about that run has been reported: not how the dialogs read,
+nor updating, nor removing. The setup program that CrimsonInstall makes has
+been run by CI and by nobody else.
 
 **Tests that were made to fail.** A test that cannot fail proves nothing, so
 several were checked by breaking the code they guard and confirming they notice:
@@ -288,54 +300,120 @@ several were checked by breaking the code they guard and confirming they notice:
 
 ## The setup program
 
-Since 1.2.0 every release carries `Sift-Setup-<version>-x64.exe`. No installer
-toolkit makes it. It is the same division as the shell, applied to installing:
+From 1.2.0 to 1.7.0 the setup program was Sift's own: three crates, no
+installer toolkit, `Sift-Setup-<version>-x64.exe`. Since 1.8.0 it is
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), an installer
+by the same author for his own programs, with Sift packed into it:
+`Sift-v<version>-x64-Setup.exe`. Nothing of it is compiled here.
 
-| Crate | What it is | What it can touch |
-|---|---|---|
-| `nodeps/install` | what installing, updating and removing *mean*: which files, which registry values, in what order, and what to put back when a step fails | nothing. It asks for everything through ports, and its tests run it against a machine made of temporary folders |
-| `platform`, the `desktop` module | the current user's registry key, the known folders, the Start menu shortcut, the dialog | the machine; and it does not know what a setup is |
-| `setup` | joins the two, and carries the files inside itself | only what the other two let it |
+| File | What it is |
+|---|---|
+| `native/installer.toml` | what Sift is, as CrimsonInstall reads it: the name, the program to start, where it goes by default, which boxes the window shows |
+| `native/crimsoninstall.json` | which CrimsonInstall: CrimsonInstall 0.8.0, by the address of its release, its size and its SHA-256; and the faults of it that are known |
+| `.github/scripts/build-installer.ps1` | downloads that file, runs it only if it is that file, and has it pack `sift.exe`, the licence and the notices into a copy of itself |
+| `.github/scripts/check-installer.ps1` | installs with the result, on the runner |
 
-It adds no third-party crate, and `unsafe` stays in the one module it was in.
+**What it does.** By default it installs for the person running it, without
+administrator rights, into `%LOCALAPPDATA%\Programs\Sift`, the folder every
+release has used: the program, its licence, the licences of what it is built
+from, `install.json` (what was installed, for the uninstaller to read) and
+`Uninstall.exe`. It adds a folder to the Start menu holding *Sift* and
+*Uninstall Sift*, and an entry in Windows' list of installed apps. Its window
+also offers an install for all users, which asks for administrator rights;
+another folder; and a shortcut on the desktop. Run again, it updates. It
+refuses to go back to an older version unless told to (`--force`). `--verify`
+compares an install with what was installed, and `--repair` puts back what is
+missing or changed. Everything the window does has an option on the command
+line (`--help`). It needs Windows 10 or later, and says so on anything older.
 
-What it does is kept small on purpose. It installs for the person running it,
-without administrator rights, into `%LOCALAPPDATA%\Programs\Sift`: the program,
-its licence, the licences of what it is built from, and an uninstaller. It adds
-a Start menu shortcut and an entry in Windows' list of installed apps. There is
-no choice of folder and no install for all users, because each is a second path
-through the code that CI would have to walk as well. Run again, it updates or
-repairs, and does not rewrite a file that is already right. Removal deletes the
-files it installed, by name, and the folder only if that leaves it empty.
+**What was given up.** The setup program built here did four things this one
+does not, and each was a rule with a test:
+
+- *It updated and removed Sift while Sift was running*, or refused, said that
+  Sift was running, and changed nothing. This one writes over the program,
+  which Windows does not allow for a program that is running. An update then
+  fails with Windows' own sentence about a file in use, having already
+  replaced the licence. The program and the entry in installed apps are still
+  the old ones, and `--repair`, or the update run again, puts it right. A
+  removal says it succeeded and leaves `sift.exe`. **Close Sift first.**
+- *It deleted nothing it had not put there.* This one empties the folder it
+  installed into. In `%LOCALAPPDATA%\Programs\Sift` that is the same thing.
+  In a folder you chose, it is everything in that folder.
+- *It removed itself.* `Uninstall.exe` cannot delete itself while it runs. It
+  asks Windows to delete it at the next restart, and until then the folder
+  holds that one file. Windows' documentation says it grants that request to
+  an administrator only; CI ran as one, and the request was granted. For
+  anyone else the file would stay until it is deleted by hand, which has not
+  been tried here.
+- *It told Windows to load its DLLs from the system folder only*, because a
+  setup program is started from the downloads folder. This one does not, and
+  names `dwmapi.dll`, which is not one of the DLLs Windows always takes from
+  its own folder. Whether a file of that name put beside the setup program
+  would be loaded by it has not been tried here.
+
+What was gained: a window with choices in it, where the old one asked one
+question; `--verify` and `--repair`; a download less than half the size (5.7 MB
+where 1.7.0's is 11.8 MB), because what is packed is compressed; and one
+installer for all of its author's programs, with nothing of it to keep up here.
+
+**A fault that stops a release.** The `Uninstall.exe` of CrimsonInstall 0.8.0
+removes Sift's files and leaves Sift in the list of installed apps and its
+folder in the Start menu, both pointing at files that are gone
+(`uninstaller-forgets-its-name` in `native/crimsoninstall.json`; item 29 has
+why). The setup program itself, run with `--uninstall`, removes everything.
+The fault is CrimsonInstall's to fix. Until the file pinned here is one without
+it, `check-installer.ps1` expects it, and fails when it is gone, so that the
+list cannot go stale; and `publish-release.sh` publishes nothing.
+
+**On a machine that has an older Sift.** 1.1.0 to 1.7.0 used the same folder
+and the same entry in installed apps, and their setup program left no
+`install.json`. So this one takes the folder for somebody else's. In its
+window that is a question; without the window it refuses unless told
+`--force`. Told to, it installs, and Sift works. Three things of the old
+install are left behind: its shortcut at the top of the Start menu, which still
+starts Sift, and outlives a removal; a figure for how much space Sift takes,
+which is the old one's; and a command for removing Sift without a question,
+which names an option the new uninstaller does not have, and fails. **Remove
+the older Sift first**, from Settings, and none of that happens.
 
 **What CI does with it, on every push.** The Windows job builds the program,
-writes the notices, builds the setup program around them, and then uses it on
-the runner, which is a real Windows machine with a real registry:
+writes the notices, packs the setup program, and reads it back three ways
+before anything is installed with it: by CrimsonInstall's `inspect`, by
+unpacking it and comparing what comes out with what went in, byte for byte,
+and by asking Windows what the file says it is. Then it uses it on the runner,
+which is a real Windows machine with a real registry:
 
-- a dry run, which must name every place it would write and write nothing;
-- a quiet install, after which every file is compared byte for byte with what
-  went in, every registry value is read back, and the shortcut is resolved by
-  the shell;
-- the same install again, which must rewrite nothing;
-- an update and a removal while the program is held open, which must both be
-  refused, say why, and leave everything as it was;
-- an update to a made-up next version and back;
+- a dry run, which must name the folder, the files, the two shortcuts and the
+  one registry key, and write nothing;
+- an install without the window, after which every file is compared byte for
+  byte with what went in, every registry value is read back, both shortcuts
+  are resolved by the shell, `install.json` is read, and `--verify` is run;
+- the same install again, which must change nothing;
+- an update while the program is held open, and a removal while it is. What
+  happens is written down (it is what the list above says), and one thing is
+  required: the program on the machine is still whole;
+- an update to a made-up later version, a step back that must be refused, and
+  the step back with `--force`;
+- an install damaged on purpose, which `--verify` must find and `--repair`
+  put right;
 - removal by the command Windows itself would run from Installed apps;
-- and then all of it once more through the dialogs, which a script reads and
-  answers through UI Automation, the interface a screen reader uses. A picture
-  of each dialog is saved beside the log.
+- all of that again over a Sift installed by the setup program of 1.7.0,
+  which is downloaded from its release and held to its SHA-256;
+- and the window, opened as a person would open it: its title, what a screen
+  reader would be told it says, and a picture of it, saved beside the log.
 
 **How a release is made.** Pushing a tag `vX.Y.Z` runs the whole workflow. The
 last job needs every other job, checks that the tag is the version in
 `package.json`, creates the release as a draft from `docs/releases/X.Y.Z.md`
-with the setup program attached, checks what GitHub now holds against what was
-built, and only then publishes it. That is the only way a release is made
+with the setup program and `SHA256SUMS.txt` attached, checks what GitHub now
+holds against what was built, and only then publishes it. That is the only way a release is made
 here: nothing is attached by hand, so there is no step to forget. (GitHub will
 still let anyone with the rights publish a release by hand. Nothing in a
 repository can prevent that.) A release published before any of this existed
 gets a setup program by running the workflow by hand with `installer_for` set
-to its tag: that builds the earlier release's own program and wraps the current
-setup program around it. 1.1.0 got its setup program that way. 1.0.0 has no
+to its tag: that builds the earlier release's own program and packs it the
+current way. 1.1.0 got its setup program that way, when the setup program was
+still built here. 1.0.0 has no
 native program to wrap. `docs/releases/` also holds the notes for the version
 `main` carries, before there is a release for them to go on.
 
@@ -344,15 +422,19 @@ packages it compiled for the release build and writes each one's licence, as
 its authors published it, into `THIRD-PARTY-NOTICES.txt`; the standard library
 is credited from the toolchain. A package published without a licence text
 stops the build until someone has fetched the text and recorded where from, in
-`native/notices/` (item 18).
+`native/notices/` (item 18). The file is about `sift.exe`. Of the setup
+program, and the `Uninstall.exe` beside `sift.exe`, it says what they are:
+CrimsonInstall, by the same author and under the same licence, whose release
+does not list what it was built from. Its source says `windows-sys` and the
+Rust standard library, which the file has already, and the GNU tools for
+Windows, whose runtime's notice the file does not have.
 
 **What it does not have.** It is not code-signed; that needs a certificate
 this project does not have. So Windows may warn before running it. It shows
 that warning for a file it has marked as downloaded, while its reputation check
-is switched on. The one person who has run the setup program saw no warning,
-and why not has not been looked into. That person, its author, has not said
-how the dialogs read: a script answering them is evidence that they work, not
-that they are clear.
+is switched on. The one person who ran the setup program that was built here
+saw no warning, and why not has not been looked into. The one CrimsonInstall
+makes has not been run by a person.
 
 ## Measured
 
@@ -829,6 +911,40 @@ Most of what follows was found by running something rather than by reading it.
     unless `Ctrl` was held, on whatever drive. One of the two had to go, and
     1.7.0 deleted it ([ROADMAP.md](../ROADMAP.md), at the top).
 
+29. **A setup program that is not built here, and what installing with it
+    found.** 1.8.0 replaces Sift's own setup program with CrimsonInstall 0.8.0,
+    packed by its own instructions. The first run on Windows packed it,
+    installed Sift with it, and found every file, registry value and shortcut
+    as it should be. It also found these, which neither program's tests had:
+
+    - *The uninstaller does not know its name*
+      (`uninstaller-forgets-its-name`). `Uninstall.exe` is the setup program
+      without what was packed into it, and what was packed into it is also
+      where it is told that it is Sift's. Without that, it takes itself for
+      CrimsonInstall's sample program. Asked what it would remove, it reads
+      `install.json` and answers correctly: Sift, Sift's registry entry,
+      Sift's shortcuts. Then it removes the files, and looks for the sample's
+      Start menu folder and the sample's registry entry, which are not there.
+      Sift stays in the list of installed apps. CrimsonInstall tests that file
+      on a machine that has no registry.
+    - *An update fails on a running program, part of the way through.* The
+      licence has been replaced by the time the program is tried.
+    - *A removal of a running program says it succeeded*, and leaves it.
+    - *A failure is reported in JSON that is not JSON.* The sentence has a
+      Windows path in it, and its backslashes are not escaped.
+    - *A line it does not know is ignored.* A misspelt key in
+      `installer.toml` changes nothing and says nothing, so
+      `test/installer.test.mjs` holds the file to the keys there are.
+    - *It needs the C runtime that Windows has carried since 10*, where its
+      own account names the one every Windows has. And it does not restrict
+      where its DLLs are loaded from.
+
+    The first of these stops a release
+    ([The setup program](#the-setup-program)). The rest are written there as
+    what was given up. What is checked here is what CrimsonInstall does with
+    Sift. Whether its window reads well is its own to answer, and one picture
+    of it comes back with the log.
+
 ## What is deliberately not done
 
 [native/README.md](../native/README.md) has the list a user would care about.
@@ -865,9 +981,9 @@ The ones that shape what comes next:
   shows the right-click menu open. He has said that the menu's entries work
   and that copy, paste and delete work, and nothing more than that about any
   file operation. Nobody has dragged anything. The layout
-  is otherwise tested as geometry, not as pixels. The setup program's dialogs
-  have been read by a script, and passed through by that one person, who has
-  not said how they read.
+  is otherwise tested as geometry, not as pixels. The setup program's window
+  is CrimsonInstall's: CI opens it, writes down what a screen reader would be
+  told, and takes a picture. Nobody has installed Sift through it by hand.
 
 ## The icon
 

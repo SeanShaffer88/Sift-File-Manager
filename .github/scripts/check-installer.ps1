@@ -175,6 +175,23 @@ foreach ($line in Get-Content -LiteralPath $manifest) {
     if ($line -match '^\s*tagline\s*=\s*"(.*)"\s*$') { $tagline = $Matches[1] }
 }
 
+# Faults of this CrimsonInstall that native/crimsoninstall.json names. One of
+# them, when it happens, is written down and is not a failure of this run: the
+# release job is what refuses to publish while it is listed. A fault that is
+# not listed is a failure. So is one that is listed and did not happen: then
+# the list is out of date, and is holding releases back for nothing.
+$knownDefects = @($pins.crimsoninstall.known_defects | Where-Object { $null -ne $_ } | ForEach-Object { $_.id })
+$script:seenDefects = New-Object System.Collections.Generic.List[string]
+
+function Defect([string]$id, [string]$what) {
+    if (-not $script:seenDefects.Contains($id)) { $script:seenDefects.Add($id) }
+    if ($knownDefects -contains $id) {
+        Write-Host ("  KNOWN {0}: {1}" -f $id, $what)
+    } else {
+        Check $false ("{0} (the fault '{1}', which native/crimsoninstall.json does not list)" -f $what, $id)
+    }
+}
+
 # ---- where things go, asked of Windows rather than of the setup program ---------
 $programs = [Environment]::GetFolderPath("Programs")
 $installDir = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "Programs\Sift"
@@ -377,6 +394,22 @@ function Clear-Uninstaller([string]$when) {
     }
 }
 
+# After Uninstall.exe has run: is Sift out of the list of installed apps and out
+# of the Start menu? If not, that is the fault named
+# uninstaller-forgets-its-name, and the setup program itself, which does know
+# what it is, is asked to finish.
+function Complete-Removal([string]$when) {
+    $entry = Test-Path -LiteralPath $key
+    $menu = Test-Path -LiteralPath $menuFolder
+    if (-not $entry -and -not $menu) {
+        Check $true ("{0}: Sift is out of the list of installed apps and out of the Start menu" -f $when)
+        return
+    }
+    Defect "uninstaller-forgets-its-name" ("{0}: Uninstall.exe left Sift {1}, and its Start menu folder {2}" -f $when, $(if ($entry) { "in the list of installed apps" } else { "out of the list of installed apps" }), $(if ($menu) { "in place" } else { "gone" }))
+    $r = Invoke-Program $setup @("--uninstall", "--silent", "--json")
+    Check (($r.Code -eq 0) -and -not (Test-Path -LiteralPath $key) -and -not (Test-Path -LiteralPath $menuFolder)) ("{0}: the setup program, asked to remove Sift, removes what the uninstaller left" -f $when)
+}
+
 # Split the command Windows was given into the program and its options.
 function Split-Command([string]$command) {
     if ($command -match '^"([^"]+)"\s*(.*)$') {
@@ -573,12 +606,17 @@ if ($null -eq $command) {
     Check $false "the registry holds a command to remove Sift"
 } else {
     Check ($command.File -eq $uninstaller) ("the command starts {0} (found '{1}')" -f $uninstaller, $command.File)
+    # What it says it will do, before it does it.
+    $r = Invoke-Program $command.File @($command.Arguments + @("--dry-run", "--json"))
+    $promise = (Read-Json $r.Out).uninstall
+    if ($null -ne $promise) {
+        Note ("asked first, Uninstall.exe says it would remove '{0}', the entry {1}, and the shortcuts {2}" -f $promise.program_name, $promise.registry_key, (@($promise.shortcuts) -join ", "))
+    }
     $r = Invoke-Program $command.File @($command.Arguments + @("--json"))
     $gone = Read-Json $r.Out
     Check (($r.Code -eq 0) -and ($null -ne $gone) -and ($gone.ok -eq $true)) "it exits 0 and says ok"
-    Check (-not (Test-Path -LiteralPath $key)) "Sift is no longer in the list of installed apps"
-    Check (-not (Test-Path -LiteralPath $menuFolder)) "the Start menu folder is gone"
     Check (-not (Test-Path -LiteralPath $installed)) "the program is gone"
+    Complete-Removal "after removal"
     Clear-Uninstaller "after removal"
     Test-Absent "after removal, and after clearing the uninstaller away"
 }
@@ -637,8 +675,8 @@ if ($null -eq $old) {
     if (Test-Path -LiteralPath $uninstaller) {
         $r = Invoke-Program $uninstaller @("--uninstall", "--silent", "--json")
         Check ($r.Code -eq 0) "removing it afterwards exits 0"
-        Check (-not (Test-Path -LiteralPath $key)) "Sift is no longer in the list of installed apps"
         Check (-not (Test-Path -LiteralPath $installed)) "the program is gone"
+        Complete-Removal "after removing it"
     }
     if (Test-Path -LiteralPath $oldShortcut) {
         Note "the old shortcut outlives the removal, and now starts nothing"
@@ -756,10 +794,21 @@ Reset-Machine
 Test-Absent "at the end"
 Check (-not (Test-Path -LiteralPath $oldShortcut)) "at the end: no shortcut is left at the top of the Start menu"
 
+$script:section = "the faults that were expected"
+foreach ($id in $knownDefects) {
+    if (-not $script:seenDefects.Contains($id)) {
+        Check $false ("native/crimsoninstall.json lists the fault '{0}' and it did not happen here: this CrimsonInstall does not have it. Take it off the list, so that a release can be made." -f $id)
+    }
+}
+
 Write-Host ""
 if ($script:failures.Count -gt 0) {
     Write-Host ("FAILED: {0} of the checks above" -f $script:failures.Count)
     foreach ($f in $script:failures) { Write-Host ("  {0}" -f $f) }
     exit 1
 }
-Write-Host ("OK: Sift {0} was installed, updated, repaired and removed by its setup program, and the machine is as it was." -f $version)
+if ($script:seenDefects.Count -gt 0) {
+    Write-Host ("OK, except for what was expected: Sift {0} was installed, updated, repaired and removed, and the machine is as it was. The setup program has {1} known fault(s): {2}. No release is published while native/crimsoninstall.json lists one that blocks it." -f $version, $script:seenDefects.Count, ($script:seenDefects -join ", "))
+} else {
+    Write-Host ("OK: Sift {0} was installed, updated, repaired and removed by its setup program, and the machine is as it was." -f $version)
+}

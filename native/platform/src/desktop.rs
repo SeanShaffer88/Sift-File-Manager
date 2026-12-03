@@ -2,9 +2,14 @@
 //! user's folders, Start menu shortcuts, and a dialog to ask a question in.
 //!
 //! These are the operations, with ordinary Rust types on both sides. What they
-//! are used *for* — which key, which values, which folder — is decided in
-//! `sift-install`, which has no way to call Windows; this module has no opinion
+//! were used *for* — which key, which values, which folder — was decided in
+//! `sift-install`, which had no way to call Windows; this module has no opinion
 //! about installing anything.
+//!
+//! Since 1.8.0 there is no setup program here: it is CrimsonInstall, with Sift
+//! packed into it. `sift.exe` uses the dialog. The registry, the folders and
+//! the shortcut are called by their own tests and by nothing else, and are to
+//! be deleted (ROADMAP.md, "Decided, and not done").
 //!
 //! On systems that are not Windows every function says it is unsupported.
 

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { collect, compiledPackages, htmlToText, permitted, readSupplements, render, report, shipped, tidy, wrap } from '../tools/third-party-notices.mjs';
+import { collect, compiledPackages, htmlToText, permitted, readSupplements, render, report, setupProgram, shipped, tidy, wrap } from '../tools/third-party-notices.mjs';
 
 const MIT = (who) => `Copyright (c) ${who}\n\nPermission is hereby granted, free of charge...`;
 const APACHE = '                                 Apache License\n                           Version 2.0, January 2004';
@@ -506,6 +506,34 @@ test('a text shared by several packages is printed once, with every package it i
   assert.ok(!plain.includes('harness') && !plain.includes('test-only terms'));
   // Rendering twice gives the same bytes.
   assert.equal(render(collect({ metadata: graph(), rust: null, io: disk(FILES) }), { version: '1.2.3', target: 'x86_64-pc-windows-msvc' }), text);
+});
+
+test('the file says what the setup program is, and that its own notices are not here', () => {
+  // Since 1.8.0 the setup program, and the Uninstall.exe beside sift.exe, are
+  // CrimsonInstall: not built from Sift, so not in cargo's record of the build.
+  const setup = setupProgram();
+  const pin = JSON.parse(fs.readFileSync('native/crimsoninstall.json', 'utf8')).crimsoninstall;
+  assert.deepEqual(setup, { name: 'CrimsonInstall', version: pin.version, source: 'https://github.com/SeanShaffer88/CrimsonInstall' });
+  // A checkout from before there was a pin has a setup program built from
+  // Sift's own crates, which the list covers: nothing is said.
+  assert.equal(setupProgram(path.join('test', 'no-such-checkout')), null);
+
+  const model = collect({ metadata: graph(), rust: null, io: disk(FILES) });
+  const without = render(model, { version: '1.2.3' });
+  assert.ok(!without.includes('CrimsonInstall'));
+  const text = render(model, { version: '1.2.3', setup }).replace(/\r\n/g, '\n');
+  const said = text.replace(/\n/g, ' ');
+  assert.ok(said.includes(`They are CrimsonInstall ${pin.version} (https://github.com/SeanShaffer88/CrimsonInstall), also the work of Sean Shaffer and under the MIT License.`));
+  assert.ok(said.includes('Its release does not carry a list of what it was built from.'));
+  // This graph has no windows-sys in it, so the file must not point below for it.
+  assert.ok(said.includes('each of which may be used under the MIT License or the Apache License 2.0'));
+  assert.ok(!said.includes('both of which are listed below'));
+  assert.ok(said.includes('The notice of that runtime is not reproduced in this file.'));
+  // And nothing else moved: the paragraph is the whole difference.
+  const lines = (t) => t.replace(/\r\n/g, '\n').split('\n');
+  const added = lines(text).filter((line) => !lines(without).includes(line));
+  assert.ok(added.length >= 5 && added.length <= 9, `${added.length} lines added`);
+  assert.ok(added.every((line) => line.length <= 80), 'the paragraph is wrapped like the rest');
 });
 
 test('the report counts what was found and repeats every problem', () => {

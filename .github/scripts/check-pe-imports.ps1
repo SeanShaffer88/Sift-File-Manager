@@ -19,9 +19,13 @@
 # option the value is not held to anything, and is said: it is part of the
 # answer to "what does this need, and from where?".
 #
-# With -SystemCrt the program is one built with the GNU tools, which use
-# msvcrt.dll: the C runtime that is part of Windows itself, in every version.
-# That one name is then allowed. Every other runtime DLL is still a failure.
+# With -WindowsCrt the program is one that uses a C runtime Windows carries
+# itself: msvcrt.dll, in every version, or the Universal C Runtime
+# (api-ms-win-crt-*.dll, ucrtbase.dll), in Windows 10 and later. Programs built
+# with the GNU tools do. Those names are then allowed, and said; the runtimes
+# that come with Visual Studio and with nothing else are still a failure. A
+# program checked this way does not start on a Windows older than 10 that has
+# not been given the Universal C Runtime by an update.
 #
 # Dependency-free, like check-pe-resources.ps1: just the bytes of the file.
 
@@ -29,8 +33,8 @@ param(
     [Parameter(Mandatory = $true)][string[]]$Exe,
     # Expected IMAGE_LOAD_CONFIG_DIRECTORY.DependentLoadFlags, or -1 not to check.
     [int]$DependentLoadFlags = -1,
-    # Allow msvcrt.dll, which every Windows has. See above.
-    [switch]$SystemCrt
+    # Allow the C runtimes that are part of Windows. See above.
+    [switch]$WindowsCrt
 )
 
 $ErrorActionPreference = "Stop"
@@ -137,12 +141,21 @@ foreach ($path in $Exe) {
         continue
     }
     $needs = @($names | Where-Object { $_ -match $runtime })
-    if ($SystemCrt) { $needs = @($needs | Where-Object { $_ -notmatch '^msvcrt\.dll$' }) }
+    $carried = @()
+    if ($WindowsCrt) {
+        $carried = @($needs | Where-Object { $_ -match '^(msvcrt\.dll|ucrtbase\.dll|api-ms-win-crt-)' })
+        $needs = @($needs | Where-Object { $_ -notmatch '^(msvcrt\.dll|ucrtbase\.dll|api-ms-win-crt-)' })
+    }
     if ($needs.Count -gt 0) {
         Write-Host ("FAIL: {0} needs the C runtime as a DLL: {1}. Windows does not come with it. native/.cargo/config.toml asks for it to be built in (+crt-static); that setting did not reach this build." -f $path, ($needs -join ", "))
         $failed = $true
-    } elseif ($SystemCrt) {
-        Write-Host ("OK: {0} names no C runtime DLL but msvcrt.dll, which is part of Windows." -f $path)
+    } elseif ($WindowsCrt) {
+        $universal = @($carried | Where-Object { $_ -notmatch '^msvcrt\.dll' })
+        if ($universal.Count -gt 0) {
+            Write-Host ("OK: {0} names no C runtime DLL but the Universal C Runtime ({1} names), which is part of Windows 10 and later. It does not start on an older Windows without it." -f $path, $universal.Count)
+        } else {
+            Write-Host ("OK: {0} names no C runtime DLL but those every Windows has ({1})." -f $path, $(if ($carried.Count) { $carried -join ", " } else { "none" }))
+        }
     } else {
         Write-Host ("OK: {0} names no C runtime DLL; the runtime is built in." -f $path)
     }

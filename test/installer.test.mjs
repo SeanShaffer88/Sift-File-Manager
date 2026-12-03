@@ -1,0 +1,269 @@
+// The setup program is not built here any more. It is CrimsonInstall, a
+// release pinned in native/crimsoninstall.json, with Sift packed into it as
+// native/installer.toml describes. Packing it and installing with it happen on
+// Windows, in CI (.github/scripts/build-installer.ps1, check-installer.ps1).
+// What can be held on any machine is held here:
+//
+//   * the pin names one file, completely: a version, where it is, how long it
+//     is and its SHA-256;
+//   * the description of Sift says what the documents say, in the words
+//     CrimsonInstall understands, and points at files that exist;
+//   * the four places that spell the setup program's file name spell it alike;
+//   * the script that publishes a release does so with both files, and does
+//     not while the pinned CrimsonInstall has a fault that blocks one.
+//
+// The last is the release path, which until now ran only when a release was
+// made. It is run here against a stand-in for `gh`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const read = (file) => fs.readFileSync(file, 'utf8');
+const current = JSON.parse(read('package.json')).version;
+const pins = JSON.parse(read('native/crimsoninstall.json'));
+const SETUP = `Sift-v${current}-x64-Setup.exe`;
+
+// CrimsonInstall's format: flat `key = value` lines, `#` comments, strings in
+// double quotes, and repeated [[sections]] that Sift does not use.
+function manifest() {
+  const out = {};
+  for (const raw of read('native/installer.toml').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^([a-z_]+) = (.*)$/.exec(line);
+    assert.ok(m, `native/installer.toml: not a key = value line: ${raw}`);
+    assert.ok(!(m[1] in out), `native/installer.toml: ${m[1]} is set twice`);
+    const v = m[2];
+    out[m[1]] = /^".*"$/.test(v) ? v.slice(1, -1) : v === 'true' ? true : v === 'false' ? false : Number(v);
+    assert.ok(typeof out[m[1]] !== 'number' || Number.isInteger(out[m[1]]), `native/installer.toml: ${m[1]} = ${v} is not a string, a boolean or a whole number`);
+  }
+  return out;
+}
+
+test('the pinned CrimsonInstall is one file, named completely', () => {
+  const pin = pins.crimsoninstall;
+  assert.match(pin.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(pin.tag, `v${pin.version}`);
+  assert.match(pin.commit, /^[0-9a-f]{40}$/);
+  assert.equal(pin.asset, `CrimsonInstall-v${pin.version}-x64-Setup.exe`);
+  assert.equal(pin.url, `https://github.com/SeanShaffer88/CrimsonInstall/releases/download/${pin.tag}/${pin.asset}`);
+  assert.ok(Number.isInteger(pin.size) && pin.size > 100_000, 'its size, in bytes');
+  // Lower case, as build-installer.ps1 compares it.
+  assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+
+  const old = pins.previous_setup;
+  assert.match(old.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(old.asset, `Sift-Setup-${old.version}-x64.exe`, 'the name the old setup program had');
+  assert.equal(old.url, `https://github.com/SeanShaffer88/Sift-File-Manager/releases/download/v${old.version}/${old.asset}`);
+  assert.ok(Number.isInteger(old.size) && old.size > 1_000_000);
+  assert.match(old.sha256, /^[0-9a-f]{64}$/);
+});
+
+test('a known fault of the setup program says what it is, and whether it blocks a release', () => {
+  const defects = pins.crimsoninstall.known_defects ?? [];
+  assert.ok(Array.isArray(defects));
+  const ids = new Set();
+  for (const d of defects) {
+    assert.match(d.id, /^[a-z][a-z0-9-]+$/, 'an id that check-installer.ps1 can name');
+    assert.ok(!ids.has(d.id), `${d.id} is listed twice`);
+    ids.add(d.id);
+    assert.equal(typeof d.blocks_release, 'boolean', `${d.id}: blocks_release is true or false`);
+    assert.ok(typeof d.what === 'string' && d.what.length > 40, `${d.id}: what it does, in a sentence`);
+    // A fault is listed because it was seen. check-installer.ps1 fails when a
+    // listed fault does not happen, so each id must be one it looks for.
+    assert.ok(read('.github/scripts/check-installer.ps1').includes(`"${d.id}"`), `check-installer.ps1 does not look for ${d.id}`);
+  }
+});
+
+test('the description of Sift is one CrimsonInstall can read, and says what Sift is', () => {
+  const m = manifest();
+  // Every key CrimsonInstall 0.8.0 knows (docs/AI_PACKAGING.md there). It does
+  // not refuse a key it does not know: a misspelt one would be ignored, and
+  // the default would be used without a word.
+  const known = new Set([
+    'program_name', 'version', 'tagline', 'exe_name', 'publisher', 'license_file', 'default_scope',
+    'show_autostart', 'show_tray', 'show_minimized', 'built_by', 'window_title', 'icon_file',
+    'install_dir_name', 'default_desktop', 'default_start_menu', 'default_autostart', 'default_tray',
+    'default_minimized', 'min_windows_build', 'success_message', 'failure_message', 'compression',
+  ]);
+  for (const key of Object.keys(m)) assert.ok(known.has(key), `native/installer.toml: ${key} is not a key CrimsonInstall knows`);
+
+  assert.equal(m.program_name, 'Sift');
+  assert.equal(m.version, current, 'node tools/set-version.mjs writes it');
+  assert.equal(m.exe_name, 'sift.exe', 'the name the build gives the program, and the payload carries');
+  assert.equal(m.publisher, 'Sean Shaffer');
+  // For the person running it, without administrator rights, in the folder
+  // every release has used: the documents say so.
+  assert.equal(m.default_scope, 'user');
+  assert.equal(m.install_dir_name ?? m.program_name, 'Sift');
+  assert.equal(m.default_start_menu, true);
+  assert.equal(m.default_desktop, false);
+  assert.equal(m.compression, 'deflate');
+  assert.ok(m.min_windows_build >= 10240, 'Windows 10 or later');
+  // Paths are relative to the manifest.
+  for (const key of ['license_file', 'icon_file']) {
+    const file = path.join('native', m[key]);
+    assert.ok(fs.existsSync(file), `native/installer.toml: ${key} = ${m[key]}, and ${file} does not exist`);
+  }
+  assert.equal(read(path.join('native', m.license_file)), read('LICENSE'), 'the licence the setup program shows is Sift\'s');
+});
+
+test('the setup program has one name, in every place that spells it', () => {
+  // CrimsonInstall's: <Name>-v<Version>-x64-Setup.exe. Four scripts and the
+  // workflow each have to find the file; one of them spelling it differently
+  // is found out when a release is being made, at the last step.
+  assert.ok(read('.github/scripts/build-installer.ps1').includes('"Sift-v{0}-x64-Setup.exe" -f $version'));
+  assert.ok(read('.github/scripts/check-installer.ps1').includes('-Filter "Sift-v*-x64-Setup.exe"'));
+  assert.ok(read('.github/scripts/publish-release.sh').includes('asset="$dir/Sift-v$version-x64-Setup.exe"'));
+  const workflow = read('.github/workflows/native.yml');
+  assert.ok(workflow.includes('native/target/installer/Sift-v*-x64-Setup.exe'));
+  assert.ok(workflow.includes('native/target/installer/SHA256SUMS.txt'));
+  assert.ok(!/Sift-Setup-[*$<{]/.test(workflow), 'the workflow still looks for the old name somewhere');
+});
+
+// ---- the script that publishes --------------------------------------------
+
+// A stand-in for `gh`, as far as publish-release.sh uses it. It keeps the
+// release it has been told about in a file, and writes every call down.
+const FAKE_GH = `#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+const dir = process.env.FAKE_GH_STATE;
+const file = path.join(dir, 'release.json');
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, 'calls'), args.join(' ') + '\\n');
+const load = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null);
+const save = (r) => fs.writeFileSync(file, JSON.stringify(r));
+const attach = (r, names) => {
+  for (const f of names) {
+    r.assets = r.assets.filter((a) => a.name !== path.basename(f));
+    r.assets.push({ name: path.basename(f), size: fs.statSync(f).size, state: 'uploaded' });
+  }
+};
+const files = () => args.slice(3).filter((a, i, all) => !a.startsWith('--') && !['--repo', '--title', '--notes-file'].includes(all[i - 1]));
+if (args[0] !== 'release') process.exit(2);
+const release = load();
+if (args[1] === 'view') {
+  if (!release) process.exit(1);
+  const jq = args.includes('--jq') ? args[args.indexOf('--jq') + 1] : '';
+  const named = /select\\(\\.name == "([^"]+)"\\)/.exec(jq);
+  if (named) {
+    const a = release.assets.find((x) => x.name === named[1]);
+    if (a) console.log(a.size + ' ' + a.state);
+  } else if (jq === '.isDraft') {
+    console.log(String(release.isDraft));
+  } else {
+    console.log(JSON.stringify(release));
+  }
+} else if (args[1] === 'create') {
+  if (release) process.exit(1);
+  const made = { tag: args[2], isDraft: args.includes('--draft'), assets: [] };
+  attach(made, files());
+  save(made);
+} else if (args[1] === 'upload') {
+  if (!release) process.exit(1);
+  attach(release, files());
+  save(release);
+} else if (args[1] === 'edit') {
+  if (!release) process.exit(1);
+  if (args.includes('--draft=false')) release.isDraft = false;
+  save(release);
+} else {
+  process.exit(2);
+}
+`;
+
+function publish({ defects, sums, existing } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-publish-'));
+  const bin = path.join(dir, 'bin');
+  const dist = path.join(dir, 'dist');
+  const state = path.join(dir, 'state');
+  for (const d of [bin, dist, state]) fs.mkdirSync(d);
+  fs.writeFileSync(path.join(bin, 'gh'), FAKE_GH, { mode: 0o755 });
+  const setup = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(4096)]);
+  fs.writeFileSync(path.join(dist, SETUP), setup);
+  const sum = crypto.createHash('sha256').update(setup).digest('hex');
+  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), sums ?? `${sum}  ${SETUP}\n`);
+  const pin = structuredClone(pins);
+  pin.crimsoninstall.known_defects = defects ?? [];
+  fs.writeFileSync(path.join(dir, 'pin.json'), JSON.stringify(pin));
+  if (existing) fs.writeFileSync(path.join(state, 'release.json'), JSON.stringify(existing));
+  const run = spawnSync('bash', ['.github/scripts/publish-release.sh', dist], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      FAKE_GH_STATE: state,
+      GITHUB_REPOSITORY: 'someone/sift',
+      GITHUB_REF: `refs/tags/v${current}`,
+      INSTALLER_FOR: '',
+      SIFT_INSTALLER_PIN: path.join(dir, 'pin.json'),
+    },
+  });
+  const calls = fs.existsSync(path.join(state, 'calls')) ? read(path.join(state, 'calls')).trim().split('\n') : [];
+  const release = fs.existsSync(path.join(state, 'release.json')) ? JSON.parse(read(path.join(state, 'release.json'))) : null;
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { code: run.status, out: run.stdout + run.stderr, calls, release, sum, size: setup.length };
+}
+
+const onWindows = process.platform === 'win32' ? 'publish-release.sh is run by CI on Linux' : false;
+
+test('a release is published with the setup program and its sums, as a draft first', { skip: onWindows }, () => {
+  const r = publish();
+  assert.equal(r.code, 0, r.out);
+  const writes = r.calls.filter((c) => !c.startsWith('release view'));
+  assert.equal(writes.length, 2, r.calls.join('\n'));
+  assert.match(writes[0], new RegExp(`^release create v${current} \\S*${SETUP.replaceAll('.', '\\.')} \\S*SHA256SUMS\\.txt .*--draft --verify-tag --title Sift ${current} --notes-file docs/releases/${current}\\.md$`));
+  assert.equal(writes[1], `release edit v${current} --repo someone/sift --draft=false`);
+  assert.equal(r.release.isDraft, false);
+  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP].sort());
+  assert.match(r.out, new RegExp(`OK: v${current} is published with ${SETUP.replaceAll('.', '\\.')} \\(${r.size} bytes, sha256 ${r.sum}\\)`));
+});
+
+test('no release is made while the setup program has a fault that blocks one', { skip: onWindows }, () => {
+  const fault = { id: 'made-up-fault', blocks_release: true, what: 'It installs Sift upside down.' };
+  const r = publish({ defects: [fault] });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /no release is made with a setup program that has this fault/);
+  assert.match(r.out, /made-up-fault: It installs Sift upside down\./);
+  assert.deepEqual(r.calls, [], 'gh was not asked for anything');
+  assert.equal(r.release, null);
+
+  // A fault that is written down and does not block is not in the way.
+  const mild = publish({ defects: [{ ...fault, blocks_release: false }] });
+  assert.equal(mild.code, 0, mild.out);
+  assert.equal(mild.release.isDraft, false);
+});
+
+test('the sums must be about the file being published', { skip: onWindows }, () => {
+  const other = `${'0'.repeat(64)}  ${SETUP}\n`;
+  const r = publish({ sums: other });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /SHA256SUMS\.txt says/);
+  assert.deepEqual(r.calls, []);
+});
+
+test('a release that exists already is given the files, and published if it was a draft', { skip: onWindows }, () => {
+  const r = publish({ existing: { tag: `v${current}`, isDraft: true, assets: [{ name: 'notes.txt', size: 3, state: 'uploaded' }] } });
+  assert.equal(r.code, 0, r.out);
+  const writes = r.calls.filter((c) => !c.startsWith('release view'));
+  assert.match(writes[0], /^release upload v\S+ \S+-Setup\.exe \S+SHA256SUMS\.txt --repo someone\/sift --clobber$/);
+  assert.equal(writes[1], `release edit v${current} --repo someone/sift --draft=false`);
+  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP, 'notes.txt'].sort());
+});
+
+test('what is pinned today', () => {
+  // Not a rule; a sentence that has to be changed by hand when the pin moves,
+  // so that moving it is noticed: the documents name this version too.
+  const blocking = (pins.crimsoninstall.known_defects ?? []).filter((d) => d.blocks_release).map((d) => d.id);
+  for (const doc of ['README.md', 'docs/NATIVE.md', 'native/README.md']) {
+    assert.ok(read(doc).includes(`CrimsonInstall ${pins.crimsoninstall.version}`), `${doc} does not name CrimsonInstall ${pins.crimsoninstall.version}`);
+    for (const id of blocking) {
+      assert.ok(read('docs/NATIVE.md').includes(id), `docs/NATIVE.md does not mention the fault ${id}, which blocks a release`);
+    }
+  }
+});

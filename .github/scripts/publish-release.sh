@@ -22,6 +22,9 @@
 # by an earlier run of this — is not recreated: the setup program is attached
 # to it, replacing one of the same name.
 #
+# Nothing is published while native/crimsoninstall.json lists a fault of the
+# setup program that blocks a release.
+#
 # INSTALLER_FOR=vX.Y.Z is the other way in, for a release published before
 # setup programs existed: the Windows job has built one around that release's
 # program, and this attaches it. That release must already exist.
@@ -66,6 +69,19 @@ echo "$(basename "$asset"): $size bytes, sha256 $sum"
 [ -s "$sums" ] || fail "the Windows job did not hand over SHA256SUMS.txt. What it built: $(ls "$dir" 2>/dev/null | tr '\n' ' ')"
 [ "$(tr -d '\r' < "$sums")" = "$sum  $(basename "$asset")" ] || fail "SHA256SUMS.txt says '$(cat "$sums")' and the file is $sum  $(basename "$asset")"
 sums_size="$(stat -c %s "$sums")"
+
+# The setup program is CrimsonInstall with Sift packed into it. A fault of the
+# pinned CrimsonInstall that must not be handed out stops the release here.
+# check-installer.ps1 expects such a fault for as long as it is listed, so the
+# rest of the run is green; this is the one place that says no.
+pin="${SIFT_INSTALLER_PIN:-native/crimsoninstall.json}"
+blocking="$(node -e '
+  const pin = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).crimsoninstall;
+  for (const d of pin.known_defects || []) {
+    if (d.blocks_release) console.log(`CrimsonInstall ${pin.version}, ${d.id}: ${d.what}`);
+  }
+' "$pin")" || fail "$pin could not be read, so it is not known whether the setup program may be handed out"
+[ -z "$blocking" ] || fail "no release is made with a setup program that has this fault. $blocking Pin a CrimsonInstall without it in $pin, and take it off the list there."
 
 if [ -z "$earlier" ]; then
   # The sources at this tag must agree that this is the version they are.

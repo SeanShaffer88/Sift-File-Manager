@@ -18,7 +18,7 @@
 program_name = "Sift"
 # Kept in step with package.json by tools/set-version.mjs, and held to it by
 # test/version.test.mjs. The build passes --version as well, from the same place.
-version = "1.7.0"
+version = "1.8.0"
 tagline = "A file manager that never freezes"
 # What the shortcuts start, and what "Launch" starts. At the root of the payload.
 exe_name = "sift.exe"
@@ -38,8 +38,12 @@ show_autostart = false
 show_tray = false
 show_minimized = false
 
-# No floor is declared: none was before, and nothing here has measured one.
-min_windows_build = 0
+# Windows 10, the first build of it. Nothing here has run Sift on anything
+# older; the number is the one the tools give. sift.exe is built with Rust,
+# whose programs have needed Windows 10 since Rust 1.78, and CrimsonInstall
+# itself uses the C runtime that Windows has carried since 10. Below this the
+# setup program says so and installs nothing.
+min_windows_build = 10240
 
 # sift.exe is most of the payload and compresses to about half.
 compression = "deflate"

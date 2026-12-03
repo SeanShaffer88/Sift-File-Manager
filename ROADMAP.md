@@ -23,11 +23,42 @@ A draft pull request that wires `dnd.rs` to the window (#13) now has nothing
 to wire. It needs doing again on `state.rs`, or closing. It has not been
 touched.
 
+**The setup program is CrimsonInstall.** Sift had a setup program of its own:
+two crates, the Win32 behind them, and 69 tests. The decision, in a line: *the
+setup program is made by
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), from a
+release of it pinned by its SHA-256; `native/setup` and `native/nodeps/install`
+go.* 1.8.0 carries it out. It is this way round because its author has one
+installer for all of his programs, and asked for Sift to use it. What the old
+one did that this one does not is in [NATIVE.md](docs/NATIVE.md), under *The
+setup program*. If it is ever wanted, it is in the history, one commit to
+bring back.
+
+## Decided, and not done
+
+**The Win32 that only the old setup program called goes too.** `sift-platform`
+still has the functions that write the registry, make a shortcut and find the
+user's folders, with their tests on Windows. Nothing calls them now but those
+tests, which is what `dnd.rs` was. *They go. The dialog beside them stays:
+`sift.exe` uses it.*
+
+## What stops 1.8.0 being released
+
+**CrimsonInstall 0.8.0 does not remove what it installed.** Its
+`Uninstall.exe` removes Sift's files and leaves Sift in the list of installed
+apps and in the Start menu ([NATIVE.md](docs/NATIVE.md), item 29). CI expects
+that for as long as `native/crimsoninstall.json` lists it, and publishes
+nothing while it does. The fault is CrimsonInstall's to fix: the uninstaller
+has the right name in its plan and uses another. When there is a release of it
+without the fault, the pin moves to that, the fault comes off the list in the
+same change, and CI will have checked that it is gone.
+
 ## Where things stand
 
 | | |
 |---|---|
 | Latest release | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
+| On `main`, not released | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. It cannot be released yet (above). |
 | The release before | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
 | Before that | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
 | Earlier | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
@@ -234,6 +265,12 @@ Things that a decision above rests on and nobody has established.
 - Whether a full Recycle Bin makes room by dropping what it has held longest.
   Sift assumes so, which is why what is deleted together must fit together.
 - Why Windows gave no warning before running the unsigned setup program.
+- What the setup program CrimsonInstall makes does when a person runs it. CI
+  has run it; nobody has. Three things in particular: whether its window reads
+  well; whether `Uninstall.exe` is deleted at a restart for somebody who is not
+  an administrator, as Windows' documentation says it will not be; and whether
+  a file named like a system DLL, put beside the setup program, is loaded by
+  it.
 - How the window looks at other display scales and on other graphics cards.
   Five pictures exist, of two folders on one machine.
 - Whether a drag works in a real window. Nobody has done one.
