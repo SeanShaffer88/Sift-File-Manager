@@ -316,8 +316,9 @@ by the same author for his own programs, with Sift packed into it:
 | File | What it is |
 |---|---|
 | `native/installer.toml` | what Sift is, as CrimsonInstall reads it: the name, the program to start, where it goes by default, which boxes the window shows |
-| `native/crimsoninstall.json` | which CrimsonInstall: CrimsonInstall 0.8.1, by the address of its release, its size and its SHA-256; and the faults of it that are known |
+| `native/crimsoninstall.json` | which CrimsonInstall: CrimsonInstall 0.8.1, by the address of its release, its size and its SHA-256; and the faults of it that are known; and which PortableApps.com Installer builds the portable form, pinned the same way |
 | `.github/scripts/build-installer.ps1` | downloads that file, runs it only if it is that file, and has it pack `sift.exe`, the licence and the notices into a copy of itself |
+| `.github/scripts/build-paf.ps1` | the portable form: takes the PortableApps.com Installer (also pinned in `native/crimsoninstall.json`, by size and SHA-256) out of its package and has CrimsonInstall's `paf-tree` build `SiftPortable_<version>.paf.exe` from the same payload |
 | `.github/scripts/check-installer.ps1` | installs with the result, on the runner |
 
 **What it does.** By default it installs for the person running it, without
@@ -418,7 +419,9 @@ which is a real Windows machine with a real registry:
 **How a release is made.** Pushing a tag `vX.Y.Z` runs the whole workflow. The
 last job needs every other job, checks that the tag is the version in
 `package.json`, creates the release as a draft from `docs/releases/X.Y.Z.md`
-with the setup program and `SHA256SUMS.txt` attached, checks what GitHub now
+with the setup program, the portable installer (`SiftPortable_<version>.paf.exe`,
+a PortableApps.com Format installer of the same payload, made in the same run)
+and `SHA256SUMS.txt` attached, checks what GitHub now
 holds against what was built, and only then publishes it. That is the only way a release is made
 here: nothing is attached by hand, so there is no step to forget. (GitHub will
 still let anyone with the rights publish a release by hand. Nothing in a
