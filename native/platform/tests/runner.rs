@@ -725,14 +725,32 @@ mod on_windows {
         assert_eq!(Native.shell(ShellVerb::OpenWith, &missing()), Err(ShellError::NotFound));
     }
 
-    /// What Windows PowerShell prints for `script`, trimmed.
-    fn powershell(script: &str) -> String {
+    /// What Windows PowerShell prints for `script`, a line at a time.
+    fn powershell(script: &str) -> Vec<String> {
         let out = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .output()
             .expect("Windows PowerShell is part of Windows");
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
+        String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
     }
+
+    /// The windows on the desktop, as a screen reader is told of them: one
+    /// line each, the process that owns it, then its title. Asked of UI
+    /// Automation and not of the process, whose "main window" is by
+    /// definition one that no other window owns, and Windows gives a
+    /// Properties dialog a hidden owner.
+    const WINDOWS: &str = "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; \
+        $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(\
+        [System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition); \
+        foreach ($e in $all) { try { '' + $e.Current.ProcessId + ' ' + $e.Current.Name } catch { } }";
+
+    /// The same, closing the windows of process `PID` whose title begins
+    /// with `STEM`, the way a Close button closes them.
+    const CLOSE: &str = "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; \
+        $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll(\
+        [System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition); \
+        foreach ($e in $all) { try { if ($e.Current.ProcessId -eq PID -and $e.Current.Name.StartsWith('STEM')) { \
+        $e.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } } catch { } }";
 
     #[test]
     fn properties_opens_windows_own_dialog_and_it_outlives_the_thread_that_asked() {
@@ -750,53 +768,63 @@ mod on_windows {
             eprintln!("SKIPPED: the Properties dialog is opened for real only on a CI machine");
             return;
         }
-        let name = format!("sift-properties-{}.txt", std::process::id());
-        let file = std::env::temp_dir().join(&name);
-        std::fs::write(&file, b"what the dialog is about").expect("a file to ask about");
-        let title = format!("{name} Properties");
         let me = std::process::id();
-        let seen = || powershell(&format!("(Get-Process -Id {me}).MainWindowTitle"));
+        let stem = format!("sift-properties-{me}");
+        let file = std::env::temp_dir().join(format!("{stem}.txt"));
+        std::fs::write(&file, b"what the dialog is about").expect("a file to ask about");
+        // Its title is the file's name and the word Properties. Whether the
+        // name has its ending depends on a setting of Explorer's, so the
+        // title is known by how it begins and how it ends.
+        let mine = format!("{me} {stem}");
+        let dialogs = || -> Vec<String> {
+            powershell(WINDOWS).into_iter().filter(|w| w.starts_with(&mine) && w.ends_with("Properties")).collect()
+        };
 
-        assert_eq!(seen(), "", "this process has no window before it asks");
+        assert_eq!(dialogs(), Vec::<String>::new(), "there is no such window before it is asked for");
         let asked = {
             let file = file.clone();
             std::thread::spawn(move || Native.shell(ShellVerb::Properties, &file))
         };
-        let mut found = String::new();
-        for _ in 0..40 {
-            found = seen();
-            if found == title {
+        let mut found = Vec::new();
+        for _ in 0..30 {
+            found = dialogs();
+            if !found.is_empty() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
-        assert_eq!(found, title, "the dialog Windows opened, by its title");
+        if found.is_empty() {
+            // Say everything that is known, once: a run costs ten minutes.
+            let answered = if asked.is_finished() { format!("{:?}", asked.join()) } else { "has not answered".to_string() };
+            panic!(
+                "no window of this process ({me}) is titled '{stem}… Properties'. The request: {answered}. On the desktop:\n{}",
+                powershell(WINDOWS).join("\n")
+            );
+        }
+        assert_eq!(found.len(), 1, "one dialog: {found:?}");
 
         // The thread that asked has answered and ended, or is about to.
-        let mut ended = asked.is_finished();
         for _ in 0..20 {
-            if ended {
+            if asked.is_finished() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
-            ended = asked.is_finished();
         }
-        assert!(ended, "the request returns once the dialog is up; it does not wait for it to be closed");
+        assert!(asked.is_finished(), "the request returns once the dialog is up; it does not wait for it to be closed");
         assert_eq!(asked.join().expect("the request did not panic"), Ok(()));
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        assert_eq!(seen(), title, "and the dialog is still there after the thread that asked for it has gone");
+        assert_eq!(dialogs(), found, "and the dialog is still there after the thread that asked for it has gone");
 
-        // Closed the way its Close button closes it.
-        let _ = powershell(&format!("[void](Get-Process -Id {me}).CloseMainWindow()"));
-        let mut left = seen();
+        let _ = powershell(&CLOSE.replace("PID", &me.to_string()).replace("STEM", &stem));
+        let mut left = dialogs();
         for _ in 0..20 {
             if left.is_empty() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
-            left = seen();
+            left = dialogs();
         }
-        assert_eq!(left, "", "the dialog closes when asked to");
+        assert_eq!(left, Vec::<String>::new(), "the dialog closes when asked to");
         let _ = std::fs::remove_file(&file);
     }
 
