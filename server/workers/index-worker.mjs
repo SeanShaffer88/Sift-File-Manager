@@ -39,7 +39,7 @@ parentPort.on('message', async (msg) => {
     } else if (type === 'sync') {
       result = await ix.sync(payload);
     } else if (type === 'indexFile') {
-      result = ix.indexFile(payload.path, payload);
+      result = await ix.indexFile(payload.path, payload);
     } else if (type === 'removeFile') {
       result = ix.removeFile(payload.path);
     } else if (type === 'exclude') {

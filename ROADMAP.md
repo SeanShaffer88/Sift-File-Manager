@@ -19,9 +19,10 @@ have changed nothing a person could see. What it had that the other does not
 is a drop written down as a plan before it is carried out; if that is ever
 wanted, it is in the history, one commit to bring back.
 
-A draft pull request that wires `dnd.rs` to the window (#13) now has nothing
-to wire. It needs doing again on `state.rs`, or closing. It has not been
-touched.
+A draft pull request that wires `dnd.rs` to the window (#13) had nothing to
+wire. Its drag wiring was dropped when it was merged up to 1.7.0; what it
+carried that still applied — the concrete encoder seam and an independent
+benchmark re-run — was kept, and the rest followed this decision.
 
 **The setup program is CrimsonInstall.** Sift had a setup program of its own:
 two crates, the Win32 behind them, and 69 tests. The decision, in a line: *the

@@ -70,22 +70,31 @@ This is a stand-in for `all-MiniLM-L6-v2`, chosen because it needs no runtime, n
 model download and no native build, and because it keeps the "zero network calls"
 property trivially auditable.
 
-**The seam is one function.** `encode()` is the only place text becomes a vector.
-To swap in MiniLM:
+**The seam is now concrete.** `server/lib/embed.mjs` is a registry of named
+encoders; each profile carries its own dimension and its own cosine floor, and
+one encoder is active per process, chosen from the environment:
 
-1. Add `onnxruntime-node` and `tokenizers`, ship the model + tokenizer in the
-   app bundle (roughly 90 MB).
-2. Implement `encode(text)` with the tokenizer and a single ONNX session, mean-pool
-   and normalise. The output must stay 384-dimensional (MiniLM's dimension) so the
-   `vec` table and `dot()` do not change.
-3. Bump the encoder version in `db.mjs` and force one rebuild — old vectors are
-   from a different space and are not comparable with new ones. This is why the
-   index is a cache and not a source of truth: the rebuild is a background job
-   that costs time, not data.
+    SIFT_EMBED=minilm  SIFT_EMBED_MODEL=/dir/holding/model.onnx+vocab.txt
 
-Nothing else moves: chunking, FTS5, RRF, reranking and the UI are agnostic to how
-the vector was produced. Expect roughly 4 ms per chunk on CPU for MiniLM, which is
-what makes background indexing viable.
+Unset, the hashed encoder above is active — the default install stays
+zero-dependency, and `onnxruntime-node` is only imported when a model is asked
+for. `server/lib/minilm.mjs` implements the MiniLM path: a hand-written WordPiece
+tokeniser (so `tokenizers` is not needed either), one ONNX session, mean-pooling
+over the attention mask, L2 normalisation. The output stays 384-dimensional, so
+the `vec` table and `dot()` do not change; chunking, FTS5, RRF, reranking and the
+UI are agnostic to how the vector was produced.
+
+**An index belongs to one encoder.** `db.mjs` records the active encoder id in
+its meta table; an index opened under a different id is emptied and rebuilt from
+source, because vectors from two spaces are not comparable and mixing them would
+be quiet corruption. The index is a cache, so the rebuild costs time, not data.
+
+**Stated plainly: the MiniLM path has not yet run against real weights.** The
+checkout that wrote it has no network to fetch a model with; its tokeniser and
+pooling are tested against a stub session (`test/embed.test.mjs`), and the real
+path needs `npm i onnxruntime-node`, a `model.onnx` and its `vocab.txt`. Until
+that run has happened, treat the encoder as landed but not verified — the same
+honesty the native shell applies to features no screen has seen.
 
 ### Fusion
 
@@ -136,10 +145,16 @@ Paraphrases sit at 0.200–0.51; queries with no answer at all top out at 0.115.
 
 `test/search.test.mjs` asserts both directions: a corpus with no answer to a
 query must not produce a hit scoring ≥ 0.7, and the same corpus must still answer
-a question it *can* answer. The threshold is a property of the **encoder** — swap
-`encode()` for MiniLM and it must be re-measured, not carried over. MiniLM puts
-unrelated text near 0.0–0.1 and real matches near 0.6–0.9, so the floor would move
-up, not down.
+a question it *can* answer. The threshold is a property of the **encoder**, so it
+lives with the encoder: each profile in `server/lib/embed.mjs` carries its own
+floor, and search reads the active one. The hashed encoder's 0.25 is the table
+above. MiniLM's profile declares 0.35, from the documented distributions
+(unrelated text near 0.0–0.1, real matches near 0.6–0.9) — provisional until
+measured, because a floor carried over from another encoder would be wrong by
+substitution. `npm run measure:floor` prints the table for whatever encoder is
+active and whatever index is built; run it after first indexing with a new
+encoder and set the profile's floor between where the paraphrase queries bottom
+out and where the no-answer queries top out.
 
 ### Reranking
 
