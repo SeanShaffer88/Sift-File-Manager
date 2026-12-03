@@ -59,7 +59,7 @@ same change, and CI will have checked that it is gone.
 | | |
 |---|---|
 | Latest release | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
-| On `main`, not released | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. It cannot be released yet (above). |
+| On `main`, not released | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. In the web app, what turns text into vectors for search can be chosen, and an adapter for a real model is written and has not been run with one. It cannot be released yet (above). |
 | The release before | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
 | Before that | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
 | Earlier | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
@@ -250,7 +250,11 @@ it wrote. What they left undone is here with the rest.
 8. **The root held against a link put in place during a request.** The check
    is made when the request arrives and the file is opened after.
 9. **A real embedding model** in place of the feature-hashed one, or at least
-   one that reads scripts other than unaccented Latin.
+   one that reads scripts other than unaccented Latin. 1.8.0 has the place
+   for one: the encoder is chosen by name (`SIFT_EMBED`), and an adapter for
+   MiniLM is written. It has not been run with a real model
+   ([SEARCH.md](docs/SEARCH.md)); that run, and the floor measured from it,
+   is what is left.
 10. **An approximate index** for a million chunks, and the list looked at
     above half a million rows.
 11. **The browser tests committed**, run in CI, and the pictures taken again.

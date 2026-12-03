@@ -12,6 +12,7 @@ deletes a file for good after saying it will recycle it.
 - [By measuring](#by-measuring): 1.0.0
 - [By writing down how it works](#by-writing-down-how-it-works): 1.7.0
 - [By fixing what that found](#by-fixing-what-that-found): 1.7.0
+- [By a test that failed once](#by-a-test-that-failed-once): 1.8.0
 - [The pattern](#the-pattern)
 
 ## By measuring
@@ -172,9 +173,35 @@ The first is the one to dwell on. It is the most ordinary thing a file manager
 does, it was wrong in every release, and it looked like success: a toast that
 said *Renamed*, and a list without the old name in it.
 
+## By a test that failed once
+
+1.8.0 merged work on the search engine, and the tests passed. Run again a
+minute later, with nothing changed but a document, two of them failed. It
+would have been easy to run them a third time and move on.
+
+**A pass over the tags failed when the indexer saved something at the wrong
+moment.** The tag code made each of its changes inside a savepoint. A
+savepoint that begins a transaction begins one that reads first and asks to
+write later, and SQLite refuses that write at once, with *database is locked*,
+if another connection has committed in between: what was read is no longer
+what is there. Waiting would not help, and the wait that is configured, eight
+seconds, is not begun. The indexer has a connection of its own and commits all
+the time. So reading tags back from the files, deleting a tag, and forgetting
+files that are gone could each fail, and say so; and taking in the tags of one
+file when it is previewed could fail and say nothing. Nothing was lost by it:
+the next pass, two minutes later, did the work. It is in 1.7.0.
+
+The rest of the engine asks to write before it reads (`BEGIN IMMEDIATE`), and
+the tag code now does. With the old way put back, a test that makes such a
+change while another connection keeps committing fails five times in five.
+
+It had not been seen because the indexer has to commit inside a window of about
+a millisecond. In the runs made before the merge it never did. After it, the
+test that goes through the server's routes failed about one run in ten here.
+
 ## The pattern
 
-That last one names it: **the numbers in this build that were wrong were
+That one, the last of *By measuring*, names it: **the numbers in this build that were wrong were
 all wrong by substitution, not by arithmetic**. Cosine normalised against the
 query's own best match. A percentile over four samples. A size column showing
 `0 B` for a value that had not arrived yet. None of them crashed, all of them

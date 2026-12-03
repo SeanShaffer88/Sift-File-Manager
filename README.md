@@ -590,7 +590,9 @@ a second, a file watcher that killed the server, a feature the README described
 that no code called. Eleven found at 1.7.0 by writing down how things work,
 among them a server that answered anyone and a cancel that did not cancel.
 And five more found by fixing those, among them a rename that moved the file
-to the top folder, in every release, and said *Renamed*.
+to the top folder, in every release, and said *Renamed*. One at 1.8.0, by a
+test that failed once in ten runs: reading tags back from the files could
+fail with *database is locked*.
 
 **The numbers in this build that were wrong were all wrong by substitution, not
 by arithmetic.** None of them crashed, all of them looked like success, and
