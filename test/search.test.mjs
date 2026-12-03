@@ -72,7 +72,10 @@ test('hybrid search finds by keyword and by paraphrase, and says which', async (
 
   // Scoped search must not leak outside the folder.
   const scoped = await engine.search('local', { rootFolder: path.join(box.root, 'docs') });
-  assert.ok(scoped.hits.every((h) => h.path.includes('/docs/')), 'folder scope must be honoured');
+  // Not empty: until the separator was escaped, a scoped search on Windows
+  // found nothing at all, and "every hit is under docs" held of no hits.
+  assert.ok(scoped.hits.length > 0, 'a scoped search finds what is in the folder');
+  assert.ok(scoped.hits.every((h) => h.path.split(path.sep).join('/').includes('/docs/')), 'folder scope must be honoured');
   assert.equal(scoped.mode, 'filtered');
 
   // Semantic-only and keyword-only switches actually change the retriever set.
