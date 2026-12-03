@@ -28,8 +28,11 @@ const current = JSON.parse(read('package.json')).version;
 const pins = JSON.parse(read('native/crimsoninstall.json'));
 const SETUP = `Sift-v${current}-x64-Setup.exe`;
 // The name the PortableApps.com Installer gives what it builds:
-// <AppID>_<PackageVersion>.paf.exe, the version padded to four parts.
-const PAF = `SiftPortable_${current}.0.paf.exe`;
+// <AppID>_<version>.paf.exe, the version as written — three parts. The
+// four-part PackageVersion is what paf-tree derives and reports, not the
+// file's name: the first workflow run that built one (run 47045573719) had
+// paf-tree report the padded name while the file on disk was this one.
+const PAF = `SiftPortable_${current}.paf.exe`;
 
 // CrimsonInstall's format: flat `key = value` lines, `#` comments, strings in
 // double quotes, and [sections] — Sift uses one, [paf], whose keys land in a
@@ -179,16 +182,21 @@ test('the setup program has one name, in every place that spells it', () => {
 });
 
 test('the portable installer has one name, in every place that spells it', () => {
-  // <AppID>_<PackageVersion>.paf.exe, the version padded to four parts. The
-  // builder names it, the script that builds it expects it, the workflow
-  // uploads it, and the script that publishes checks for it: four spellings
-  // of one rule, as with the setup program above.
-  assert.ok(read('.github/scripts/build-paf.ps1').includes('"SiftPortable_{0}.paf.exe" -f $padded'));
-  assert.ok(read('.github/scripts/build-paf.ps1').includes('"{0}.0" -f $Version'), 'the padding to four parts');
-  assert.ok(read('.github/scripts/publish-release.sh').includes('paf="$dir/SiftPortable_$version.0.paf.exe"'));
+  // <AppID>_<version>.paf.exe, the version as written. The builder names
+  // it, so the scripts that build and publish it take the file that is in
+  // the folder rather than spelling a name: the first workflow run that
+  // built one (run 47045573719) proved the padded name paf-tree reports is
+  // not the file's name. The four places below are the disk-is-authority
+  // rule, as with the setup program above.
+  assert.ok(read('.github/scripts/build-paf.ps1').includes('SiftPortable_*.paf.exe'), 'the produced file is found on disk');
+  assert.ok(read('.github/scripts/build-paf.ps1').includes('$pafName = "SiftPortable_{0}.paf.exe" -f $Version'), 'the expected name is the three-part one');
+  assert.ok(!read('.github/scripts/build-paf.ps1').includes('$pafName = "SiftPortable_{0}.paf.exe" -f $padded'), 'the padded name is never the file\'s name');
+  assert.ok(read('.github/scripts/publish-release.sh').includes('SiftPortable_*.paf.exe'), 'the release takes the file that is in the folder');
+  assert.ok(!read('.github/scripts/publish-release.sh').includes('SiftPortable_$version.0.paf.exe'), 'the padded name is not assumed');
   const workflow = read('.github/workflows/native.yml');
   assert.ok(workflow.includes('native/target/installer/SiftPortable_*.paf.exe'));
   assert.ok(workflow.includes('native/target/installer-earlier/SiftPortable_*.paf.exe'));
+  assert.ok(!workflow.includes('.0.paf.exe'), 'the workflow never spells the padded name');
 });
 
 // ---- the script that publishes --------------------------------------------
@@ -243,7 +251,7 @@ if (args[1] === 'view') {
 }
 `;
 
-function publish({ defects, sums, sumsMode, existing } = {}) {
+function publish({ defects, sums, sumsMode, existing, pafName = PAF, extraPaf } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-publish-'));
   const bin = path.join(dir, 'bin');
   const dist = path.join(dir, 'dist');
@@ -254,13 +262,14 @@ function publish({ defects, sums, sumsMode, existing } = {}) {
   fs.writeFileSync(path.join(dist, SETUP), setup);
   const sum = crypto.createHash('sha256').update(setup).digest('hex');
   const pafFile = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(2048)]);
-  fs.writeFileSync(path.join(dist, PAF), pafFile);
+  fs.writeFileSync(path.join(dist, pafName), pafFile);
   const pafSum = crypto.createHash('sha256').update(pafFile).digest('hex');
+  if (extraPaf) fs.writeFileSync(path.join(dist, extraPaf), Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(1024)]));
   const byMode = {
     'setup-only': `${sum}  ${SETUP}\n`,
-    'wrong-paf': `${sum}  ${SETUP}\n${'0'.repeat(64)}  ${PAF}\n`,
+    'wrong-paf': `${sum}  ${SETUP}\n${'0'.repeat(64)}  ${pafName}\n`,
   };
-  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), sums ?? byMode[sumsMode] ?? `${sum}  ${SETUP}\n${pafSum}  ${PAF}\n`);
+  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), sums ?? byMode[sumsMode] ?? `${sum}  ${SETUP}\n${pafSum}  ${pafName}\n`);
   const pin = structuredClone(pins);
   pin.crimsoninstall.known_defects = defects ?? [];
   fs.writeFileSync(path.join(dir, 'pin.json'), JSON.stringify(pin));
@@ -329,6 +338,29 @@ test('the sums must be about the files being published', { skip: onWindows }, ()
     assert.match(r2.out, /SHA256SUMS\.txt says/);
     assert.deepEqual(r2.calls, []);
   }
+});
+
+test('the portable installer is the one file in the folder, whatever its version part', { skip: onWindows }, () => {
+  // The bug run 47045573719 caught: paf-tree reports the padded name
+  // (SiftPortable_1.9.0.0.paf.exe) while the builder makes the three-part
+  // one. The release must take the file that is there, not a name spelled
+  // in the script — so a folder holding the padded name is published too,
+  // under that name, and the sums are about that file.
+  const padded = `SiftPortable_${current}.0.paf.exe`;
+  const r = publish({ pafName: padded });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP, padded].sort());
+  assert.match(r.out, new RegExp(`and ${padded.replaceAll('.', '\\.')} \\(${r.pafSize} bytes, sha256 ${r.pafSum}\\)`));
+});
+
+test('two portable installers in the folder is refused', { skip: onWindows }, () => {
+  // One file is the authority; two is a folder nobody can say which of, so
+  // nothing is published and gh is not asked for anything.
+  const r = publish({ extraPaf: `SiftPortable_${current}.0.paf.exe` });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /exactly one portable installer/);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.release, null);
 });
 
 test('a release that exists already is given the files, and published if it was a draft', { skip: onWindows }, () => {
