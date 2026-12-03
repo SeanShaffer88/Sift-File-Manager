@@ -44,10 +44,33 @@ test('address bar: a known program plans with an argument array, no shell', asyn
   assert.equal(plan.program, 'code');
   assert.deepEqual(plan.args, ['.']);
   let spawned = null;
-  launchProgram(plan, { spawnImpl: (prog, args, opts) => { spawned = { prog, args, opts }; return { unref() {} }; } });
+  await launchProgram(plan, { platform: 'linux', spawnImpl: (prog, args, opts) => { spawned = { prog, args, opts }; return { unref() {} }; } });
   assert.equal(spawned.opts.shell, false);
   assert.deepEqual(spawned.args, ['.']);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('address bar: a program that is not installed is an answer, not the end of the server', async () => {
+  // Spawned for real: the 'error' it emits used to have no listener, and an
+  // unheard 'error' ends the Node process.
+  const plan = { kind: 'program', program: 'sift-no-such-program-x9', args: [], cwd: null };
+  await assert.rejects(launchProgram(plan), (e) => e.status === 400 && /not installed/.test(e.message));
+});
+
+test('address bar: a batch file on Windows goes through cmd.exe, and only with plain arguments', async () => {
+  const plan = { kind: 'program', program: 'code.cmd', args: ['.'], cwd: null };
+  let spawned = null;
+  const spawnImpl = (prog, args, opts) => { spawned = { prog, args, opts }; return { unref() {} }; };
+  await launchProgram(plan, { platform: 'win32', spawnImpl });
+  assert.equal(spawned.opts.shell, true, 'Node refuses a .cmd without a shell (EINVAL)');
+  for (const bad of ['a&calc', 'x|y', '>out', '%PATH%', '"q', '^a', '!v!', '(x)']) {
+    spawned = null;
+    await assert.rejects(launchProgram({ ...plan, args: [bad] }, { platform: 'win32', spawnImpl }), (e) => e.status === 400, bad);
+    assert.equal(spawned, null, `${bad} was not started`);
+  }
+  // Not a batch file: no shell, whatever the arguments.
+  await launchProgram({ ...plan, program: 'pwsh.exe', args: ['a&b'] }, { platform: 'win32', spawnImpl });
+  assert.equal(spawned.opts.shell, false);
 });
 
 test('address bar: %VAR% expands before the place check', () => {

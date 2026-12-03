@@ -79,12 +79,20 @@ export function parsePorcelain(text) {
  * critical path beyond awaiting it.
  */
 export async function gitStatusForFolder(absDir, { ttlMs = GIT_TTL_MS, now = Date.now(), git = runGit } = {}) {
+  // Git says where the folder sits in the repository (--show-prefix), rather
+  // than Sift working it out from two spellings of one path. Those differ on
+  // Windows when the folder is reached by a short name (SEANSH~1), a junction
+  // or a subst drive, and then nothing in the folder ever matched a status.
   let repoRoot;
+  let prefix;
   try {
-    repoRoot = (await git(['rev-parse', '--show-toplevel'], absDir)).trim();
+    const lines = (await git(['rev-parse', '--show-toplevel', '--show-prefix'], absDir)).split(/\r?\n/);
+    repoRoot = lines[0].trim();
+    prefix = (lines[1] || '').trim();
   } catch {
     return { repo: null, entries: {} };
   }
+  if (!repoRoot) return { repo: null, entries: {} };
   let hit = gitCache.get(repoRoot);
   if (!hit || now - hit.at > ttlMs) {
     const text = await git(['status', '--porcelain', '--untracked-files=normal'], repoRoot);
@@ -97,7 +105,7 @@ export async function gitStatusForFolder(absDir, { ttlMs = GIT_TTL_MS, now = Dat
     names = await fsp.readdir(absDir);
   } catch { /* an unreadable folder simply has no statuses */ }
   for (const name of names) {
-    const relToRepo = path.relative(repoRoot, path.join(absDir, name)).split(path.sep).join('/');
+    const relToRepo = prefix + name;
     if (hit.statuses.has(relToRepo)) entries[name] = hit.statuses.get(relToRepo);
     else {
       const prefix = relToRepo + '/';

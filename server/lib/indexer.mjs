@@ -25,6 +25,15 @@ export class Indexer {
     this.skippedDirs = [];
   }
 
+  /** Let go of the database. On Windows its file cannot be deleted until then. */
+  close() {
+    try {
+      this.db.close();
+    } catch {
+      /* already closed */
+    }
+  }
+
   excluded() {
     return new Set(this.db.prepare('SELECT path_key FROM excluded').all().map((r) => r.path_key));
   }

@@ -81,6 +81,7 @@ test('hybrid search finds by keyword and by paraphrase, and says which', async (
   const semOnly = await engine.search('sparse attention', { keyword: false });
   assert.equal(semOnly.retriever.keyword, 0);
 
+  idx.close();
   await box.cleanup();
 });
 
@@ -101,6 +102,7 @@ test('re-indexing a changed file replaces rather than duplicates its chunks', as
   const r = await engine.search('pelican');
   assert.ok(r.hits.length >= 1);
   assert.ok(!r.hits[0].snippet.includes('first version'));
+  idx.close();
   await box.cleanup();
 });
 
@@ -113,6 +115,7 @@ test('the indexer skips bulk folders and records failures per file', async () =>
   const out = await idx.build({ bulkLimit: 20 });
   assert.equal(out.indexed, 1);
   assert.ok(out.skipped_bulk_dirs.some((d) => d.dir.endsWith('bulk')));
+  idx.close();
   await box.cleanup();
 });
 
@@ -141,5 +144,6 @@ test('a query with no relevant document does not report a confident hit', async 
   assert.ok(answerable.hits.length >= 1);
   assert.ok(answerable.hits[0].score > (unanswerable.hits[0]?.score ?? 0), 'a real match outscores noise');
   assert.equal(answerable.hits[0].semantic_confidence, 'confident');
+  idx.close();
   await box.cleanup();
 });
