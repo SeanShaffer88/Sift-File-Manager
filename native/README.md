@@ -38,9 +38,10 @@ apps and in the Start menu
 ([NATIVE.md](../docs/NATIVE.md#the-setup-program) has that, and everything else
 the change brought and gave up).
 
-The latest release is 1.9.0, which changes the web app and nothing here:
-the window it installs is 1.8.0's. 1.8.0 was the first with *Open with…* and
-*Properties* in
+The latest release is 1.10.0, which changes the native shell and nothing
+else: the folder on screen is watched and read again by itself. 1.9.0
+changed the web app and nothing here: the window it installs is 1.8.0's.
+1.8.0 was the first with *Open with…* and *Properties* in
 the right-click menu. 1.7.0 changed the web app and the documents: the
 window it installs is 1.6.0's. 1.6.0 was the first in which files can be
 dragged, and with *New folder* and *Paste* in the menu of every row. 1.5.0
@@ -317,10 +318,9 @@ In rough order of how soon someone would notice:
   keys or the command palette there.
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
-- **Live refresh is new, and only on the branch.** The folder on screen is
-  re-read by itself when another program changes it, the way `F5` re-reads
-  it. It is not in a release yet, and its Windows watch has not run in a
-  real window.
+- **Live refresh is new in 1.10.0.** The folder on screen is re-read by
+  itself when another program changes it, the way `F5` re-reads it. Its
+  Windows watch ran in CI, and has not run in a real window.
 - **Tags and colours are read-only, and only as fresh as the snapshot.** The
   installed shell has no snapshot, and so has neither.
 - **A path longer than 260 characters** is listed, copied and renamed: the

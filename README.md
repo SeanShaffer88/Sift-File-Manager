@@ -82,12 +82,12 @@ PortableApps.com Format portable installer — run it and Sift is put in the
 folder you choose, with nothing written outside it and no administrator
 rights asked for. The sums file covers both.
 
-**Its uninstaller has a fault.** Removing Sift 1.9.0 deletes its files and
+**Its uninstaller has a fault.** Removing Sift 1.10.0 deletes its files and
 leaves *Sift* in Installed apps and in the Start menu. Running the setup
 program once more, with `--uninstall`, removes those too
 ([what changed, and the fault](docs/NATIVE.md#the-setup-program)). The fault is
-in CrimsonInstall 0.8.1, which 1.8.0 was packed with and 1.9.0 is packed with
-too: the setup program is unchanged. What follows is what
+in CrimsonInstall 0.8.1, which 1.8.0 was packed with and 1.9.0 and 1.10.0 are
+packed with too: the setup program is unchanged. What follows is what
 it does, as CI found it on a Windows machine. Nobody had run
 it by hand when 1.8.0 was released.
 
@@ -113,13 +113,14 @@ it by hand when 1.8.0 was released.
   Start menu. It empties the folder Sift was installed into, so do not install
   into a folder that holds anything else. `Uninstall.exe` itself stays until
   Windows restarts, or until you delete it. Then, for the fault above:
-  `Sift-v1.9.0-x64-Setup.exe --uninstall`.
+  `Sift-v1.10.0-x64-Setup.exe --uninstall`.
 - **What you get.** It browses and opens files and, since 1.3.0, renames,
   copies, moves and deletes them: in 1.3.0 by key only, and since 1.4.0 from a
   right-click menu as well. Since 1.6.0 files can be dragged inside the window
   and dropped into it from Explorer. Nothing can be dragged out of it. From
   1.8.0 the menu has *Open with…* and *Properties* as well, which open
-  Windows' own windows.
+  Windows' own windows. From 1.10.0 the folder on screen is read again by
+  itself when another program changes it.
 
 **Testers wanted.** 1.6.0's dragging was released without a person having
 dragged anything. If you have a Windows desktop, install it, try it on files
