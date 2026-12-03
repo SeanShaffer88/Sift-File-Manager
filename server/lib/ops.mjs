@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { normKey } from './db.mjs';
-import { rekeyPaths, dropPaths, restream } from './tagsync.mjs';
+import { rekeyPaths, copyPaths, dropPaths, restream } from './tagsync.mjs';
 import { extractEntry, listArchive, createZip } from './archive.mjs';
 
 const TRASH_DIR = '.sift-trash';
@@ -336,6 +336,20 @@ export class OperationEngine extends EventEmitter {
     }
   }
 
+  /**
+   * Sift has copied `from` to `to`, all of it. The copy has what the original
+   * has: its tags, written into the copy as well, a folder's colour, its
+   * exclusion from the index. Never fails the operation.
+   */
+  async _copied(from, to) {
+    try {
+      const r = copyPaths(this.db, from, to);
+      if (r.copied) await restream(this.db, to);
+    } catch (e) {
+      this.emit('note', { message: `tags were not copied with ${path.basename(to)}: ${e?.message || e}` });
+    }
+  }
+
   _dropped(p) {
     try {
       dropPaths(this.db, p);
@@ -386,6 +400,9 @@ export class OperationEngine extends EventEmitter {
         await leftBehind().catch(() => {});
         return { cancelled: true, bytes, items };
       }
+      // Before the fingerprint: writing a tag into the copy is a change to it,
+      // and the guard on undoing the copy is that nothing has changed since.
+      await this._copied(src, target);
       this._addStep(op, seq++, 'remove', { path: target }, { path: target, expect: await fingerprint(target) });
     }
     return { bytes, items };

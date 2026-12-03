@@ -16,7 +16,7 @@ import { openDb, normKey, allTags, ensureTag, tagPathOf, tagsForPath, folderColo
 import { OperationEngine } from './lib/ops.mjs';
 import { WorkerPool, scanWorkerPath, indexerWorkerPath, searchWorkerPath } from './workers/pool.mjs';
 import { writeTags, readTags, portabilityInfo } from './lib/ads.mjs';
-import { reconcile, adoptOne, deleteTag, colorsOf, under } from './lib/tagsync.mjs';
+import { reconcile, adoptOne, deleteTag, colorsOf, under, noteCleared } from './lib/tagsync.mjs';
 import { SUPPORTED_FORMATS, canExtract } from './lib/extract.mjs';
 import { isInside, resolveInside, humanBytes } from './lib/util.mjs';
 import { SearchEngine } from './lib/search.mjs';
@@ -341,11 +341,24 @@ function safe(p) {
  * it. The folder it is in must be inside the root. The entry itself may be a
  * link to anywhere, because those act on the link and not on what it points at.
  */
-function safeEntry(p) {
+function safeEntry(p, seen = null) {
   const abs = lexical(p);
   if (normKey(abs) === normKey(ROOT)) return abs;
-  if (!isInside(realRoot(), realOf(path.dirname(abs)))) throw outside();
+  const dir = path.dirname(abs);
+  if (seen?.has(dir)) return abs;
+  if (!isInside(realRoot(), realOf(dir))) throw outside();
+  seen?.add(dir);
   return abs;
+}
+
+/**
+ * A list of entries, which are usually all in one folder: the folder is
+ * resolved once for the list. Not remembered between requests, so a link put
+ * in place later is seen.
+ */
+function safeEntries(list) {
+  const seen = new Set();
+  return (list || []).map((p) => safeEntry(p, seen));
 }
 
 /** A new name for something, which is a name and not a path. */
@@ -466,7 +479,7 @@ route('POST', '/api/stat/many', async (q, req) => {
   const body = await readBody(req);
   // Each is looked at, not through: a link that points outside the root is
   // still a row in the list.
-  const paths = (body.paths || []).slice(0, 400).map(safeEntry);
+  const paths = safeEntries((body.paths || []).slice(0, 400));
   return scanPool.call('statMany', { paths });
 });
 
@@ -607,6 +620,12 @@ route('POST', '/api/tags/assign', async (q, req) => {
   portableNote = w.reason;
   if (w.ok) {
     db.prepare('UPDATE tag_assign SET portable=1 WHERE path_key=?').run(normKey(target));
+  } else {
+    // The file's copy is now out of date. Where tags remain, their rows say
+    // so. Where the last one was taken off there is no row to say it, and
+    // without a note the file's stale copy would be read back as news.
+    db.prepare('UPDATE tag_assign SET portable=0 WHERE path_key=?').run(normKey(target));
+    if (remove && current.length === 0) noteCleared(db, target);
   }
   return {
     ok: true,
@@ -781,7 +800,7 @@ route('POST', '/api/index/exclude', async (q, req) => {
 // folder. The page then showed the folder it had been in, without it, and
 // said "Renamed".
 function opArgs(body) {
-  const sources = (body.sources || []).map(safeEntry);
+  const sources = safeEntries(body.sources);
   if (body.kind === 'rename') return { sources, dest: safeName(body.dest) };
   return { sources, dest: body.dest ? safe(body.dest) : null };
 }
@@ -918,13 +937,13 @@ route('POST', '/api/archive/create', async (q, req) => {
 // --- bulk rename + redo ---------------------------------------------------------
 route('POST', '/api/bulk-rename/preview', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).map(safeEntry);
+  const paths = safeEntries(body.paths);
   const plan = planBulkRename(paths, body);
   return { plan: plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
 });
 route('POST', '/api/bulk-rename', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).map(safeEntry);
+  const paths = safeEntries(body.paths);
   const out = await executeBulkRename(ops, paths, body);
   return { results: out.ops, plan: out.plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
 });

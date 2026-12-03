@@ -150,6 +150,23 @@ test('a file another program moved has its tags once they are read back, and a d
   assert.equal((await get('/api/tags/sync')).json.last.reason, 'asked');
 });
 
+test('taking the last tag off a file that cannot be written to is not undone by the file', async (t) => {
+  await fsp.writeFile(path.join(root, 'docs/locked.md'), 'x');
+  const id = (await post('/api/tags', { path: 'Locked' })).json.id;
+  const a = await post('/api/tags/assign', { path: '/docs/locked.md', tag_id: id });
+  if (!a.json.portable) return t.skip('this volume will not hold the copy in the file');
+  await fsp.chmod(path.join(root, 'docs/locked.md'), 0o444);
+  const r = await post('/api/tags/assign', { path: '/docs/locked.md', tag_id: id, remove: true });
+  await fsp.chmod(path.join(root, 'docs/locked.md'), 0o644);
+  if (r.json.portable) return t.skip('nothing stops this user writing to a read-only file');
+  assert.deepEqual(r.json.tags, [], 'the tag is off, in the database');
+
+  const pass = await post('/api/tags/reconcile', {});
+  assert.equal(pass.json.adopted, 0, 'the copy the file still carries is not read back');
+  assert.deepEqual(rows(await get(`/api/list?path=${q('/docs')}`)).find((x) => x.name === 'locked.md').tags, null);
+  assert.equal(pass.json.repaired, 1, 'and now that the file can be written, its copy is put right');
+});
+
 // ------------------------------------------------------------------- links
 
 test('a link that leads out of the root is an entry and not a door', async (t) => {
@@ -188,6 +205,20 @@ test('a link that leads out of the root is an entry and not a door', async (t) =
   assert.ok(fs.existsSync(path.join(outsideDir, 'secret.txt')), 'and nothing left it');
   assert.equal((await post('/api/tags/assign', { path: '/secret-link.txt', tag_id: 1 })).status, 403);
   assert.equal((await post('/api/mkdir', { parent: '/dangling', name: 'x' })).status, 403, 'a link to nowhere is not written through');
+
+  // A folder that holds a link is zipped without it: followed, the archive
+  // would hold what the link points at.
+  await fsp.mkdir(path.join(root, 'zipme'));
+  await fsp.writeFile(path.join(root, 'zipme/inside.txt'), 'inside');
+  await fsp.symlink(path.join(outsideDir, 'secret.txt'), path.join(root, 'zipme/leak.txt'));
+  await fsp.symlink(outsideDir, path.join(root, 'zipme/leakdir'));
+  const z = await post('/api/archive/create', { sources: ['/zipme'], dest: '/zipped.zip' });
+  assert.equal(z.status, 200, z.text);
+  const zipped = fs.readFileSync(path.join(root, 'zipped.zip')).toString('latin1');
+  assert.match(zipped, /zipme\/inside\.txt/);
+  assert.doesNotMatch(zipped, /leak/, 'neither link is in the archive');
+  await fsp.rm(path.join(root, 'zipme'), { recursive: true });
+  await fsp.rm(path.join(root, 'zipped.zip'));
 
   // A link to somewhere inside the root is followed: that is all inside.
   assert.equal((await get(`/api/list?path=${q('/docs-link')}`)).status, 200);

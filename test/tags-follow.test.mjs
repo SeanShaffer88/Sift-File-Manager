@@ -17,7 +17,7 @@ import { sandbox } from './helpers.mjs';
 import { OperationEngine } from '../server/lib/ops.mjs';
 import { openDb, normKey, ensureTag, tagsForPath, tagPathOf, folderColorFor, allTags } from '../server/lib/db.mjs';
 import { writeTags, readTags, parseEnvelope, readStreams } from '../server/lib/ads.mjs';
-import { rekeyPaths, dropPaths, reconcile, adoptOne, deleteTag, colorsOf, under } from '../server/lib/tagsync.mjs';
+import { rekeyPaths, dropPaths, reconcile, adoptOne, deleteTag, colorsOf, under, noteCleared } from '../server/lib/tagsync.mjs';
 
 async function engineFor(name) {
   const box = await sandbox(name);
@@ -135,21 +135,50 @@ test('a deleted file takes its tags into the recycle area, and brings them back 
   await box.cleanup();
 });
 
-test('undoing a copy removes what was recorded for the copy', async () => {
+test('a copy has the tags of the original, and undoing the copy takes them away again', async () => {
   const { box, ops } = await engineFor('tf-copy');
   const src = await box.write('a/plan.md', 'x');
+  const inner = await box.write('a/sub/inner.md', 'x');
   await fsp.mkdir(path.join(box.root, 'b'));
-  await tag(box.db, src, 'Plans');
+  const carried = await tag(box.db, src, 'Plans');
+  await tag(box.db, inner, 'Inner');
+  colour(box.db, path.join(box.root, 'a/sub'), '#3366ff');
+  box.db.prepare('INSERT INTO excluded(path_key,added_at) VALUES(?,?)').run(normKey(path.join(box.root, 'a/sub')), 1);
+
+  // One file.
   const op = await ops.submit({ kind: 'copy', sources: [src], dest: path.join(box.root, 'b') });
   const copy = path.join(box.root, 'b/plan.md');
-  assert.deepEqual(tagsAt(box.db, copy), [], 'a copy starts without tags: it is another file');
+  assert.equal(op.status, 'done');
+  assert.deepEqual(tagsAt(box.db, copy), ['Plans'], 'a tag is part of the file, and the copy is a copy of the file');
+  assert.deepEqual(tagsAt(box.db, src), ['Plans'], 'the original keeps its own');
+  if (carried) assert.deepEqual(parseEnvelope(await readTags(copy))?.tags, ['Plans'], 'and it is written into the copy too');
+
+  // The copy is tagged further; the original is not touched by that.
   await tag(box.db, copy, 'Scratch');
-  // The guard on undoing a copy is the file's fingerprint, and writing an
-  // attribute moves its change time, not its size or modified time.
-  const undo = await ops.undo(op.id);
-  assert.equal(undo.fully_undone, true);
-  assert.deepEqual(tagsAt(box.db, copy), [], 'the copy is gone, and so is its record');
-  assert.deepEqual(tagsAt(box.db, src), ['Plans'], 'the original is as it was');
+  assert.deepEqual(tagsAt(box.db, src), ['Plans']);
+
+  // A whole folder.
+  const whole = await ops.submit({ kind: 'copy', sources: [path.join(box.root, 'a')], dest: path.join(box.root, 'b') });
+  assert.equal(whole.status, 'done');
+  const at = (r) => path.join(box.root, 'b/a', r);
+  assert.deepEqual(tagsAt(box.db, at('plan.md')), ['Plans']);
+  assert.deepEqual(tagsAt(box.db, at('sub/inner.md')), ['Inner']);
+  assert.equal(folderColorFor(box.db, at('sub'))?.color, '#3366ff', 'a copied folder has the colour');
+  assert.equal(folderColorFor(box.db, path.join(box.root, 'a/sub'))?.color, '#3366ff', 'and the original still has it');
+  assert.deepEqual(
+    box.db.prepare('SELECT path_key FROM excluded ORDER BY path_key').all().map((r) => r.path_key),
+    [normKey(path.join(box.root, 'a/sub')), normKey(at('sub'))].sort(),
+    'a folder kept out of the index is kept out as a copy too'
+  );
+
+  // The guard on undoing a copy is the copy's fingerprint. Writing the tags
+  // into it must not look like someone having changed it since.
+  const undo = await ops.undo(whole.id);
+  assert.equal(undo.fully_undone, true, JSON.stringify(undo.blocked));
+  assert.deepEqual(tagsAt(box.db, at('sub/inner.md')), [], 'the copy is gone, and so is its record');
+  assert.equal(folderColorFor(box.db, at('sub')), null);
+  assert.deepEqual(tagsAt(box.db, inner), ['Inner'], 'the original is as it was');
+  assert.deepEqual(tagsAt(box.db, copy), ['Plans', 'Scratch'], 'and so is the other copy');
   await box.cleanup();
 });
 
@@ -326,6 +355,58 @@ test('a deleted tag stays deleted', async (t) => {
   await writeTags(d2, ['Temp/Draft']);
   await reconcile({ db: box.db, root: box.root });
   assert.deepEqual(tagsAt(box.db, d2), ['Temp/Draft'], 'a copy written after the deletion counts');
+  await box.cleanup();
+});
+
+test('a tag taken off a file whose own copy could not be changed does not come back', async (t) => {
+  const { box } = await engineFor('tf-cleared');
+  if (!(await streamsWork(box))) return t.skip('this volume will not hold the copy in the file');
+  const file = await box.write('open-in-word.docx', 'x');
+  const still = await box.write('two-tags.md', 'x');
+  await tag(box.db, file, 'Draft');
+  await tag(box.db, still, 'Draft');
+  await tag(box.db, still, 'Keep');
+  // Both have a tag taken off while the file cannot be written to: the
+  // database changes, and the copy in the file stays as it was.
+  const draft = allTags(box.db).find((x) => x.path === 'Draft').id;
+  box.db.prepare('DELETE FROM tag_assign WHERE tag_id = ?').run(draft);
+  box.db.prepare('UPDATE tag_assign SET portable = 0 WHERE path_key = ?').run(normKey(still));
+  noteCleared(box.db, file);
+  assert.deepEqual(parseEnvelope(await readTags(file)).tags, ['Draft'], 'the file still says Draft');
+
+  await fsp.chmod(file, 0o444);
+  await fsp.chmod(still, 0o444);
+  const locked = !(await writeTags(file, ['probe'])).ok;
+  if (locked) {
+    const r1 = await reconcile({ db: box.db, root: box.root });
+    assert.equal(r1.adopted, 0, 'the stale copy is not read back as news');
+    assert.deepEqual(tagsAt(box.db, file), []);
+    assert.deepEqual(tagsAt(box.db, still), ['Keep']);
+    assert.equal(r1.differing, 0, 'and it is not an argument: the database knows the file is the stale one');
+    assert.equal(r1.repair_failed, 2, 'it tried to put both copies right and could not');
+    await fsp.chmod(file, 0o644);
+    await fsp.chmod(still, 0o644);
+  } else {
+    // Running as a user no permission stops: the first half cannot be shown.
+    await fsp.chmod(file, 0o644);
+    await fsp.chmod(still, 0o644);
+    await writeTags(file, ['Draft']);
+  }
+
+  const r2 = await reconcile({ db: box.db, root: box.root });
+  assert.equal(r2.adopted, 0);
+  assert.equal(r2.repaired, 2, 'once the files can be written, their copies are put right');
+  assert.deepEqual(parseEnvelope(await readTags(file)).tags, []);
+  assert.deepEqual(parseEnvelope(await readTags(still)).tags, ['Keep']);
+  assert.deepEqual(tagsAt(box.db, file), []);
+  const r3 = await reconcile({ db: box.db, root: box.root });
+  assert.equal(r3.repaired + r3.adopted + r3.differing, 0, 'and that is the end of it');
+
+  // A file that arrives later at that path, carrying tags, is another file.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await writeTags(file, ['Arrived']);
+  assert.equal((await reconcile({ db: box.db, root: box.root })).adopted, 1);
+  assert.deepEqual(tagsAt(box.db, file), ['Arrived']);
   await box.cleanup();
 });
 

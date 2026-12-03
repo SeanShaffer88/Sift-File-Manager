@@ -98,6 +98,45 @@ export function rekeyPaths(db, from, to) {
   });
 }
 
+/**
+ * Sift has copied `from` to `to`. A tag is part of the file, so the copy has
+ * the tags the original has; a copied folder has the original's colour, and is
+ * left out of the index if the original is. The original keeps all of it.
+ */
+export function copyPaths(db, from, to) {
+  const a = normKey(from);
+  const b = normKey(to);
+  if (a === b) return { copied: 0 };
+  const [alo, ahi] = under(a);
+  const [blo, bhi] = under(b);
+  // A folder copied into itself: the walk that made the copy saw only what was
+  // there before, and so must this. Not worth the care; such a copy has none.
+  if ((b >= alo && b < ahi) || (a >= blo && a < bhi)) return { copied: 0 };
+  const now = Date.now();
+  const cols = {
+    tag_assign: ['tag_id, assigned_at, portable', `tag_id, ${now}, 0`],
+    folder_color: ['color, tint, created_at', `color, tint, ${now}`],
+    excluded: ['added_at', `${now}`],
+  };
+  return atomically(db, 'sift_copy', () => {
+    let copied = 0;
+    for (const t of KEYED) {
+      const [into, from_] = cols[t];
+      db.prepare(`DELETE FROM ${t} WHERE path_key = ? OR (path_key >= ? AND path_key < ?)`).run(b, blo, bhi);
+      copied += Number(
+        db
+          .prepare(
+            `INSERT INTO ${t}(path_key, ${into})
+             SELECT ? || substr(path_key, ?), ${from_} FROM ${t}
+              WHERE path_key = ? OR (path_key >= ? AND path_key < ?)`
+          )
+          .run(b, a.length + 1, a, alo, ahi).changes
+      );
+    }
+    return { copied };
+  });
+}
+
 /** Sift has removed `p` for good. What was recorded for it goes too. */
 export function dropPaths(db, p) {
   const k = normKey(p);
@@ -142,7 +181,7 @@ export function colorsOf(db, tagPaths) {
  * copy does not carry the stream. Where the new volume will not take the copy
  * the record says so.
  */
-export async function restream(db, target, { limit = 2000 } = {}) {
+export async function restream(db, target, { limit = 100000 } = {}) {
   const k = normKey(target);
   const [lo, hi] = under(k);
   const keys = db
@@ -161,13 +200,16 @@ export async function rewrite(db, keys) {
   const ok = await writeTagsMany(items);
   let written = 0;
   let failed = 0;
+  const done = new Set();
   const mark = db.prepare('UPDATE tag_assign SET portable = ? WHERE path_key = ?');
   items.forEach((it, i) => {
     if (it.rows) mark.run(ok[i] ? 1 : 0, it.path);
-    if (ok[i]) written++;
-    else failed++;
+    if (ok[i]) {
+      written++;
+      done.add(it.path);
+    } else failed++;
   });
-  return { written, failed };
+  return { written, failed, done };
 }
 
 // ------------------------------------------------------------ deleted tags
@@ -184,6 +226,30 @@ function buried(stones, tagPath, at) {
     if ((tagPath === p || tagPath.startsWith(p + '/')) && at <= t) return true;
   }
   return false;
+}
+
+// A file whose last tag was taken off, where the file's own copy could not be
+// written to say so: a file another program has open, on Windows, or one that
+// has been made read-only. Its copy still names the tag. Without a note of
+// that, the next pass would read the tag back and the removal would be undone.
+const CLEARED = 'tag_paths_cleared';
+
+function clearedPaths(db) {
+  const list = getSetting(db, CLEARED, []);
+  return Array.isArray(list) ? list.filter((x) => Array.isArray(x) && typeof x[0] === 'string') : [];
+}
+
+/** The copy in `absPath` is out of date as of now, and says more than the database does. */
+export function noteCleared(db, absPath) {
+  const key = normKey(absPath);
+  const list = clearedPaths(db).filter(([k]) => k !== key);
+  list.push([key, Date.now()]);
+  setSetting(db, CLEARED, list.slice(-500));
+}
+
+function clearedAt(list, key) {
+  for (const [k, t] of list) if (k === key) return t;
+  return -1;
 }
 
 /**
@@ -214,10 +280,12 @@ export async function deleteTag(db, id) {
  * Take into the database what one stream says about one path, if the database
  * has nothing for that path. Returns how many tags were taken.
  */
-function adopt(db, absPath, env, stones) {
+function adopt(db, absPath, env, stones, cleared = []) {
   const key = normKey(absPath);
   if (!env || !env.tags.length) return 0;
   if (db.prepare('SELECT 1 FROM tag_assign WHERE path_key = ? LIMIT 1').get(key)) return 0;
+  // A copy older than the moment its tags were taken off is the stale one.
+  if (env.at <= clearedAt(cleared, key)) return 0;
   const insert = db.prepare('INSERT OR IGNORE INTO tag_assign(path_key, tag_id, assigned_at, portable) VALUES(?,?,?,1)');
   let taken = 0;
   for (const tagPath of env.tags) {
@@ -267,7 +335,7 @@ export async function adoptOne(db, absPath) {
     if (!env || !env.tags.length) return { adopted: 0 };
     return atomically(db, 'sift_adopt_one', () => {
       const before = maxTagId(db);
-      const adopted = adopt(db, absPath, env, tombstones(db));
+      const adopted = adopt(db, absPath, env, tombstones(db), clearedPaths(db));
       const created = colourCreated(db, before, new Map(Object.entries(env.colors)));
       return { adopted, created };
     });
@@ -317,10 +385,11 @@ export async function reconcile({ db, root, skip = [], forget = false, repairLim
     atomically(db, 'sift_adopt', () => {
       const before = maxTagId(db);
       const stones = tombstones(db);
+      const cleared = clearedPaths(db);
       const colors = new Map();
       const newest = new Map();
       for (const [file, env] of scan.files) {
-        const n = adopt(db, file, env, stones);
+        const n = adopt(db, file, env, stones, cleared);
         if (n) {
           out.adopted++;
           out.adopted_tags += n;
@@ -349,6 +418,7 @@ export async function reconcile({ db, root, skip = [], forget = false, repairLim
   for (const [file, env] of scan.files) streamByKey.set(normKey(file), env);
   const gone = [];
   const bare = [];
+  const stale = [];
   for (const key of keys) {
     let there = true;
     try {
@@ -371,14 +441,40 @@ export async function reconcile({ db, root, skip = [], forget = false, repairLim
       continue;
     }
     const same = env.tags.length === rec.tags.length && rec.tags.every((t) => env.tags.includes(t));
-    if (!same) out.differing++;
-    else if (!rec.portable) db.prepare('UPDATE tag_assign SET portable = 1 WHERE path_key = ?').run(key);
+    if (same) {
+      if (!rec.portable) db.prepare('UPDATE tag_assign SET portable = 1 WHERE path_key = ?').run(key);
+    } else if (!rec.portable) {
+      // The last write to this file failed, so it is known which side is out
+      // of date: the file. It is tried again.
+      if (stale.length < repairLimit) stale.push(key);
+    } else {
+      out.differing++;
+    }
   }
-  if (bare.length) {
-    const w = await rewrite(db, bare);
+  // The same for a file whose last tag was taken off and whose copy still
+  // names it. Once the copy is put right the note is not needed.
+  const cleared = clearedPaths(db);
+  const settled = new Set();
+  for (const [key, at] of cleared) {
+    if (!(key >= lo && key < hi)) continue;
+    const env = streamByKey.get(key);
+    const has = db.prepare('SELECT 1 FROM tag_assign WHERE path_key = ? LIMIT 1').get(key);
+    if (has || !env || !env.tags.length || env.at > at) {
+      // Tagged again since, or the copy is gone, empty, or newer: nothing to do.
+      // A file that is not there keeps its note, in case it comes back.
+      if (has || env) settled.add(key);
+      continue;
+    }
+    if (scan.supported && stale.length < repairLimit) stale.push(key);
+  }
+  if (bare.length || stale.length) {
+    const w = await rewrite(db, [...bare, ...stale]);
     out.repaired = w.written;
     out.repair_failed = w.failed;
+    // A note is kept until the file's copy has been put right.
+    for (const [key] of cleared) if (w.done.has(key)) settled.add(key);
   }
+  if (settled.size) setSetting(db, CLEARED, cleared.filter(([k]) => !settled.has(k)));
   out.missing = gone.length;
   if (forget && gone.length) {
     atomically(db, 'sift_forget', () => {
