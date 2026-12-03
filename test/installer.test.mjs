@@ -81,7 +81,7 @@ test('a known fault of the setup program says what it is, and whether it blocks 
 
 test('the description of Sift is one CrimsonInstall can read, and says what Sift is', () => {
   const m = manifest();
-  // Every key CrimsonInstall 0.8.0 knows (docs/AI_PACKAGING.md there). It does
+  // Every key CrimsonInstall 0.8.1 knows (docs/AI_PACKAGING.md there). It does
   // not refuse a key it does not know: a misspelt one would be ignored, and
   // the default would be used without a word.
   const known = new Set([
@@ -237,6 +237,8 @@ test('no release is made while the setup program has a fault that blocks one', {
   const mild = publish({ defects: [{ ...fault, blocks_release: false }] });
   assert.equal(mild.code, 0, mild.out);
   assert.equal(mild.release.isDraft, false);
+  // It is said all the same: the log of a release names what it went out with.
+  assert.match(mild.out, /released with a known fault of the setup program: CrimsonInstall \S+, made-up-fault: It installs Sift upside down\./);
 });
 
 test('the sums must be about the file being published', { skip: onWindows }, () => {
@@ -259,11 +261,17 @@ test('a release that exists already is given the files, and published if it was 
 test('what is pinned today', () => {
   // Not a rule; a sentence that has to be changed by hand when the pin moves,
   // so that moving it is noticed: the documents name this version too.
-  const blocking = (pins.crimsoninstall.known_defects ?? []).filter((d) => d.blocks_release).map((d) => d.id);
+  // A fault is in the documents whether or not it blocks a release, and in
+  // the notes of the release that goes out with it.
+  const known = (pins.crimsoninstall.known_defects ?? []).map((d) => d.id);
   for (const doc of ['README.md', 'docs/NATIVE.md', 'native/README.md', `docs/releases/${current}.md`]) {
     assert.ok(read(doc).includes(`CrimsonInstall ${pins.crimsoninstall.version}`), `${doc} does not name CrimsonInstall ${pins.crimsoninstall.version}`);
-    for (const id of blocking) {
-      assert.ok(read('docs/NATIVE.md').includes(id), `docs/NATIVE.md does not mention the fault ${id}, which blocks a release`);
-    }
+  }
+  for (const id of known) {
+    assert.ok(read('docs/NATIVE.md').includes(id), `docs/NATIVE.md does not mention the fault ${id}`);
+  }
+  if (known.includes('uninstaller-forgets-its-name')) {
+    assert.match(read(`docs/releases/${current}.md`), /leaves \*Sift\* in Installed apps/, 'the release notes say what removing Sift leaves behind');
+    assert.match(read(`docs/releases/${current}.md`), /--uninstall`/, 'and how to finish');
   }
 });

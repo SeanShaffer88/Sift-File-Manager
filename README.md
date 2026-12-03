@@ -77,11 +77,13 @@ it is `Sift-v<version>-x64-Setup.exe`, with `SHA256SUMS.txt` beside it:
 [CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), an installer
 by the same author, with Sift packed into it.
 
-**1.8.0 is not released.** CrimsonInstall 0.8.0 has a fault in removing what it
-installed, and no release is made until the one pinned here does not
-([what changed, and the fault](docs/NATIVE.md#the-setup-program)). What follows
-is what 1.8.0's setup program does, as CI found it on a Windows machine. Nobody
-has run it by hand.
+**Its uninstaller has a fault.** Removing Sift 1.8.0 deletes its files and
+leaves *Sift* in Installed apps and in the Start menu. Running the setup
+program once more, with `--uninstall`, removes those too
+([what changed, and the fault](docs/NATIVE.md#the-setup-program)). The fault is
+in CrimsonInstall 0.8.1, which 1.8.0 is packed with. What follows is what
+1.8.0's setup program does, as CI found it on a Windows machine. Nobody had run
+it by hand when 1.8.0 was released.
 
 - **Windows may warn before running it.** The setup program is not code-signed,
   so SmartScreen can say *Windows protected your PC* and that it does not know
@@ -104,7 +106,8 @@ has run it by hand.
 - **Removing it.** Settings, Apps, Installed apps; or *Uninstall Sift* in the
   Start menu. It empties the folder Sift was installed into, so do not install
   into a folder that holds anything else. `Uninstall.exe` itself stays until
-  Windows restarts, or until you delete it.
+  Windows restarts, or until you delete it. Then, for the fault above:
+  `Sift-v1.8.0-x64-Setup.exe --uninstall`.
 - **What you get.** It browses and opens files and, since 1.3.0, renames,
   copies, moves and deletes them: in 1.3.0 by key only, and since 1.4.0 from a
   right-click menu as well. Since 1.6.0 files can be dragged inside the window
@@ -631,7 +634,7 @@ commit that the next run of its kind overwrites, so they do not pile up
 
 **It installs, and a release is not made without its setup program.** Until
 1.7.0 the setup program was written here. Since 1.8.0 it is
-[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall) 0.8.0, by the
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall) 0.8.1, by the
 same author, with Sift packed into it: one release of it, pinned by its
 SHA-256, and a file that says what Sift is
 ([Install the Windows preview](#install-the-windows-preview)). On every push

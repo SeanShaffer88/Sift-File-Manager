@@ -1,7 +1,6 @@
 # The native shell
 
-**Version:** 1.8.0 on `main`, which is not a release. The latest release is
-1.7.0, whose window is 1.6.0's. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.8.0, the latest release. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -73,13 +72,13 @@ a drag asks for the move or the copy that paste already asks for. The count
 is 529 on Linux and 574 on Windows. It was released before any person had
 dragged anything in a real window.
 
-1.7.0 is the release after that, and the latest. It changes the web app and
+1.7.0 is the release after that. It changes the web app and
 the documents. In the native shell it deletes `dnd.rs`, the module 1.5.0 added
 and nothing called, and its 13 tests with it. Nothing a person can see is
 different. The count is 516 on Linux and 561 on Windows.
 
-1.8.0 is the number `main` carries now. The setup program is no longer built
-here: it is CrimsonInstall 0.8.0 with `sift.exe` packed into it
+1.8.0 is the release after that, and the latest. The setup program is no
+longer built here: it is CrimsonInstall 0.8.1 with `sift.exe` packed into it
 ([The setup program](#the-setup-program), and item 29). The two crates that
 were Sift's own setup program are deleted, with their 69 tests. The
 right-click menu has two of Explorer's entries, *Open with…* and *Properties*
@@ -312,7 +311,7 @@ by the same author for his own programs, with Sift packed into it:
 | File | What it is |
 |---|---|
 | `native/installer.toml` | what Sift is, as CrimsonInstall reads it: the name, the program to start, where it goes by default, which boxes the window shows |
-| `native/crimsoninstall.json` | which CrimsonInstall: CrimsonInstall 0.8.0, by the address of its release, its size and its SHA-256; and the faults of it that are known |
+| `native/crimsoninstall.json` | which CrimsonInstall: CrimsonInstall 0.8.1, by the address of its release, its size and its SHA-256; and the faults of it that are known |
 | `.github/scripts/build-installer.ps1` | downloads that file, runs it only if it is that file, and has it pack `sift.exe`, the licence and the notices into a copy of itself |
 | `.github/scripts/check-installer.ps1` | installs with the result, on the runner |
 
@@ -359,14 +358,20 @@ question; `--verify` and `--repair`; a download less than half the size (5.7 MB
 where 1.7.0's is 11.8 MB), because what is packed is compressed; and one
 installer for all of its author's programs, with nothing of it to keep up here.
 
-**A fault that stops a release.** The `Uninstall.exe` of CrimsonInstall 0.8.0
-removes Sift's files and leaves Sift in the list of installed apps and its
-folder in the Start menu, both pointing at files that are gone
+**A fault it was released with.** The `Uninstall.exe` of CrimsonInstall 0.8.0
+and 0.8.1 removes Sift's files and leaves Sift in the list of installed apps
+and its folder in the Start menu, both pointing at files that are gone
 (`uninstaller-forgets-its-name` in `native/crimsoninstall.json`; item 29 has
-why). The setup program itself, run with `--uninstall`, removes everything.
-The fault is CrimsonInstall's to fix. Until the file pinned here is one without
-it, `check-installer.ps1` expects it, and fails when it is gone, so that the
-list cannot go stale; and `publish-release.sh` publishes nothing.
+why). The setup program itself, run with `--uninstall`, removes everything,
+and that is how to finish a removal: `Sift-v1.8.0-x64-Setup.exe --uninstall`.
+The fault is CrimsonInstall's to fix.
+
+A fault can be listed as one that stops a release, and `publish-release.sh`
+publishes nothing while one is. This one was listed so. 1.8.0 was released
+with it all the same: its author was told what it does and asked for the
+release, so it is listed as known, and the release's notes say what it does.
+`check-installer.ps1` still expects it on every run, and fails when it is
+gone, so that the list cannot go stale.
 
 **On a machine that has an older Sift.** 1.1.0 to 1.7.0 used the same folder
 and the same entry in installed apps, and their setup program left no
@@ -915,8 +920,9 @@ Most of what follows was found by running something rather than by reading it.
     1.7.0 deleted it ([ROADMAP.md](../ROADMAP.md), at the top).
 
 29. **A setup program that is not built here, and what installing with it
-    found.** 1.8.0 replaces Sift's own setup program with CrimsonInstall 0.8.0,
-    packed by its own instructions. The first run on Windows packed it,
+    found.** 1.8.0 replaces Sift's own setup program with CrimsonInstall,
+    packed by its own instructions. The first run on Windows, with
+    CrimsonInstall 0.8.0, packed it,
     installed Sift with it, and found every file, registry value and shortcut
     as it should be. It also found these, which neither program's tests had:
 
@@ -942,9 +948,13 @@ Most of what follows was found by running something rather than by reading it.
       own account names the one every Windows has. And it does not restrict
       where its DLLs are loaded from.
 
-    The first of these stops a release
-    ([The setup program](#the-setup-program)). The rest are written there as
-    what was given up. What is checked here is what CrimsonInstall does with
+    1.8.0 is packed with 0.8.1, which was released while this was being
+    done. Its installing and removing code is the same, and the same run
+    finds the same things.
+
+    The first of these was listed as stopping a release, and 1.8.0 was
+    released with it ([The setup program](#the-setup-program) says how that
+    came about). The rest are written there as what was given up. What is checked here is what CrimsonInstall does with
     Sift. Whether its window reads well is its own to answer, and one picture
     of it comes back with the log.
 

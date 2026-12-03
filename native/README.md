@@ -31,14 +31,15 @@ the Sift in the Start menu shows no tags or colours at all.
 Every release from 1.2.0 on has a setup program among its files, and 1.1.0 was
 given one afterwards. Up to 1.7.0 it is `Sift-Setup-<version>-x64.exe`, built
 in this repository. From 1.8.0 it is `Sift-v<version>-x64-Setup.exe`:
-[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall) 0.8.0, an
-installer by the same author, with Sift packed into it. **1.8.0 is not
-released**: CrimsonInstall 0.8.0's uninstaller leaves Sift in the list of
-installed apps, and no release is made with it
+[CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall) 0.8.1, an
+installer by the same author, with Sift packed into it. **Its uninstaller has
+a fault**: it removes Sift's files and leaves Sift in the list of installed
+apps and in the Start menu
 ([NATIVE.md](../docs/NATIVE.md#the-setup-program) has that, and everything else
 the change brought and gave up).
 
-The latest release is 1.7.0, which changes the web app and the documents: the
+The latest release is 1.8.0, the first with *Open with…* and *Properties* in
+the right-click menu. 1.7.0 changed the web app and the documents: the
 window it installs is 1.6.0's. 1.6.0 was the first in which files can be
 dragged, and with *New folder* and *Paste* in the menu of every row. 1.5.0
 changed the engine and the browser shell, and the native shell it installs
@@ -61,6 +62,10 @@ Its window also offers an install for all users (which asks for administrator
 rights), another folder, and a shortcut on the desktop. Run it again to update.
 Remove Sift from Settings, Apps, Installed apps, or with *Uninstall Sift*.
 
+- **After removing Sift, run the setup program with `--uninstall`**
+  (`Sift-v1.8.0-x64-Setup.exe --uninstall`). The uninstaller of
+  CrimsonInstall 0.8.1 leaves Sift in Installed apps and in the Start menu,
+  and that removes it from both.
 - **If an older Sift is installed, remove it first.** The setup programs of
   1.1.0 to 1.7.0 used the same folder, and the new one does not recognise what
   they left.

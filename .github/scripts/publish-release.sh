@@ -73,15 +73,19 @@ sums_size="$(stat -c %s "$sums")"
 # The setup program is CrimsonInstall with Sift packed into it. A fault of the
 # pinned CrimsonInstall that must not be handed out stops the release here.
 # check-installer.ps1 expects such a fault for as long as it is listed, so the
-# rest of the run is green; this is the one place that says no.
+# rest of the run is green; this is the one place that says no. A fault that
+# is listed and does not block is said, so that the log of a release names
+# what it was released with.
 pin="${SIFT_INSTALLER_PIN:-native/crimsoninstall.json}"
-blocking="$(node -e '
+faults="$(node -e '
   const pin = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).crimsoninstall;
   for (const d of pin.known_defects || []) {
-    if (d.blocks_release) console.log(`CrimsonInstall ${pin.version}, ${d.id}: ${d.what}`);
+    console.log(`${d.blocks_release ? "BLOCKS" : "KNOWN"} CrimsonInstall ${pin.version}, ${d.id}: ${d.what}`);
   }
 ' "$pin")" || fail "$pin could not be read, so it is not known whether the setup program may be handed out"
+blocking="$(printf '%s\n' "$faults" | sed -n 's/^BLOCKS //p')"
 [ -z "$blocking" ] || fail "no release is made with a setup program that has this fault. $blocking Pin a CrimsonInstall without it in $pin, and take it off the list there."
+printf '%s\n' "$faults" | sed -n 's/^KNOWN /released with a known fault of the setup program: /p'
 
 if [ -z "$earlier" ]; then
   # The sources at this tag must agree that this is the version they are.
