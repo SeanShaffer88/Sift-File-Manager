@@ -10,6 +10,13 @@ use sift_platform::desktop::{self, Dialog, Dismiss, Icon, Reply};
 use std::io;
 
 /// A name nobody else is using: this process, and a counter within it.
+//
+// Not Windows only: on Windows this test shows a real task dialog — one
+// with no buttons of its own that still asks to press button 0 — and, run
+// beside the dialog tests below, it made TaskDialogIndirect fail there.
+// The gate was dropped once, in the live-refresh cleanup; do not drop it
+// again.
+#[cfg(not(windows))]
 #[test]
 fn off_windows_every_operation_says_it_is_unsupported() {
     let kind = |error: io::Error| error.kind();
