@@ -9,8 +9,9 @@
 //   * the description of Sift says what the documents say, in the words
 //     CrimsonInstall understands, and points at files that exist;
 //   * the four places that spell the setup program's file name spell it alike;
-//   * the script that publishes a release does so with both files, and does
-//     not while the pinned CrimsonInstall has a fault that blocks one.
+//   * the script that publishes a release does so with both installers and
+//     their sums, and does not while the pinned CrimsonInstall has a fault
+//     that blocks one.
 //
 // The last is the release path, which until now ran only when a release was
 // made. It is run here against a stand-in for `gh`.
@@ -26,20 +27,31 @@ const read = (file) => fs.readFileSync(file, 'utf8');
 const current = JSON.parse(read('package.json')).version;
 const pins = JSON.parse(read('native/crimsoninstall.json'));
 const SETUP = `Sift-v${current}-x64-Setup.exe`;
+// The name the PortableApps.com Installer gives what it builds:
+// <AppID>_<PackageVersion>.paf.exe, the version padded to four parts.
+const PAF = `SiftPortable_${current}.0.paf.exe`;
 
 // CrimsonInstall's format: flat `key = value` lines, `#` comments, strings in
-// double quotes, and repeated [[sections]] that Sift does not use.
+// double quotes, and [sections] — Sift uses one, [paf], whose keys land in a
+// nested object here so they cannot be mistaken for the flat ones.
 function manifest() {
   const out = {};
+  let section = out;
   for (const raw of read('native/installer.toml').split('\n')) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
+    const head = /^\[([a-z]+)\]$/.exec(line);
+    if (head) {
+      assert.ok(!(head[1] in out), `native/installer.toml: [${head[1]}] is set twice`);
+      section = out[head[1]] = {};
+      continue;
+    }
     const m = /^([a-z_]+) = (.*)$/.exec(line);
     assert.ok(m, `native/installer.toml: not a key = value line: ${raw}`);
-    assert.ok(!(m[1] in out), `native/installer.toml: ${m[1]} is set twice`);
+    assert.ok(!(m[1] in section), `native/installer.toml: ${m[1]} is set twice`);
     const v = m[2];
-    out[m[1]] = /^".*"$/.test(v) ? v.slice(1, -1) : v === 'true' ? true : v === 'false' ? false : Number(v);
-    assert.ok(typeof out[m[1]] !== 'number' || Number.isInteger(out[m[1]]), `native/installer.toml: ${m[1]} = ${v} is not a string, a boolean or a whole number`);
+    section[m[1]] = /^".*"$/.test(v) ? v.slice(1, -1) : v === 'true' ? true : v === 'false' ? false : Number(v);
+    assert.ok(typeof section[m[1]] !== 'number' || Number.isInteger(section[m[1]]), `native/installer.toml: ${m[1]} = ${v} is not a string, a boolean or a whole number`);
   }
   return out;
 }
@@ -54,6 +66,15 @@ test('the pinned CrimsonInstall is one file, named completely', () => {
   assert.ok(Number.isInteger(pin.size) && pin.size > 100_000, 'its size, in bytes');
   // Lower case, as build-installer.ps1 compares it.
   assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+
+  const pac = pins.portableapps_installer;
+  assert.match(pac.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(pac.asset, `PortableApps.comInstaller_${pac.version}.paf.exe`);
+  assert.equal(pac.url, `https://download2.portableapps.com/portableapps/PortableApps.comInstaller/${pac.asset}`,
+    'the official mirror portableapps.com\'s own download redirect points at');
+  assert.ok(Number.isInteger(pac.size) && pac.size > 1_000_000, 'its size, in bytes');
+  assert.match(pac.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(typeof pac.note === 'string' && pac.note.length > 40, 'why this version, and how the pin was made');
 
   const old = pins.previous_setup;
   assert.match(old.version, /^\d+\.\d+\.\d+$/);
@@ -90,7 +111,10 @@ test('the description of Sift is one CrimsonInstall can read, and says what Sift
     'install_dir_name', 'default_desktop', 'default_start_menu', 'default_autostart', 'default_tray',
     'default_minimized', 'min_windows_build', 'success_message', 'failure_message', 'compression',
   ]);
-  for (const key of Object.keys(m)) assert.ok(known.has(key), `native/installer.toml: ${key} is not a key CrimsonInstall knows`);
+  for (const key of Object.keys(m)) {
+    if (key === 'paf') continue; // a section, held by the test below
+    assert.ok(known.has(key), `native/installer.toml: ${key} is not a key CrimsonInstall knows`);
+  }
 
   assert.equal(m.program_name, 'Sift');
   assert.equal(m.version, current, 'node tools/set-version.mjs writes it');
@@ -112,6 +136,35 @@ test('the description of Sift is one CrimsonInstall can read, and says what Sift
   assert.equal(read(path.join('native', m.license_file)), read('LICENSE'), 'the licence the setup program shows is Sift\'s');
 });
 
+test('the portable form of Sift is described in the same manifest', () => {
+  const paf = manifest().paf;
+  assert.ok(paf, 'native/installer.toml has no [paf] section');
+  // Every key CrimsonInstall's paf-tree knows (docs/AI_PACKAGING.md there).
+  const known = new Set([
+    'name', 'appid', 'base_app_name', 'category', 'description', 'homepage', 'language',
+    'shareable', 'open_source', 'freeware', 'commercial_use', 'package_version', 'start',
+    'close_exe', 'close_name',
+  ]);
+  for (const key of Object.keys(paf)) assert.ok(known.has(key), `native/installer.toml [paf]: ${key} is not a key paf-tree knows`);
+
+  assert.equal(paf.name, 'Sift Portable');
+  assert.equal(paf.appid, 'SiftPortable', 'the tree folder and the .paf.exe are named after it');
+  assert.equal(paf.base_app_name, 'Sift', 'the payload lands in App\\Sift, as the setup program installs it');
+  assert.equal(paf.category, 'Utilities');
+  assert.equal(paf.description, 'A file manager that never freezes', 'the tagline, as the flat part of the manifest says it');
+  assert.equal(paf.homepage, 'https://github.com/SeanShaffer88/Sift-File-Manager');
+  assert.equal(paf.language, 'Multilingual');
+  // Sift is MIT: it may be shared, it is open source and freeware, and it may
+  // be used commercially. The flags say so, honestly.
+  for (const key of ['shareable', 'open_source', 'freeware', 'commercial_use']) {
+    assert.equal(paf[key], true, `[paf] ${key}`);
+  }
+  // Not written: paf-tree derives it from version by padding to four parts,
+  // and tools/set-version.mjs writes version in one place only. A written
+  // package_version would be left behind at the next version.
+  assert.ok(!('package_version' in paf), '[paf] package_version is derived, not written');
+});
+
 test('the setup program has one name, in every place that spells it', () => {
   // CrimsonInstall's: <Name>-v<Version>-x64-Setup.exe. Four scripts and the
   // workflow each have to find the file; one of them spelling it differently
@@ -123,6 +176,19 @@ test('the setup program has one name, in every place that spells it', () => {
   assert.ok(workflow.includes('native/target/installer/Sift-v*-x64-Setup.exe'));
   assert.ok(workflow.includes('native/target/installer/SHA256SUMS.txt'));
   assert.ok(!/Sift-Setup-[*$<{]/.test(workflow), 'the workflow still looks for the old name somewhere');
+});
+
+test('the portable installer has one name, in every place that spells it', () => {
+  // <AppID>_<PackageVersion>.paf.exe, the version padded to four parts. The
+  // builder names it, the script that builds it expects it, the workflow
+  // uploads it, and the script that publishes checks for it: four spellings
+  // of one rule, as with the setup program above.
+  assert.ok(read('.github/scripts/build-paf.ps1').includes('"SiftPortable_{0}.paf.exe" -f $padded'));
+  assert.ok(read('.github/scripts/build-paf.ps1').includes('"{0}.0" -f $Version'), 'the padding to four parts');
+  assert.ok(read('.github/scripts/publish-release.sh').includes('paf="$dir/SiftPortable_$version.0.paf.exe"'));
+  const workflow = read('.github/workflows/native.yml');
+  assert.ok(workflow.includes('native/target/installer/SiftPortable_*.paf.exe'));
+  assert.ok(workflow.includes('native/target/installer-earlier/SiftPortable_*.paf.exe'));
 });
 
 // ---- the script that publishes --------------------------------------------
@@ -177,7 +243,7 @@ if (args[1] === 'view') {
 }
 `;
 
-function publish({ defects, sums, existing } = {}) {
+function publish({ defects, sums, sumsMode, existing } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-publish-'));
   const bin = path.join(dir, 'bin');
   const dist = path.join(dir, 'dist');
@@ -187,7 +253,14 @@ function publish({ defects, sums, existing } = {}) {
   const setup = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(4096)]);
   fs.writeFileSync(path.join(dist, SETUP), setup);
   const sum = crypto.createHash('sha256').update(setup).digest('hex');
-  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), sums ?? `${sum}  ${SETUP}\n`);
+  const pafFile = Buffer.concat([Buffer.from('MZ'), crypto.randomBytes(2048)]);
+  fs.writeFileSync(path.join(dist, PAF), pafFile);
+  const pafSum = crypto.createHash('sha256').update(pafFile).digest('hex');
+  const byMode = {
+    'setup-only': `${sum}  ${SETUP}\n`,
+    'wrong-paf': `${sum}  ${SETUP}\n${'0'.repeat(64)}  ${PAF}\n`,
+  };
+  fs.writeFileSync(path.join(dist, 'SHA256SUMS.txt'), sums ?? byMode[sumsMode] ?? `${sum}  ${SETUP}\n${pafSum}  ${PAF}\n`);
   const pin = structuredClone(pins);
   pin.crimsoninstall.known_defects = defects ?? [];
   fs.writeFileSync(path.join(dir, 'pin.json'), JSON.stringify(pin));
@@ -207,21 +280,21 @@ function publish({ defects, sums, existing } = {}) {
   const calls = fs.existsSync(path.join(state, 'calls')) ? read(path.join(state, 'calls')).trim().split('\n') : [];
   const release = fs.existsSync(path.join(state, 'release.json')) ? JSON.parse(read(path.join(state, 'release.json'))) : null;
   fs.rmSync(dir, { recursive: true, force: true });
-  return { code: run.status, out: run.stdout + run.stderr, calls, release, sum, size: setup.length };
+  return { code: run.status, out: run.stdout + run.stderr, calls, release, sum, size: setup.length, pafSum, pafSize: pafFile.length };
 }
 
 const onWindows = process.platform === 'win32' ? 'publish-release.sh is run by CI on Linux' : false;
 
-test('a release is published with the setup program and its sums, as a draft first', { skip: onWindows }, () => {
+test('a release is published with both installers and their sums, as a draft first', { skip: onWindows }, () => {
   const r = publish();
   assert.equal(r.code, 0, r.out);
   const writes = r.calls.filter((c) => !c.startsWith('release view'));
   assert.equal(writes.length, 2, r.calls.join('\n'));
-  assert.match(writes[0], new RegExp(`^release create v${current} \\S*${SETUP.replaceAll('.', '\\.')} \\S*SHA256SUMS\\.txt .*--draft --verify-tag --title Sift ${current} --notes-file docs/releases/${current}\\.md$`));
+  assert.match(writes[0], new RegExp(`^release create v${current} \\S*${SETUP.replaceAll('.', '\\.')} \\S*${PAF.replaceAll('.', '\\.')} \\S*SHA256SUMS\\.txt .*--draft --verify-tag --title Sift ${current} --notes-file docs/releases/${current}\\.md$`));
   assert.equal(writes[1], `release edit v${current} --repo someone/sift --draft=false`);
   assert.equal(r.release.isDraft, false);
-  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP].sort());
-  assert.match(r.out, new RegExp(`OK: v${current} is published with ${SETUP.replaceAll('.', '\\.')} \\(${r.size} bytes, sha256 ${r.sum}\\)`));
+  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP, PAF].sort());
+  assert.match(r.out, new RegExp(`OK: v${current} is published with ${SETUP.replaceAll('.', '\\.')} \\(${r.size} bytes, sha256 ${r.sum}\\) and ${PAF.replaceAll('.', '\\.')} \\(${r.pafSize} bytes, sha256 ${r.pafSum}\\)`));
 });
 
 test('no release is made while the setup program has a fault that blocks one', { skip: onWindows }, () => {
@@ -241,21 +314,30 @@ test('no release is made while the setup program has a fault that blocks one', {
   assert.match(mild.out, /released with a known fault of the setup program: CrimsonInstall \S+, made-up-fault: It installs Sift upside down\./);
 });
 
-test('the sums must be about the file being published', { skip: onWindows }, () => {
+test('the sums must be about the files being published', { skip: onWindows }, () => {
   const other = `${'0'.repeat(64)}  ${SETUP}\n`;
   const r = publish({ sums: other });
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /SHA256SUMS\.txt says/);
   assert.deepEqual(r.calls, []);
+
+  // One right line is not enough either: the portable installer's line must
+  // be there, and about the portable installer being published.
+  for (const sumsMode of ['setup-only', 'wrong-paf']) {
+    const r2 = publish({ sumsMode });
+    assert.equal(r2.code, 1, r2.out);
+    assert.match(r2.out, /SHA256SUMS\.txt says/);
+    assert.deepEqual(r2.calls, []);
+  }
 });
 
 test('a release that exists already is given the files, and published if it was a draft', { skip: onWindows }, () => {
   const r = publish({ existing: { tag: `v${current}`, isDraft: true, assets: [{ name: 'notes.txt', size: 3, state: 'uploaded' }] } });
   assert.equal(r.code, 0, r.out);
   const writes = r.calls.filter((c) => !c.startsWith('release view'));
-  assert.match(writes[0], /^release upload v\S+ \S+-Setup\.exe \S+SHA256SUMS\.txt --repo someone\/sift --clobber$/);
+  assert.match(writes[0], /^release upload v\S+ \S+-Setup\.exe \S+\.paf\.exe \S+SHA256SUMS\.txt --repo someone\/sift --clobber$/);
   assert.equal(writes[1], `release edit v${current} --repo someone/sift --draft=false`);
-  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP, 'notes.txt'].sort());
+  assert.deepEqual(r.release.assets.map((a) => a.name).sort(), ['SHA256SUMS.txt', SETUP, PAF, 'notes.txt'].sort());
 });
 
 test('what is pinned today', () => {
