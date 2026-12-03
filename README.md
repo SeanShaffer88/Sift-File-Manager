@@ -75,7 +75,12 @@ and not the application described below. Up to 1.7.0 it is
 `Sift-Setup-<version>-x64.exe`, a program built in this repository. From 1.8.0
 it is `Sift-v<version>-x64-Setup.exe`, with `SHA256SUMS.txt` beside it:
 [CrimsonInstall](https://github.com/SeanShaffer88/CrimsonInstall), an installer
-by the same author, with Sift packed into it.
+by the same author, with Sift packed into it. From 1.9.0 a release carries a
+second file, `SiftPortable_<version>.paf.exe` (the version padded to four
+parts, as the PortableApps.com Installer names it): the same program as a
+PortableApps.com Format portable installer — run it and Sift is put in the
+folder you choose, with nothing written outside it and no administrator
+rights asked for. The sums file covers both.
 
 **Its uninstaller has a fault.** Removing Sift 1.9.0 deletes its files and
 leaves *Sift* in Installed apps and in the Start menu. Running the setup
