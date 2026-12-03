@@ -1,7 +1,7 @@
 // The server, over a real socket, on what it does to files.
 //
 // The other tests of file operations call the engine. These go the way the
-// page goes, through the routes, because two of the faults found at 1.6.1 were
+// page goes, through the routes, because two of the faults found at 1.7.0 were
 // in a route and no test of the engine could have seen them: a rename that
 // moved the file to the top folder, and a root that a link led out of.
 import { test, before, after } from 'node:test';
@@ -84,7 +84,7 @@ test('a rename keeps the file in its folder', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.json.op.status, 'done');
   assert.ok(there('docs/deep/final.md'), 'renamed where it was');
-  assert.ok(!there('final.md'), 'until 1.6.1 it landed here, in the top folder');
+  assert.ok(!there('final.md'), 'until 1.7.0 it landed here, in the top folder');
   assert.ok(!there('docs/deep/draft.md'));
 });
 
@@ -165,6 +165,57 @@ test('taking the last tag off a file that cannot be written to is not undone by 
   assert.equal(pass.json.adopted, 0, 'the copy the file still carries is not read back');
   assert.deepEqual(rows(await get(`/api/list?path=${q('/docs')}`)).find((x) => x.name === 'locked.md').tags, null);
   assert.equal(pass.json.repaired, 1, 'and now that the file can be written, its copy is put right');
+});
+
+test('with the pass left on, a file moved by hand in the folder on screen shows its tags unasked', async (t) => {
+  // Its own server, in its own process: this one was started with the pass off.
+  const { spawn } = await import('node:child_process');
+  const own = await fsp.mkdtemp(path.join(os.tmpdir(), 'sift-bg-'));
+  const ownRoot = path.join(own, 'root');
+  await fsp.mkdir(path.join(ownRoot, 'in'), { recursive: true });
+  await fsp.writeFile(path.join(ownRoot, 'in/a.md'), 'x');
+  const env = { ...process.env, SIFT_ROOT: ownRoot, SIFT_DATA: path.join(own, 'data'), PORT: '0' };
+  delete env.SIFT_TAG_SYNC_MS;
+  const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.resolve('server/index.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const at = await new Promise((resolve, reject) => {
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d;
+        const m = /listening on (http:\/\/[^\s]+)/.exec(out);
+        if (m) resolve(m[1]);
+      });
+      child.on('exit', (code) => reject(new Error(`the server stopped (${code}): ${out}`)));
+      setTimeout(() => reject(new Error(`the server did not start: ${out}`)), 15000).unref();
+    });
+    const api = async (method, url, body) =>
+      (await fetch(at + url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
+    const id = (await api('POST', '/api/tags', { path: 'Unasked' })).id;
+    const a = await api('POST', '/api/tags/assign', { path: '/in/a.md', tag_id: id });
+    if (!a.portable) return t.skip('this volume will not hold the copy in the file');
+    const first = await api('GET', `/api/list?path=${q('/in')}`); // the folder on screen is the one watched
+    if (!first.watch?.watching) return t.skip('this folder cannot be watched here');
+    const before = (await api('GET', '/api/health')).tags_rev;
+
+    await fsp.rename(path.join(ownRoot, 'in/a.md'), path.join(ownRoot, 'in/b.md'));
+
+    const deadline = Date.now() + 12000;
+    let rev = before;
+    while (rev === before && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      rev = (await api('GET', '/api/health')).tags_rev;
+    }
+    assert.notEqual(rev, before, 'the page is told the tags changed, without having asked for a pass');
+    const sync = await api('GET', '/api/tags/sync');
+    assert.equal(sync.last.reason, 'folder changed');
+    assert.equal(sync.last.adopted, 1);
+    const listing = rows({ json: await api('GET', `/api/list?path=${q('/in')}`) });
+    assert.deepEqual(listing.find((x) => x.name === 'b.md').tags, [id]);
+  } finally {
+    child.kill();
+    await new Promise((resolve) => child.once('exit', resolve));
+    await fsp.rm(own, { recursive: true, force: true });
+  }
 });
 
 // ------------------------------------------------------------------- links

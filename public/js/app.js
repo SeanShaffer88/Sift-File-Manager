@@ -145,7 +145,15 @@ class App {
   async poll() {
     try {
       const h = await this.api('/api/health');
+      // The engine read tags out of files on its own (a file moved in by
+      // another program, say): the list on screen is out of date.
+      const stale = this.health && h.tags_rev !== undefined && this.health.tags_rev !== undefined && h.tags_rev !== this.health.tags_rev;
       this.health = h;
+      if (stale && !this.overlay) {
+        await this.reloadTags().catch(() => {});
+        const tab = this.shell?.activeTab();
+        if (tab) this.shell.navigate(tab.cwd, { fromTab: true }).catch(() => {});
+      }
       const idx = await this.api('/api/index/status');
       this.indexStatus = idx;
       this.updateIndexBadge();
@@ -2296,6 +2304,7 @@ class App {
       ['Ctrl Tab', 'Next tab'],
       ['Ctrl 1 / 2 / 3', 'List / column / dual-pane layout'],
       ['Ctrl B', 'Toggle folder tree'],
+      ['Ctrl H', 'Show or hide hidden files'],
       ['Ctrl K or :', 'Command palette'],
       ['/', 'Omnibar'],
       ['Ctrl F', 'Filter current folder'],

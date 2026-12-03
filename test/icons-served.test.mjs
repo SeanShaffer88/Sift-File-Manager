@@ -29,6 +29,11 @@ function get(path) {
   });
 }
 
+// This starts the server on the demo workspace and its real database, which
+// no other test does. It must leave them as they are: the pass that reads tags
+// back from files, and writes a file's copy again where it has gone, is off.
+process.env.SIFT_TAG_SYNC_MS = '0';
+
 test('the icon routes serve the real files', async () => {
   server = await startServer();
   port = server.address().port;

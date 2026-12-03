@@ -83,8 +83,22 @@ async function runSync(reason) {
 // Tags are read back from the files: when Sift starts, every few minutes, and
 // soon after the folder on screen changes. One pass at a time, off this thread
 // (lib/tagsync.mjs). SIFT_TAG_SYNC_MS=0 leaves only the pass somebody asks for.
-const TAG_SYNC_MS = Math.max(0, Number(process.env.SIFT_TAG_SYNC_MS ?? 120000) || 0);
-const tagSync = { last: null, running: null, timer: null, soon: null, every_ms: TAG_SYNC_MS };
+// Read when the server starts and not when this file is loaded, so that
+// something that starts it (a test) can say first.
+const tagSyncEvery = () => Math.max(0, Number(process.env.SIFT_TAG_SYNC_MS ?? 120000) || 0);
+// `rev` goes up when a pass changes what the database says, so the page, which
+// asks for /api/health every second or so, knows to draw the list again.
+const tagSync = { last: null, running: null, timer: null, soon: null, every_ms: tagSyncEvery(), rev: 0, ended: 0 };
+
+/**
+ * How long to leave between one unasked pass and the next. A pass reads every
+ * file under the root, so on a large root it is not short: never more often
+ * than twenty times what the last one took, which keeps it to a twentieth of
+ * one processor however large the root is.
+ */
+function tagSyncGap(base) {
+  return Math.max(base, (tagSync.last?.ms || 0) * 20);
+}
 
 /** The recycle area, when it lies inside the root: not a place to read tags from. */
 function tagSyncSkip() {
@@ -98,6 +112,7 @@ function runTagSync(reason, { forget = false } = {}) {
       const r = await reconcile({ db, root: ROOT, skip: tagSyncSkip(), forget });
       tagSync.last = { ...r, reason };
       if (r.adopted || r.repaired || r.forgotten) {
+        tagSync.rev++;
         pushLog(
           `tags (${reason}): ${r.adopted} file(s) read back, ${r.repaired} given their copy again` +
             (r.forgotten ? `, ${r.forgotten} record(s) of missing files forgotten` : '') +
@@ -111,30 +126,47 @@ function runTagSync(reason, { forget = false } = {}) {
       return tagSync.last;
     } finally {
       tagSync.running = null;
+      if (reason === 'folder changed') tagSync.ended = Date.now();
     }
   })();
   return tagSync.running;
 }
 
+/**
+ * The folder on screen changed. A folder that something is writing to changes
+ * many times a second, and each pass reads the whole root, so: once things
+ * have been quiet for a moment, and not sooner after the last pass that a
+ * change set off than the gap.
+ */
 function tagSyncSoon(ms = 1500) {
-  if (!TAG_SYNC_MS) return;
+  if (!tagSync.every_ms || tagSync.stopped) return;
   if (tagSync.soon) clearTimeout(tagSync.soon);
+  const wait = Math.max(ms, tagSync.ended + tagSyncGap(10000) - Date.now());
   tagSync.soon = setTimeout(() => {
     tagSync.soon = null;
     runTagSync('folder changed');
-  }, ms);
+  }, wait);
   tagSync.soon.unref?.();
 }
 
 function startTagSync() {
-  if (!TAG_SYNC_MS) return;
-  runTagSync('start');
-  tagSync.timer = setInterval(() => runTagSync('timer'), TAG_SYNC_MS);
-  tagSync.timer.unref?.();
+  tagSync.every_ms = tagSyncEvery();
+  tagSync.stopped = false;
+  if (!tagSync.every_ms) return;
+  const again = () => {
+    if (tagSync.stopped) return;
+    tagSync.timer = setTimeout(async () => {
+      await runTagSync('timer');
+      again();
+    }, tagSyncGap(tagSync.every_ms));
+    tagSync.timer.unref?.();
+  };
+  runTagSync('start').then(again);
 }
 
 function stopTagSync() {
-  if (tagSync.timer) clearInterval(tagSync.timer);
+  tagSync.stopped = true;
+  if (tagSync.timer) clearTimeout(tagSync.timer);
   if (tagSync.soon) clearTimeout(tagSync.soon);
   tagSync.timer = null;
   tagSync.soon = null;
@@ -278,7 +310,7 @@ function lexical(p) {
   return abs;
 }
 
-// Where a path leads, and not only how it is written. Until 1.6.1 the check
+// Where a path leads, and not only how it is written. Until 1.7.0 the check
 // was on the spelling alone, so a link inside the root that pointed outside it
 // was a door: `/link/anything` is spelt inside the root and is not in it.
 //
@@ -432,6 +464,7 @@ route('GET', '/api/health', async () => ({
   memory: memorySnapshot(),
   index: { running: indexState.running, done: indexState.done, total: indexState.total },
   pools: { scan: scanPool.stats, search: searchPool.stats },
+  tags_rev: tagSync.rev,
 }));
 
 function memorySnapshot() {
@@ -565,7 +598,7 @@ route('POST', '/api/tags/reconcile', async (q, req) => {
   const r = await runTagSync(body.forget ? 'asked, forgetting' : 'asked', { forget: !!body.forget });
   return { ...r, tags: allTags(db) };
 });
-route('GET', '/api/tags/sync', async () => ({ last: tagSync.last, running: !!tagSync.running, every_ms: TAG_SYNC_MS }));
+route('GET', '/api/tags/sync', async () => ({ last: tagSync.last, running: !!tagSync.running, every_ms: tagSync.every_ms, rev: tagSync.rev }));
 
 route('POST', '/api/tags/color', async (q, req) => {
   const body = await readBody(req);
@@ -794,7 +827,7 @@ route('POST', '/api/index/exclude', async (q, req) => {
 // written into, and all of that must be inside the root. A rename's
 // destination is neither: it is the new name.
 //
-// Until 1.6.1 the new name went through the same check as a path, came out as
+// Until 1.7.0 the new name went through the same check as a path, came out as
 // a path in the root, and the engine, handed a whole path, moved the file
 // there. Renaming a file in any folder but the top one took it to the top
 // folder. The page then showed the folder it had been in, without it, and
