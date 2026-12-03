@@ -2,28 +2,123 @@
 
 A file manager built around one promise: **it never freezes.** Then, on top of
 that: hierarchical colour tags, folder-path colour inheritance, local-first
-semantic search, and transactional undo you can inspect before you trust it.
+search inside files, and transactional undo you can inspect before you trust it.
+
+MIT licensed: [LICENSE](LICENSE). No dependencies: Node 22 built-ins only
+(`node:sqlite`, `worker_threads`, `node:http`), a hand-written renderer, and
+SQLite in WAL mode.
+
+| If you are here to | Start at |
+|---|---|
+| **use it** | [Run it](#run-it) from source, or [install the Windows preview](#install-the-windows-preview). Then [Operating Sift](docs/OPERATING.md): where it keeps things, whom it answers, how to back it up. |
+| **change it** | [CONTRIBUTING.md](CONTRIBUTING.md), then [Layout of the repo](#layout-of-the-repo). `npm test` runs everything there is. |
+| **judge it** | [Why this is not another mockup](#why-this-is-not-another-mockup), [Honest limits](#honest-limits), and [what was found by checking](docs/FINDINGS.md). |
+
+![Sift, the web app](docs/shots/01-home.png)
+
+## Two programs under one name
+
+There is a **web app**, which is what this README describes, and a **native
+shell** for Windows, which is a preview and does much less. The setup program
+on the releases page installs the native shell. It does not install the web
+app, which runs from source.
+
+| | Web app | Native shell |
+|---|---|---|
+| How you get it | `npm start`, and a browser | `Sift-Setup-<version>-x64.exe`, on Windows |
+| What it is | the application | **a preview** |
+| Layout | list, columns and dual pane; tabs | one list, in one window |
+| Search | inside files, by keyword and by fuzzy match; and by name | none: a filter on the folder on screen |
+| Tags and colours | made, assigned, inherited; a file keeps its tags when it is moved, by Sift or by anything else | shown only, from a snapshot file; **none in the installed shell** |
+| File operations | copy, move, rename, delete to Sift's own recycle area; a queue; undo that checks first | copy, move, rename, new folder, delete to the Windows Recycle Bin; no undo |
+| Drag and drop | rows onto a folder or onto the tree; tabs | inside the window and in from Explorer, since 1.6.0; not out |
+| Who has used it | a script, driving Chromium on Linux, at 1.0.0. Nobody has reported using it | **one person, its author.** Nobody had dragged anything in it when 1.6.0 was released |
+
+The two share nothing while they run
+([how they relate](docs/OPERATING.md#the-two-shells-do-not-share-anything-live)).
+
+## Run it
 
 ```
-npm start          # → http://localhost:5173  (seeds a demo workspace on first run)
-npm test           # the engine: undo guards, extraction, retrieval, worker pool
-npm run bench      # the three non-DOM budgets, headless; the other two are in-app
+git clone https://github.com/SeanShaffer88/Sift-File-Manager.git
+cd Sift-File-Manager
+npm start          # → http://localhost:5173, on the demo workspace that comes with the repository
 ```
 
-No dependencies. Node 22 built-ins only (`node:sqlite`, `worker_threads`,
-`node:http`), a hand-written renderer, and SQLite in WAL mode.
+It needs Node 22.5 or later and nothing else: there is nothing to install.
+Then, from the same folder:
 
-On Windows there is also something to install: from 1.1.0 on, every
+```
+npm test           # the engine: undo guards, extraction, retrieval, the API's rules, a cancel
+npm run seed       # once: the 100,000-file folder the benchmarks open. Deletes nothing
+npm run bench      # the three budgets that need no browser; the other two are in the app
+npm run bench:check  # the numbers in this README, against the code and against that run
+```
+
+- **The demo is `workspace/` in the repository**, and Sift works in it: what
+  you tag, move or delete there shows in `git status`. `git checkout -- workspace`
+  puts it back. Point Sift at a folder of your own with `SIFT_ROOT`.
+- **The port is 5173**, which is also Vite's. `PORT=5174 npm start` uses
+  another.
+- **It listens on this machine only**, and there is no password:
+  [Local API security](#local-api-security).
+
+[Operating Sift](docs/OPERATING.md) has the rest: every setting, where the
+database is, how to reset the demo.
+
+## Install the Windows preview
+
+From 1.1.0 on, every
 [release](https://github.com/SeanShaffer88/Sift-File-Manager/releases) carries
-`Sift-Setup-<version>-x64.exe`. It installs the [native shell](#a-native-shell-and-how-it-can-be-verified),
-which is a preview, and not the application described below, which runs from
-source as above. The native shell browses and opens files and, since 1.3.0,
-renames, copies, moves and deletes them: in 1.3.0 by key only, and since
-1.4.0 from a right-click menu as well. Since 1.6.0 files can be dragged
-inside the window and dropped into it from Explorer. Nothing can be dragged
-out of it.
+`Sift-Setup-<version>-x64.exe`. It installs the
+[native shell](#a-native-shell-and-how-it-can-be-verified), which is a preview
+and not the application described below.
 
-![Sift](docs/shots/01-home.png)
+- **Windows may warn before running it.** The setup program is not code-signed,
+  so SmartScreen can say *Windows protected your PC* and that it does not know
+  the publisher: choose *More info*, then *Run anyway*. The one person who has
+  installed it saw no warning, and why is not known.
+- **Where it goes.** Into `%LOCALAPPDATA%\Programs\Sift`, for the person
+  running it, without administrator rights: `sift.exe`, the licences and
+  `uninstall.exe`, with a shortcut in the Start menu and an entry in Installed
+  apps. There is no choice of folder.
+- **Removing it.** Settings, Apps, Installed apps; or `uninstall.exe` in that
+  folder. It removes what it installed.
+- **x64 only.** There is no ARM64 build. Windows 11 on ARM can run x64
+  programs, and nobody has tried this one there.
+- **What you get.** It browses and opens files and, since 1.3.0, renames,
+  copies, moves and deletes them: in 1.3.0 by key only, and since 1.4.0 from a
+  right-click menu as well. Since 1.6.0 files can be dragged inside the window
+  and dropped into it from Explorer. Nothing can be dragged out of it.
+
+**Testers wanted.** 1.6.0's dragging was released without a person having
+dragged anything. If you have a Windows desktop, install it, try it on files
+that do not matter, and
+[say what happened](https://github.com/SeanShaffer88/Sift-File-Manager/issues/new?template=native-shell-report.yml).
+A screenshot is enough. One screenshot is how the first fault was found.
+
+## Contents
+
+- [Two programs under one name](#two-programs-under-one-name) · [Run it](#run-it) · [Install the Windows preview](#install-the-windows-preview)
+- [Why this is not another mockup](#why-this-is-not-another-mockup): the claims, and the numbers
+- [What is in the box](#what-is-in-the-box): layout, tabs, the palette, colours, [tags](#hierarchical-tags-that-live-in-the-file), [search](#search-inside-files-local-or-not-at-all), [undo](#transactional-undo-that-can-refuse), the queue, [drag and drop](#drag-and-drop), archives, previews
+- [Architecture](#architecture)
+- [Local API security](#local-api-security)
+- [Backup and recovery](#backup-and-recovery)
+- [What measuring caught](#what-measuring-caught)
+- [A native shell, and how it can be verified](#a-native-shell-and-how-it-can-be-verified)
+- [Honest limits](#honest-limits), and the [known unknowns](#known-unknowns)
+- [Accessibility](#accessibility)
+- [Layout of the repo](#layout-of-the-repo)
+- [Keyboard](#keyboard)
+- [Contributing, and testers wanted](#contributing-and-testers-wanted)
+
+Elsewhere: [Operating Sift](docs/OPERATING.md) ·
+[Findings](docs/FINDINGS.md) · [Benchmarks](docs/BENCHMARKS.md) ·
+[Search](docs/SEARCH.md) · [Architecture](docs/ARCHITECTURE.md) ·
+[Design](docs/DESIGN.md) · [The native shell](docs/NATIVE.md), and
+[running it](native/README.md) · [Roadmap](ROADMAP.md) ·
+[what each picture shows](docs/shots/README.md)
 
 ---
 
@@ -37,11 +132,14 @@ like that are cheap. So every one of them has something you can run:
 |---|---|
 | A 100,000-entry folder opens in < 200 ms | Benchmarks panel (`Ctrl`+`K` → *Run benchmarks*), or `npm run bench` |
 | Nothing disk-bound runs on the UI thread | Every `readdir`, `stat`, extract and embed happens in `worker_threads` — `server/workers/` |
-| Tags survive a move | Tag a file, `mv` it, `getfattr -d` it — the metadata is in the file |
+| A tag is written into the file | Tag a file, `mv` it, `getfattr -d` it: the tag's path is still in it. Sift does not read it back yet, so [the list does not show it there](#honest-limits) |
 | Undo refuses to destroy data | `test/ops.test.mjs` — a folder gains content, undo is blocked with a reason |
 | Search is local-only | Zero outbound calls in the code; extraction and embedding are in-process |
+| Nothing but its own page can use the API | `test/api-guard.test.mjs`: another site, another host name, a second instance |
+| A cancel stops a copy at once | `test/cancel.test.mjs`: under 50 ms into a 512 MB file, and no part of it left behind |
 | Frame cost stays under 8 ms p99 | Frame-work sampler in the status bar and the benchmarks panel |
 | The five benchmarks are real, method included | [BENCHMARKS.md](docs/BENCHMARKS.md) states each method and what it cannot see |
+| The numbers below are still the numbers | `npm run bench:check` reads this table back and holds it to the code and to a run |
 
 Measured on this checkout (median of warm runs, 100,000-file folder):
 
@@ -59,9 +157,10 @@ V8 heap after a listing, so where GC happens to land between runs moves it, whic
 is exactly why the budget is 80 MB and not 20.
 
 The numbers in that table came from bugs this project found by measuring rather
-than assuming — see [What measuring actually caught](#what-measuring-actually-caught).
-Method for every row, including what each measurement *cannot* see, is in
-[BENCHMARKS.md](docs/BENCHMARKS.md).
+than assuming: [FINDINGS.md](docs/FINDINGS.md). Method for every row, including
+what each measurement *cannot* see, is in [BENCHMARKS.md](docs/BENCHMARKS.md).
+They are for 100,000 entries; what happens above that is in
+[Operating Sift](docs/OPERATING.md#above-100000-entries).
 
 ---
 
@@ -97,8 +196,15 @@ search — and a control-click opens in a new tab.
 ![Command palette: one box, search results with retriever attribution](docs/shots/14-palette.png)
 
 The palette is the same retrieval engine as full search — note the fused timing
-in the header and the per-row `keyword` / `semantic` attribution — because there
-is one input and it should not be a worse search than the dedicated one.
+in the header and the per-row `keyword` / `fuzzy` attribution — because there
+is one input and it should not be a worse search than the dedicated one. (The
+picture is of 1.0.0, when the second word was still `semantic`.)
+
+`Alt`+`Space` opens the same palette, empty. The keyboard list calls it the
+launcher, because the palette can start programs. It is not a system-wide key:
+it works while the page has the keyboard. On Windows `Alt`+`Space` is also the
+key for a window's own menu, and which of the two wins there has not been
+tried.
 
 ### Colour-coded folders with path inheritance
 
@@ -118,18 +224,39 @@ Tags are **nested and first-class**: `Project/Acme/Urgent` is one row with a
 `parent_id`, not three labels joined by a string. Deleting a parent cascades;
 filtering on a parent includes descendants.
 
-Storage is deliberately hybrid, and honest about which half is guaranteed:
+A tag is recorded in two places, and since 1.7.0 each is kept true to the
+other:
 
 1. **The file itself.** On Windows the tag list is written to the NTFS alternate
    data stream `sift.tags`; on POSIX to the extended attribute `user.sift.tags`.
-   This is the durable copy: it survives rename and move, including moves made by
-   other applications.
-2. **SQLite (WAL).** A fast projection for querying, populated from the
-   assignments so listings can resolve tags without touching the file system.
+   It travels with the file when anything renames or moves it on the same
+   volume.
+2. **SQLite (WAL).** What the list on screen reads, so that a listing resolves
+   tags without touching the files. It finds a file's tags by its path.
 
-When the portable copy cannot be written — an unsupported volume, a network
-share — the UI says so explicitly rather than pretending. The settings pane
-reports which layer is active.
+**What Sift moves keeps its tags**: a rename, a move, a delete and its
+restore, an undo, a redo. The database's record goes where the file goes, on
+any volume, and a folder takes the tags of everything in it and its colour. A
+copy has the tags of the original.
+
+**What another program moves is found again.** Sift reads the copies back out
+of the files when it starts, every two minutes, and a moment after the folder
+on screen changes, and takes into the database what a file carries that the
+database does not know. The same pass rebuilds a lost database from the
+files: tag names, nesting, colours, and which file has which.
+
+When the copy in the file cannot be written (a FAT volume, most network
+shares) the UI says so rather than pretending, and for those files the
+database is the only copy: their tags follow them only when Sift does the
+moving.
+
+Until 1.7.0 none of the three paragraphs above was true. The copy in the file
+was written and never read, and the database was not told when a path
+changed, so a tagged file that was renamed showed no tags, even when Sift
+renamed it. What is still short, and it is not nothing, is in
+[Operating Sift](docs/OPERATING.md#what-the-tag-lives-in-the-file-means-exactly):
+the pass does not forget a file that has gone, it has not been run on Windows,
+and on Linux it needs `python3`.
 
 ```console
 $ curl -s -XPOST localhost:5173/api/tags/assign -d '{"path":"/Clients/Acme/invoice-2026-11.md","tag_id":3}'
@@ -138,7 +265,7 @@ $ getfattr -d workspace/Clients/Acme/invoice-2026-11.md
 user.sift.tags="{\"v\":1,\"app\":\"sift\",\"tags\":[\"Project/Acme/Invoice\"]}"
 ```
 
-### Semantic search, local or not at all
+### Search inside files, local or not at all
 
 No network calls. Ever. Indexing and querying both happen in worker threads on
 your machine.
@@ -150,7 +277,8 @@ top candidates → show the matching passage.
 
 **Explainability is part of the UI, not a debug flag.** Every result states
 whether it surfaced from the keyword retriever, the dense retriever or both, with
-the fused score and the cosine similarity. Stopwords are excluded from both
+the fused score and the cosine similarity: its badge reads `keyword`, `fuzzy`,
+or `keyword + fuzzy`. Stopwords are excluded from both
 scoring and highlighting, so "the paper about sparse attention" does not highlight
 "ei**the**r".
 
@@ -158,12 +286,22 @@ scoring and highlighting, so "the paper about sparse attention" does not highlig
 best candidate *in the same query*, which on its own makes every query look
 answered — the least-bad row becomes "strength 1.0" by definition. There is an
 absolute floor (0.25) under that normalisation, measured from the actual score
-distribution, and hits below it are labelled `semantic · weak match` in a dashed
+distribution, and hits below it are labelled `fuzzy · weak match` in a dashed
 badge. Before the floor, a query for `inexpensive explorer` returned an unrelated
 source file at **0.78**; now that row scores 0.40 and says it is weak.
 [SEARCH.md](docs/SEARCH.md) has the distribution table and the regression test.
 
 ![Search with per-result retriever attribution](docs/shots/03-search.png)
+
+**Why the badge says `fuzzy` and not `semantic`.** The second retriever is not
+a sentence model. It is a vector of hashed pieces of words: it finds another
+word order, or part of a word, and it does not know that *cheap* and
+*inexpensive* mean the same. Until 1.7.0 the badge said `semantic`, the toggle
+said *Semantic*, and the empty search page offered to "search by meaning",
+while this README called it "a fuzzy lexical second opinion". The screen now
+says what the README says, and pointing at a badge says what it means. The
+picture above is of 1.0.0 and has the old word. The API still calls the
+retriever `semantic` in its field names.
 
 Two scopes, preserved as distinct behaviours: **filter this folder** (`Ctrl`+`F`,
 restricted to the current subtree) and **all indexed files** (`Ctrl`+`Shift`+`F`).
@@ -219,6 +357,14 @@ the new copy; the original is never touched. Drag-and-drop and every destructive
 action pass through a confirmation sheet that states, in words, whether it is a
 copy or a move and where it is going.
 
+The recycle area is `.siftdata/.sift-trash/`, outside the folder Sift manages,
+so it is not in any listing. It is the only way a delete goes: there is no
+setting to use the system's trash instead. Nothing empties it but you:
+*Empty the recycle area* in the palette says what it holds and deletes it for
+good, all of it or what is older than 30 days.
+[Operating Sift](docs/OPERATING.md#the-recycle-area) has its layout, and how
+to get a file back out of it by hand if Sift will not start.
+
 ![Undo history with per-step guards](docs/shots/08-undo.png)
 
 ### The operation queue
@@ -227,6 +373,20 @@ Every mutation is a queued operation with per-item status, progress, pause/resum
 and a cancel that actually cancels (the copy loop checks between chunks, so
 cancel is immediate rather than "after this 4 GB file"). The queue is visible at
 `Ctrl`+`J` and it never blocks navigation.
+
+"Immediate" is held to a number: a cancel in the middle of a 512 MB file has to
+end the operation within 50 ms and leave no part of the file behind
+(`test/cancel.test.mjs`; it takes 2 to 5 ms here). Until 1.7.0 it did leave a
+part, and called the operation failed: [FINDINGS.md](docs/FINDINGS.md).
+
+### Drag and drop
+
+Drag a row, or the whole selection by any row in it, onto a folder in the list
+or in the tree at the side. That is a move, or a copy with `Alt` held, and a
+sheet says which and where to before anything happens. Tabs are dragged to
+reorder them, and out of the window to open a new one. Files cannot be dragged
+in from the desktop or out to it: a drop carries Sift's own paths and nothing
+else.
 
 ### Archives open like folders
 
@@ -327,9 +487,12 @@ parses a small request and forwards it.
    in ~7 ms. On the client, row objects are materialised lazily, so a
    100k listing allocates ~40 objects, not 100,000.
 
-**Rebuildable caches.** Tags and colours are user-authored and durable (in the
-file plus SQLite). Keyword and vector indexes are caches: corrupt them and the
-worst case is a background rebuild, not lost metadata.
+**Rebuildable caches, and what is not one.** Keyword and vector indexes are
+caches: corrupt them and the worst case is a background rebuild. Tags and
+colours are user-authored and are not: folder colours are in SQLite only. Tags
+are in SQLite and in the files that have them, and can be read back from
+there, where the volume holds the copy. They still need a backup, like
+anything else you made ([Backup and recovery](#backup-and-recovery)).
 
 **Cancellable I/O.** Folder listing streams, copies check a cancel flag between
 chunks, and the indexer can pause or stop mid-corpus. A slow network share cannot
@@ -337,62 +500,80 @@ hold the window hostage.
 
 ---
 
-## What measuring actually caught
+## Local API security
 
-Findings that only appeared because something was measured or read rather than
-assumed. Each is in the code with a comment explaining it, and the retrieval one
-has a test that fails without the fix.
+The browser shell is a page talking to a local HTTP server, and whatever can
+talk to that server can do what the page can: move and delete files inside the
+root, and start one of seven named programs with arguments.
 
-1. **`localeCompare` with per-call options.** Sorting 100,000 names with
-   `a.localeCompare(b, undefined, {numeric:true})` took **493 ms** — a frozen
-   window on every folder open and every sort. A cached `Intl.Collator` does the
-   same job in **26 ms** (19×). The p99 frame cost while that sort ran fell from
-   **555 ms to 3 ms**; the steady-state p99 during scrolling is 5.8–6.2 ms, which
-   is the number in the table above.
-2. **Eagerly allocating 100,000 row objects** in the browser, when a virtualised
-   list only ever needs ~40. Replaced with a bounded lazy cache.
-3. **A recursive native file watcher that killed the whole server.** Pointing
-   `fs.watch({recursive:true})` at a 100k-file tree exhausts the per-user inotify
-   limit, and Node re-emits the resulting `ENOSPC` as an unhandled `'error'`
-   event — the process died. Replaced with an incremental mtime/size diff
-   (~40–80 ms per pass) plus a single non-recursive watch on the folder being
-   browsed. Both paths verified: a file created in the browsed folder is
-   searchable within ~1 s; a file created elsewhere is picked up by the next diff.
-4. **`external-content` FTS5 needs its retraction form.** Deleting from the
-   content table left stale tokens matchable, so a re-indexed document kept
-   answering for its old text. Fixed with the `'delete'` command.
+- **Bind address.** `127.0.0.1`, port 5173. Another machine cannot connect.
+  `HOST` and `PORT` change them.
+- **Host check.** A request must be addressed to `localhost`, `127.0.0.1` or
+  `[::1]`, which stops a page on another site whose name has been pointed at
+  this machine.
+- **Origin check.** A request to `/api/` that a browser marks as coming from
+  another site (`Sec-Fetch-Site`), or whose `Origin` is not this server, is
+  refused. A request with neither header is a script, not a page, and is let
+  in.
+- **No token.** There is no password of any kind.
+- **What a local process can do.** Everything. Any program on the machine can
+  use the API, as any user of it. For a program running as you that adds
+  nothing; for another person logged in to the same machine it means your
+  files. Do not run Sift on a shared machine.
 
-5. **Directories had no modified time.** The metadata pass assigned `size = -1` to a
-   directory and skipped its `stat` entirely, so every folder in the list showed a
-   blank Modified column. Caught by reading a real listing, not by a unit test;
-   directories are now stat-ed for their mtime with size still skipped.
-6. **The lazy-metadata path was never connected to the list.** The route existed,
-   the worker job existed, and the README described the behaviour — but no client
-   code ever called `POST /api/stat/many`, so a 100,000-file folder showed `—` for
-   every size and date, forever. This is the most useful kind of finding: the
-   documentation was a specification, and the code did not implement it. Fixed by
-   requesting a viewport-sized batch on paint and patching the rows in place; at
-   ~35 ms per batch it stays off the critical path.
-7. **The worker pool `unref`'d its workers**, so an `await` with nothing else on
-   the event loop deadlocked. A suite that should finish in 0.9 s hung for as long
-   as you were willing to wait — which is what a test suite is for.
+The rules are in [`server/lib/guard.mjs`](server/lib/guard.mjs) and each has a
+test over a real socket (`test/api-guard.test.mjs`).
 
-Three smaller ones: the PDF tokeniser shadowed its own stack variable and silently
-dropped bracketed `TJ` arrays (looked fine on a single-page test PDF; the suite
-caught it); `ftsQuery` skipped the stopword list its lexical twin used, so "the
-paper about…" flooded on function words; and **the frame sampler reported LoAF
-long frames as a p99** when it had fewer than eight paint samples, printing
-`p99 61 ms` next to a documented 6 ms. It was measuring "the one 61 ms frame that
-happened" and calling it a percentile. Under 20 samples the UI now reports the
-worst paint and the sample count, and the benchmark row declines to issue a verdict
-at all rather than issue a false one.
+**Releases 1.0.0 to 1.6.0 have none of this.** They listen on every network
+interface and answer anyone, so a web page, or another machine on the same
+network, could use the whole API. That was found by reading the server in
+order to write this section. [Operating Sift](docs/OPERATING.md#local-api-security)
+has the detail, what is still open, and how to put it on a network on purpose.
 
-That last one names the pattern: **the numbers in this build that were wrong were
-all wrong by substitution, not by arithmetic**. Cosine normalised against the
-query's own best match. A percentile over four samples. A size column showing
-`0 B` for a value that had not arrived yet. None of them crashed, all of them
-looked like success, and each was found by asking "what is this number actually
-computed from?" rather than by asserting it should be lower.
+## Backup and recovery
+
+- **Where the database is.** `.siftdata/sift.db` in the repository, or wherever
+  `SIFT_DATA` points. `npm start` prints it. The recycle area is beside it.
+- **What is only there.** Folder colours, settings, sessions, organizing
+  rules, the undo history, the notes on tags, and any tag that is on no file;
+  and which file has which tag, for every file on a volume that would not
+  take the copy in the file.
+- **How to back it up.** Stop Sift and copy `.siftdata/`. Or, while it runs,
+  ask SQLite for one consistent copy:
+  `node -e "new (require('node:sqlite').DatabaseSync)('.siftdata/sift.db').exec(\"VACUUM INTO 'sift-backup.db'\")"`.
+  Nothing in the app does this, and nothing reminds you.
+- **If it is damaged.** Sift does not start, and says what SQLite said. It
+  cannot repair a database. Restore a backup, or move the file away and start
+  empty: the search index is rebuilt from the files, and everything in the
+  line above is gone.
+- **Does it rebuild tags from the files?** Yes, since 1.7.0, when it starts
+  on an empty database: tag names, nesting, colours as each file last had
+  them, and which file and folder has which. Tried on Linux, on ext4. Not
+  tried on Windows.
+- **Across versions.** The schema has a number, 3, which has not changed from
+  1.0.0 to 1.7.0, so a database from any release opens under any other. From
+  1.7.0 an older database is migrated in place, one version at a time, and a
+  newer one is refused untouched. There is no migration downward: back up
+  before an upgrade that changes the number.
+
+[Operating Sift](docs/OPERATING.md#backup-and-recovery) has each of these in
+full.
+
+## What measuring caught
+
+This was a section here, and is now [FINDINGS.md](docs/FINDINGS.md), because it
+keeps growing. It is the best argument this project has for how it works.
+
+Seven things found at 1.0.0 by measuring: a sort that froze the window for half
+a second, a file watcher that killed the server, a feature the README described
+that no code called. Eleven found at 1.7.0 by writing down how things work,
+among them a server that answered anyone and a cancel that did not cancel.
+And five more found by fixing those, among them a rename that moved the file
+to the top folder, in every release, and said *Renamed*.
+
+**The numbers in this build that were wrong were all wrong by substitution, not
+by arithmetic.** None of them crashed, all of them looked like success, and
+each was found by asking what the number was actually computed from.
 
 ---
 
@@ -421,13 +602,16 @@ the same in a folder of a thousand files as in one of a hundred thousand. On
 Windows it also reads the finished `.exe` to confirm the icon and manifest are in
 it, and uploads it. Because GitHub's log API is unreachable from the sandbox,
 each job pushes its output to a `ci-log-windows` / `ci-log-linux` ref, so the
-compiler's own words can be read back over git.
+compiler's own words can be read back over git. Each of those refs is a single
+commit that the next run of its kind overwrites, so they do not pile up
+([CONTRIBUTING.md](CONTRIBUTING.md#reading-what-ci-said)).
 
 **It installs, and a release is not made without its setup program.** The
 setup program is written here too: one crate that decides what installing means
 and cannot touch the machine, the Win32 crate that can, and one that joins them
 and carries the files. It installs for the person running it, without
-administrator rights, and removes what it installed. On every push the Windows
+administrator rights, into `%LOCALAPPDATA%\Programs\Sift`, and removes what
+it installed ([Install the Windows preview](#install-the-windows-preview)). On every push the Windows
 job builds it and then uses it on the runner: installs, compares every file and
 registry value with what should be there, updates, is refused while the program
 is open, removes, and repeats all of it through the dialogs, which a script
@@ -441,13 +625,29 @@ For two releases nobody had. Then its author installed it at a Windows desktop,
 opened it and sent one screenshot, and the drive was missing from the address
 bar: a rounding error in a place every test had passed over. The fix is in
 1.3.0, and two more pictures, of 1.3.0, show the drive drawn; 1.1.0 and 1.2.0
-have the fault. Five pictures and one sentence are all that anyone has
+have the fault. Pictures are not tests, so the fix came with one: for every
+drive letter, at every display scale Windows offers, the address bar is drawn
+with the real fonts and the drive's name has to be in it, letter for letter,
+inside its own region (`the_address_bar_names_every_drive_at_every_display_scale`
+in `native/render-egui/tests/headless.rs`). Five pictures and one sentence are all that anyone has
 reported, and nothing here measures the GPU. The
 layout is tested as geometry, not as pixels, and the 8 ms frame budget is
 **not** claimed for the native shell. Its window needs a graphics driver that
 offers Vulkan or OpenGL, which the CI runner's does not, so CI has never seen
-the window open. File names outside Latin, Greek and Cyrillic are drawn as
-empty boxes.
+the window open.
+
+**File names outside Latin, Greek and Cyrillic are drawn as empty boxes.** For
+a file manager that is a hard limit. The text is drawn by the toolkit, egui,
+from the fonts it carries, and those have these three scripts. (Windows' own
+text renderer would fall back to other fonts by itself. Sift does not draw
+through it, so that does not apply.) The way to fix it needs no new
+dependency: read the fonts Windows already has for Chinese, Japanese and Korean
+and hand them to the toolkit as fallbacks. It has waited because nobody can
+look at the result: CI has never seen the window open, and the one person who
+has is asked for one thing at a time. And it is only half a fix. The toolkit
+does not shape text or lay it right to left, so Arabic, Hebrew and the Indic
+scripts would get their letters and still be wrong.
+[The roadmap](ROADMAP.md) has both halves.
 
 Since 1.3.0 it also changes files: rename, new folder, delete to the Recycle
 Bin, copy and move. **One person has used them**, its author, who opened
@@ -466,11 +666,16 @@ program has told it not to ask? It deletes the file for good, and says
 beforehand that it is recycling it. Sift now measures first, and refuses what
 does not fit.
 
+It shares nothing live with the web app. Tags and colours reach it as a
+snapshot file that `tools/native-profile.mjs` writes, the installed shell is
+started without one, and so the Sift in the Start menu shows no tags at all
+([how the two relate](docs/OPERATING.md#the-two-shells-do-not-share-anything-live)).
+
 [NATIVE.md](docs/NATIVE.md) has the rules it is built on, how each one is
 checked, the measurements and their limits, and what was found along the way;
 [native/README.md](native/README.md) has how to run it and the full list of
 what is missing; [ROADMAP.md](ROADMAP.md) has what comes next, beginning with
-what 1.3.0 has not had: a person using it.
+what the latest release has not had: a person dragging anything.
 
 ## Honest limits
 
@@ -498,9 +703,66 @@ A build that claims everything works is not worth trusting, so:
   works.
 - **`npm test` covers the engine, not the DOM.** The UI was verified by driving a
   real Chromium against a running instance (screenshots in `docs/shots/`), but
-  that harness is not committed as a test dependency.
+  that harness is not committed as a test dependency. How much of the engine
+  the tests run is uneven: module by module, from 44% of the lines (the
+  search worker) to 100%. Most of `server/lib` is above 85%; the routes in
+  `server/index.mjs` are at 75% and the indexer at 70%. The table is in
+  [CONTRIBUTING.md](CONTRIBUTING.md#where-the-tests-are-thin), and
+  `npm run test:coverage` makes it again. Of the page's own code, in
+  `public/js`, a test runs the words in `labels.js` and the decoding of a
+  listing, and nothing else: what 1.7.0 added to the page has not been run
+  in a browser.
 - **Cancellation is cooperative.** A cancel lands between chunks (1 MB reads), not
-  mid-syscall.
+  mid-syscall. With a speed cap set it can land up to 50 ms later. A cancelled
+  folder keeps the whole files that had arrived, with a step in the undo
+  history that takes them away again. A copy that fails is left the same way.
+- **Tags follow a file, with limits.** A file another program moves shows no
+  tags until the next pass, up to two minutes later. Its record at the old
+  place stays until you tell Sift to forget it, and a new file made there
+  first is taken for the old one. On a volume that will not hold the copy in
+  the file, tags follow only what Sift moves. Reading the copies back needs
+  `python3` on Linux and has not been run on Windows
+  ([what the tag in the file means](docs/OPERATING.md#what-the-tag-lives-in-the-file-means-exactly)).
+- **The API has no password.** It answers this machine only, and on this
+  machine it answers any program, as any user
+  ([Local API security](#local-api-security)).
+- **A symbolic link is listed as a file with a `link` chip**, and is not
+  opened as a folder. What is behind it is not indexed, and a path through it
+  is refused if it leads outside the root. The check is made when the request
+  arrives, so a link put in place a moment later is not caught
+  ([symbolic links](docs/OPERATING.md#symbolic-links)).
+- **Hidden means a name that begins with a dot.** Those are left out until
+  `Ctrl`+`H`. Windows' hidden attribute is not read, so a file Explorer hides
+  is listed here ([hidden files](docs/OPERATING.md#hidden-and-system-files)).
+- **The index can miss a change, most of all on a network share.** It compares
+  modified times and sizes every five seconds. A change that keeps both is not
+  seen, and a share's client can report an old time for seconds to a minute.
+  None of it has been run against a share
+  ([network shares](docs/OPERATING.md#network-shares)).
+- **The budgets are for 100,000 entries.** Above that the cost grows in
+  proportion: opening a folder takes 178 ms at 250,000 before the page has
+  done anything, and 398 ms at 500,000, where a sort holds the window for a
+  fifth of a second. A million was not measured
+  ([above 100,000](docs/OPERATING.md#above-100000-entries)).
+- **Case and accents are handled by the keyword search and by nothing else.**
+  It ignores case, and accents however they are written. The fuzzy retriever
+  reads unaccented Latin letters and digits only, so text in any other script
+  is not there for it. Tags are their names letter for letter: `Urgent` and
+  `urgent` are two tags. And a name that macOS writes one way and a person
+  types another is two names to Sift ([SEARCH.md](docs/SEARCH.md#case-accents-and-unicode)).
+- **Windows paths longer than 260 characters** work in the native shell for
+  listing, copying and renaming, and were not tried through the Recycle Bin,
+  Open or the clipboard, which go through the Windows shell
+  ([long paths](docs/OPERATING.md#long-paths-on-windows)).
+- **The recycle area is emptied by hand.** There is a command for it. Nothing
+  empties it on a timer or at a size, and a delete cannot be sent to the
+  system's trash instead.
+- **One Sift per data folder.** A second on the same port stops. A second on
+  another port is not stopped, and the two do not know about each other
+  ([running more than one](docs/OPERATING.md#running-more-than-one)).
+- **x64 only.** The release has no ARM64 setup program.
+- **The web app has been run on Linux.** Not on Windows, where tags go into
+  NTFS streams, and not on macOS.
 - **The embedding finds paraphrases, not synonyms.**A feature-hashed encoder
   matches lexical overlap with weights, so "cheap file manager" will not find a
   document that only ever says "inexpensive explorer" — it has no notion of
@@ -518,19 +780,70 @@ A build that claims everything works is not worth trusting, so:
   built-ins do not expose, so the name index is kept current by the diff
   watcher, like the content index.
 
-- **The native shell has two drag-and-drop state machines, and uses one.**
-  1.5.0 added one to the core (`native/nodeps/core/src/dnd.rs`): targets,
-  effects, a drop plan, and tests, with nothing calling it. The dragging
-  that 1.6.0 has in its window was written at the same time and apart from
-  it, in `state.rs`, and does not use it. One of the two should go
-  ([roadmap](ROADMAP.md)). The browser shell's own drag and drop is
-  unchanged.
-
 - **The 8 ms p99 budget is the one with the least headroom** — 5.8–6.2 ms, so
   ~1.3×, against 40× on the context menu. If this were shipped, that is the number
   to keep instrumented. It has already been broken once by a feature that looked
   free (lazy metadata filling, which cost 2× until it was debounced); see
   [BENCHMARKS.md](docs/BENCHMARKS.md).
+
+### Known unknowns
+
+The list above is what was measured or tried and found short. These were not
+looked at, which is a different thing, and should not be read as fine:
+
+- **What the GPU does.** Nothing here measures a frame on a real device. The
+  8 ms budget is claimed for the web app's own work, in one browser, and not
+  claimed for the native shell at all.
+- **Whether a screen reader can use either shell.** Neither has been run with
+  one. See [Accessibility](#accessibility).
+- **Any language but English.** Every string on screen is written into the
+  code in English. There is no way to translate one, and nobody has looked at
+  how dates, numbers or right-to-left text come out.
+- **Touch, and small screens.** Never tried. Dragging uses the browser's
+  mouse drag, which most touch screens do not start.
+- **Any browser but Chromium.** That is the one the pictures were taken in.
+- **The web app on Windows or macOS**, as above; and with it, tags in NTFS
+  streams, written or read back.
+- **A folder of a million entries**, and what the list does when it is taller
+  than a browser will make an element.
+- **A network share**, for anything.
+- **Long paths through the Windows shell**, and junctions.
+- **Whether dragging works in a real window.** 1.6.0 was released without
+  anyone having dragged anything in it.
+- **Two Sifts on one database**, beyond what the database itself promises.
+
+## Accessibility
+
+Said plainly, because the rest of this README is thorough and this was not in
+it: **neither shell has been used with a screen reader, and neither should be
+assumed to work with one.**
+
+The web app:
+
+- **Keyboard.** The commands have keys, `?` lists them, and the palette
+  reaches the rest by name. Whether every control can be reached without a
+  mouse has not been checked one by one.
+- **Focus.** There is a visible focus ring on whatever has the keyboard
+  (`:focus-visible`, in the accent colour).
+- **Roles and names.** The tab strip, the tree, the dialogs, the preview and
+  the omnibar have roles or labels. **The file list does not**: it is a
+  virtualised list of plain elements marked as presentation, so a screen
+  reader is told nothing about rows, columns or what is selected. That is the
+  centre of the application.
+- **Motion.** Animations are cut to nothing under `prefers-reduced-motion`.
+- **Contrast.** There is a dark and a light theme. Neither was checked against
+  a contrast standard, and nothing answers to Windows' high-contrast mode
+  (`forced-colors`) or to `prefers-contrast`.
+
+The native shell is drawn, not built from controls. It gives Windows no
+accessibility tree at all, so a screen reader sees a window with nothing in
+it. It has one dark theme and no high-contrast mode.
+
+The plan, in order: give the web app's list the roles of a grid, with the
+selection and the position announced, and try it with a screen reader; check
+both themes for contrast and add a `forced-colors` style; then the native
+shell, which needs an accessibility tree written from its scene and is the
+larger piece of work ([roadmap](ROADMAP.md)).
 
 ---
 
@@ -540,6 +853,7 @@ A build that claims everything works is not worth trusting, so:
 server/
   index.mjs              HTTP + API. Routing only.
   lib/
+    guard.mjs            whom the server answers: host names, origins
     db.mjs               schema, WAL, tag tree, colour resolution
     ops.mjs              operation queue, undo ledger, guards
     extract.mjs          53-extension extraction (PDF and OOXML from scratch)
@@ -565,7 +879,8 @@ server/
     bulkrename.mjs       plan a multi-rename, execute it through the ledger
 
     rules.mjs            organizing rules: match, preview, apply via the queue
-    ads.mjs              portable tag metadata (ADS / xattr / honest fallback)
+    ads.mjs              the copy of a file's tags in the file (ADS / xattr)
+    tagsync.mjs          tags follow their file: what Sift moves, and what it reads back
   workers/
     pool.mjs             worker pool
     scan-worker.mjs      directory enumeration, metadata resolution
@@ -575,14 +890,18 @@ public/
   index.html
   css/sift.css           design tokens, Mica materials, dark + light
   js/app.js              controller: commands, palette, sheets, benchmarks
+  js/labels.js           the words a search result uses for where it came from
   js/shell.js            tabs, layouts, tree, breadcrumbs, navigation
   js/vlist.js            virtualised list, incremental painting
   js/decode.js           columnar decoding, lazy rows, cached collation
   js/perf.js             frame-work instrumentation
   js/icons.js            inline SVG
 test/                    the engine's tests, plus the native snapshot's (npm test)
-tools/mkfixture.mjs      deterministic demo workspace + seeding
-tools/bench-cli.mjs      the five benchmarks, headless
+tools/mkfixture.mjs      the demo workspace: npm run seed
+tools/bench-cli.mjs      the benchmarks that need no browser: npm run bench
+tools/bench-budgets.mjs  the five budgets, in one place
+tools/check-readme-bench.mjs  the tables in the documents, against the code and a run
+tools/bench-scale.mjs    what a listing costs above 100,000 entries
 assets/                  app icon: source, PNG ladder, sift.ico (see assets/README.md)
 tools/make-icons.sh      regenerates the whole icon set from the source artwork
 tools/native-profile.mjs engine → tags-and-colours snapshot for the native shell
@@ -608,23 +927,44 @@ native/                  the native Windows shell, in Rust (see native/README.md
 .github/scripts/         what its steps run: the boundary checks, building the
                          setup program, installing with it, publishing
 
-docs/                    ARCHITECTURE.md · SEARCH.md · DESIGN.md · BENCHMARKS.md · NATIVE.md
+docs/                    OPERATING.md · FINDINGS.md · ARCHITECTURE.md · SEARCH.md ·
+                         DESIGN.md · BENCHMARKS.md · NATIVE.md
+docs/shots/              pictures of the web app at 1.0.0 (README.md there says of what)
 docs/releases/           the notes of each release, and of the version on main;
                          CI publishes them with it
 ROADMAP.md               what comes next, in order, and what the latest release has not had
+CONTRIBUTING.md          how to report, how to run the tests, the rules, where tests are thin
+.github/ISSUE_TEMPLATE/  a bug report, and a report from someone who tried the native shell
 ```
 
 ## Keyboard
 
 `Ctrl`+`T` new tab · `Ctrl`+`W` close tab · `Ctrl`+`Shift`+`T` reopen
 closed tab · `Ctrl`+`1/2/3` layout ·
-`Ctrl`+`K` palette · `Alt`+`Space` launcher · `Space` DirectLook ·
+`Ctrl`+`K` palette · `Alt`+`Space` the palette again, empty · `Space` DirectLook ·
 `/` omnibar (`:` for a path) · `Ctrl`+`F` filter folder ·
 `Ctrl`+`Shift`+`F` search all · `Ctrl`+`Z` undo history · `Ctrl`+`Y` redo ·
 `Ctrl`+`J` queue ·
 `Ctrl`+`Shift`+`N` new folder · `F2` rename · `Del` delete ·
 `Alt`+`←/→/↑` back/forward/up · `Ctrl`+`P` preview · `Ctrl`+`Shift`+`L` lock tab ·
-`Ctrl`+`B` tree · `Ctrl`+`L` omnibar · `Ctrl`+`,` settings · `Ctrl`+`A/C/X/V`
+`Ctrl`+`B` tree · `Ctrl`+`H` hidden files · `Ctrl`+`L` omnibar · `Ctrl`+`,` settings · `Ctrl`+`A/C/X/V`
 select/copy/cut/paste · `Backspace` up · `?` the full list.
 
-MIT licensed.
+These are the web app's. The native shell has its own, in
+[native/README.md](native/README.md).
+
+## Contributing, and testers wanted
+
+**The most useful thing anyone can do is try the native shell on Windows and
+say what happened.** It has been used by one person. 1.6.0's drag and drop has
+been used by nobody. A report with a screenshot, of something working or not,
+is worth more than a patch:
+[report on the native shell](https://github.com/SeanShaffer88/Sift-File-Manager/issues/new?template=native-shell-report.yml).
+
+For anything else there is a
+[bug report](https://github.com/SeanShaffer88/Sift-File-Manager/issues/new?template=bug-report.yml)
+form, and [CONTRIBUTING.md](CONTRIBUTING.md): what evidence helps, how to run
+the tests, which rules are enforced and which are habits, and where the tests
+are thin. Pull requests are welcome. It is one person's project so far.
+
+MIT licensed: [LICENSE](LICENSE).

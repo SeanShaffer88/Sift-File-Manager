@@ -4,21 +4,45 @@ What comes next for Sift, in order, beginning with what the latest release
 has not had. This is the one list; the other documents point here. It is a
 plan and not a promise: nothing on it has a date.
 
+## Decided, and done
+
+**`dnd.rs` is deleted.** The native core had two drag-and-drop state machines
+and the window used one. The decision, in a line: *`native/nodeps/core/src/dnd.rs`
+and its tests go; the dragging in `state.rs` stays.* 1.7.0 carries it out.
+
+It is this way round because the one in `state.rs` is the one that is
+released, wired to the window and tested through the window's own input, and
+its rules are Explorer's: a drag onto another drive is a copy. `dnd.rs` came
+in 1.5.0 from work done at the same time, had 13 tests and nothing calling
+it, and moved across drives. Building the window again on top of it would
+have changed nothing a person could see. What it had that the other does not
+is a drop written down as a plan before it is carried out; if that is ever
+wanted, it is in the history, one commit to bring back.
+
+A draft pull request that wires `dnd.rs` to the window (#13) now has nothing
+to wire. It needs doing again on `state.rs`, or closing. It has not been
+touched.
+
 ## Where things stand
 
 | | |
 |---|---|
-| Latest release | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
-| The release before | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
-| Before that | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
-| Earlier | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
-| Earlier still | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
-| The engine and the browser shell | Changed in 1.5.0, for the first time since 1.1.0. They run from source with Node 22. |
+| Latest release | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
+| The release before | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
+| Before that | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
+| Earlier | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
+| Earlier still | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
+| The engine and the browser shell | Changed in 1.5.0 for the first time since 1.1.0, and again in 1.7.0. They run from source with Node 22. |
 
-## What 1.6.0 has not had
+## What 1.7.0 has not had
 
-A person dragging anything. Of the other file operations, one person has
-used copy, paste and delete, and nobody has reported on the rest.
+Its web app: a browser. Everything 1.7.0 added to the page was written and
+read and not run, and the web app has been run on Linux only
+([the release notes](docs/releases/1.7.0.md) have the list).
+
+Its native shell is 1.6.0's, and has not had what that had not: a person
+dragging anything. Of the other file operations, one person has used copy,
+paste and delete, and nobody has reported on the rest.
 
 1.3.0 is the first version that changes files, and it was released before any
 person had used it. Tests stand behind it, on a real Windows machine, against
@@ -54,7 +78,8 @@ folder, a move, or taking something back out of the Recycle Bin.
 1.6.0 has dragging as well (NATIVE.md, item 28), and was released before
 anybody had dragged anything in a real window.
 
-So the list stands, for whoever uses 1.6.0, with dragging added to it:
+So the list stands, for whoever uses 1.6.0 or 1.7.0, with dragging added to
+it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
    - [x] a right-click on a row opens its menu at the pointer (seen once, on
@@ -125,8 +150,23 @@ The rest of drag and drop leads what is left.
    Recycle Bin; nothing else can be taken back at all. The engine has an undo
    ledger and the native shell cannot reach it.
 5. **Names in every script.** Names outside Latin, Greek and Cyrillic are
-   drawn as empty boxes. The fix is the system's fonts as fallbacks, which
-   needs no new dependency.
+   drawn as empty boxes, because the toolkit draws text from the fonts it
+   carries and those are the scripts they have. Windows' own text renderer
+   would fall back to other fonts by itself; Sift does not draw through it.
+   In two parts:
+   - *Fallback fonts.* Read the fonts Windows already has (for Chinese,
+     Japanese and Korean first) and give them to the toolkit as fallbacks. No
+     new dependency. It costs memory, tens of megabytes a font, and a little
+     time at start, both to be measured. It has waited for one reason: nobody
+     can look at the result. CI cannot open the window, so the only check
+     there can be is that a glyph exists for a character, not that a name
+     reads right.
+   - *Shaping and direction.* The toolkit lays out one character after
+     another, left to right. Arabic, Hebrew and the Indic scripts need their
+     letters joined, reordered or run the other way, and would get their
+     glyphs from the first part and still be wrong. That needs either a
+     shaping library, which is a new dependency and a decision, or the text
+     drawn through Windows itself, which is a different renderer.
 6. **The time a frame takes, measured on a real device.** The 8 ms target is
    not claimed for the native shell, because nothing measures the GPU's share.
 7. **Live refresh.** A folder another program changes is not read again
@@ -143,18 +183,47 @@ The rest of drag and drop leads what is left.
 12. **Code signing** for the setup program.
 13. **Tags and colours changed from the native shell.** They are read-only
     there, from a snapshot the engine exports.
-14. **One drag-and-drop state machine in the core, not two.** 1.5.0 added
-    `dnd.rs`: targets, effects and a drop plan, tested, and called by
-    nothing. The dragging in 1.6.0's window was written at the same time and
-    apart from it, and does not use it. Their rules differ: `dnd.rs` moves
-    unless `Ctrl` is held, and the window copies onto another drive, as
-    Explorer does. Either the window is rebuilt on `dnd.rs`, or `dnd.rs`
-    goes. It is last because nobody using Sift would notice.
+### For the engine and the browser shell
 
-For the engine and the browser shell, known gaps with no place in the order
-yet ([README.md](README.md), "Honest limits"): a real embedding model in place
-of the feature-hashed one; an approximate index for a million chunks; the
-Windows path for portable tags run on Windows; the browser tests committed.
+In order. 1.7.0 did five things that were on this list: tags follow their
+file, hidden files are hidden, a link is shown as one and is no way out of
+the root, the recycle area can be emptied, and a copy that fails removes what
+it wrote. What they left undone is here with the rest.
+
+1. **Another user of the machine cannot use the API.** A token, or a socket
+   only its owner can open. And a lock file in the data folder, so that a
+   second Sift on the same data is refused instead of run.
+2. **The engine run somewhere other than Linux.** On Windows, where tags go
+   into NTFS streams and neither writing them nor reading them back has ever
+   run; on macOS, where file names come back with their accents written the
+   other way, and where the copy of a tag in the file cannot be written at
+   all with what the system ships. In CI.
+3. **A tagged file known by what it is**, and not only by where it is and
+   what it carries. Today a record left behind by a file another program
+   moved attaches to the next file made at that path, and a file moved by
+   another program on a volume that holds no copy loses its tags. The file's
+   identity in the row would close the first and most of the second. It is a
+   change of schema, the first one.
+4. **Tags read back without `python3`.** On Linux the pass over the tree is a
+   `python3` process, because Node cannot read an extended attribute. And a
+   pass that reads only what changed, where today it reads every file.
+5. **A screen reader can use the list.** The roles of a grid, the selection
+   and the position announced, and then tried with one. Contrast checked in
+   both themes, and a style for Windows' high-contrast mode.
+6. **The recycle area has a limit**, of size or of age, kept without being
+   asked. Perhaps the system's trash as a choice.
+7. **Windows' hidden attribute**, which the list does not read. And a link to
+   a folder opened as a folder, where it leads inside the root.
+8. **The root held against a link put in place during a request.** The check
+   is made when the request arrives and the file is opened after.
+9. **A real embedding model** in place of the feature-hashed one, or at least
+   one that reads scripts other than unaccented Latin.
+10. **An approximate index** for a million chunks, and the list looked at
+    above half a million rows.
+11. **The browser tests committed**, run in CI, and the pictures taken again.
+    Nothing tests the page: the commands 1.7.0 added to it were checked by
+    reading them and by the routes they call.
+12. **Strings that can be translated.**
 
 ## Not known
 
@@ -167,13 +236,19 @@ Things that a decision above rests on and nobody has established.
 - Why Windows gave no warning before running the unsigned setup program.
 - How the window looks at other display scales and on other graphics cards.
   Five pictures exist, of two folders on one machine.
+- Whether a drag works in a real window. Nobody has done one.
+- Whether the web app works on Windows or on macOS, in any browser but
+  Chromium, or with a folder on a network share. The README's "Known
+  unknowns" has the whole list.
 
 ## Rules the list has to keep
 
 - The core uses the standard library only. Outside it there are three
   third-party crates: `eframe`, `egui`, `windows-sys`.
 - `unsafe` stays in one module.
-- Nothing in Sift contacts the network.
+- Nothing in Sift contacts the network, and the web app's server answers
+  this machine and its own page only.
+- The web app has no dependencies.
 - A release is made by CI from a tag, with its setup program, and never by hand.
 - Changing files must cost little when it goes wrong: nothing replaced,
   nothing deleted outright, nothing removed that was not copied

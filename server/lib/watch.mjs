@@ -4,8 +4,13 @@
 //
 //  1. **Incremental differ (always on).** An mtime/size diff against the index,
 //     every few seconds, in the indexer worker. Measured at ~40–80 ms for this
-//     tree, and it is *correct on any filesystem* — including the ones where
-//     native events are silently dropped.
+//     tree. It needs no events, so it works where native events are silently
+//     dropped. What it cannot see is a change that leaves both the modified
+//     time and the size as they were: a tool that puts the old time back, or
+//     two writes inside one tick of a coarse clock (two seconds on FAT). And on
+//     a network share it sees a change when the share's client stops answering
+//     from its cache, which can be seconds later. Nothing here has been run
+//     against a share. docs/OPERATING.md says this where a user will find it.
 //
 //  2. **Native watch of the folder you are looking at (best effort).** One
 //     non-recursive watcher, moved as you navigate, so the listing you are

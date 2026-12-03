@@ -3,6 +3,7 @@ import { icons } from './icons.js';
 import { VirtualList, fmtSize, fmtDate } from './vlist.js';
 import { decodeListing, sortOrder, filterOrder, KIND } from './decode.js';
 import { perf } from './perf.js';
+import { DENSE_TITLE } from './labels.js';
 
 export const COLS_TEMPLATE_WITH_TAGS = 'minmax(0,1fr) 92px 118px 168px';
 export const COLS_TEMPLATE_NO_TAGS = 'minmax(0,1fr) 92px 118px';
@@ -88,7 +89,7 @@ export class Shell {
         <span class="omniicon">${icons.search}</span>
         <div class="crumb-area"></div>
         <input class="omni-input" placeholder="Path, search, or a command —  /  to focus" spellcheck="false" aria-label="Omnibar" />
-        <button class="pill toggle" data-act="semantic-toggle" title="Toggle semantic retrieval">${icons.sparkle}<span>Semantic</span></button>
+        <button class="pill toggle" data-act="semantic-toggle" title="${escapeHtml(DENSE_TITLE)} Click to turn it on or off.">${icons.sparkle}<span>Fuzzy</span></button>
       </div>
       <button class="btn ghost" data-act="new-folder" title="New folder (Ctrl+Shift+N)">${icons.plus}<span>Folder</span></button>
     </div>
@@ -655,7 +656,10 @@ export class Shell {
         const git = this.gitStatus.get(row.name);
         const gitChip = git ? `<span class="tagchip git" title="Git status ${escapeHtml(git)}">${escapeHtml(git.trim() || '·')}</span>` : '';
         const groupChip = this.groupBy ? `<span class="tagchip group">${escapeHtml(this.groupLabel(row))}</span>` : '';
-        return gitChip + groupChip + chips;
+        // A symbolic link is an entry of its own. Sift renames, moves and
+        // deletes the link, and does not go through it to outside this folder.
+        const linkChip = row.link ? '<span class="tagchip link" title="A symbolic link. Renaming, moving or deleting it acts on the link, not on what it points at.">link</span>' : '';
+        return linkChip + gitChip + groupChip + chips;
       },
       decorate: (el, row) => {
         if (row.dir) el.querySelector('.dirarrow').textContent = '›';

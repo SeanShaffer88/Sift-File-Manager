@@ -43,13 +43,28 @@ function b64(typed) {
   return Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength).toString('base64');
 }
 
-async function listDir(dir, { eager = true } = {}) {
+/**
+ * Hidden, for this shell, is a name that begins with a dot. On Windows hidden
+ * is an attribute of the file, and Node does not read attributes: a file
+ * Explorer hides is listed here unless its name also begins with a dot.
+ */
+function isHidden(name) {
+  return name.charCodeAt(0) === 46;
+}
+
+async function listDir(dir, { eager = true, showHidden = true } = {}) {
   const t0 = performance.now();
   let entries;
   try {
     entries = await fsp.readdir(dir, { withFileTypes: true });
   } catch (e) {
     return { ok: false, error: e.code || String(e.message), dir };
+  }
+  let hidden = 0;
+  if (!showHidden) {
+    const all = entries.length;
+    entries = entries.filter((e) => !isHidden(e.name));
+    hidden = all - entries.length;
   }
   const n = entries.length;
   const kind = new Uint8Array(n);
@@ -123,7 +138,7 @@ async function listDir(dir, { eager = true } = {}) {
     },
     kinds: KIND_NAMES,
     stats_included: withMeta,
-    counts: { entries: n, dirs, files, bytes },
+    counts: { entries: n, dirs, files, bytes, hidden },
     took_ms: Math.round((performance.now() - t0) * 100) / 100,
   };
 }
@@ -147,14 +162,14 @@ function ancestry(dir) {
 }
 
 /** One level of children for a tree node, cheap: no stats. */
-async function treeChildren(dir) {
+async function treeChildren(dir, showHidden = false) {
   try {
     const entries = await fsp.readdir(dir, { withFileTypes: true });
     return {
       ok: true,
       dir,
       children: entries
-        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+        .filter((e) => e.isDirectory() && (showHidden || !isHidden(e.name)))
         .map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
         .sort((a, b) => TREE_COLLATOR.compare(a.name, b.name)),
     };
@@ -215,7 +230,7 @@ parentPort.on('message', async (msg) => {
   try {
     let result;
     if (type === 'list') {
-      result = await listDir(payload.dir, { eager: payload.eager !== false });
+      result = await listDir(payload.dir, { eager: payload.eager !== false, showHidden: payload.showHidden !== false });
       if (result.ok) {
         result.ancestry = ancestry(payload.dir);
         if (payload.withMeta) {
@@ -248,7 +263,7 @@ parentPort.on('message', async (msg) => {
         }
       }
     } else if (type === 'tree') {
-      result = await treeChildren(payload.dir);
+      result = await treeChildren(payload.dir, !!payload.showHidden);
     } else if (type === 'stat') {
       const s = await fsp.stat(payload.path);
       result = { size: s.size, mtime: Math.round(s.mtimeMs), dir: s.isDirectory() };

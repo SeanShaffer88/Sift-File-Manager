@@ -3,6 +3,9 @@
 #
 #   tools/make-icons.sh assets/sift-icon-source.jpg
 #
+# Run on Linux only so far. On Windows: under WSL, or Git Bash with ImageMagick
+# first on the PATH. Windows has a convert.exe of its own, for disks.
+#
 # Requires ImageMagick 6 (`convert`). No SVG delegate, no rsvg, no Python — the
 # rounded mask is written byte by byte below because the usual shortcut
 # (`-draw "roundrectangle"`) needs the SVG delegate that a minimal container

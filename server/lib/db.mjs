@@ -11,8 +11,43 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
+// The schema has a number, kept in the database itself (meta.schema_version),
+// and openDb acts on it:
+//
+//   no number     a new database: the tables are made and it is given this one
+//   the same      opened as it is
+//   lower         each step in MIGRATIONS is run in order, every one inside a
+//                 transaction with its new number, so a database is never left
+//                 between two versions
+//   higher        refused, untouched: it was written by a newer Sift, and this
+//                 one does not know what its tables mean
+//
+// It has been 3 since 1.0.0 and no table here has changed shape, so there is
+// no step yet: a database from any release opens under any other. The tables
+// that 1.5.0 added (folder sizes, frecency, the name index, organizing rules)
+// are made where they are first used and are not counted here.
+//
+// A change to a table above means: raise this number, and add the step that
+// turns the old shape into the new one. docs/OPERATING.md says what a person
+// upgrading or going back has to know.
 export const SCHEMA_VERSION = 3;
 export const EMBED_DIM = 384;
+
+/**
+ * MIGRATIONS[n] turns a database of version n-1 into version n.
+ * @type {Record<number, (db: import('node:sqlite').DatabaseSync) => void>}
+ */
+export const MIGRATIONS = {};
+
+/** A database this build will not open, and why. `code` says which. */
+export class SchemaError extends Error {
+  constructor(code, message, detail = {}) {
+    super(message);
+    this.name = 'SchemaError';
+    this.code = code;
+    Object.assign(this, detail);
+  }
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -151,25 +186,98 @@ export function normKey(p) {
   return process.platform === 'win32' ? n.toLowerCase() : n;
 }
 
-export function openDb(file) {
+/** The version a database says it is, or null where it does not say. */
+export function schemaVersionOf(db) {
+  const has = db.prepare("SELECT 1 AS yes FROM sqlite_master WHERE type='table' AND name='meta'").get();
+  if (!has) return null;
+  const row = db.prepare("SELECT value FROM meta WHERE key='schema_version'").get();
+  if (!row) return null;
+  const n = Number(row.value);
+  if (!Number.isInteger(n) || n < 1) {
+    throw new SchemaError('SIFT_SCHEMA_UNREADABLE', `the database's schema version is ${JSON.stringify(row.value)}, which is not a version`, {
+      found: row.value,
+    });
+  }
+  return n;
+}
+
+/**
+ * Bring a database up to `to`, one version at a time. Returns the versions it
+ * passed through. Throws, changing nothing further, where a step is missing.
+ */
+export function migrate(db, { from, to = SCHEMA_VERSION, steps = MIGRATIONS } = {}) {
+  const applied = [];
+  for (let next = from + 1; next <= to; next++) {
+    const step = steps[next];
+    if (typeof step !== 'function') {
+      throw new SchemaError(
+        'SIFT_SCHEMA_GAP',
+        `the database is at schema ${next - 1} and this Sift needs ${to}, but it has no step from ${next - 1} to ${next}`,
+        { found: next - 1, wanted: to }
+      );
+    }
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      // Asked again now that the write lock is held: the indexer opens the same
+      // file at the same moment, and one of the two gets here second.
+      if (schemaVersionOf(db) >= next) {
+        db.exec('COMMIT');
+        continue;
+      }
+      step(db);
+      db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(next));
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    applied.push(next);
+  }
+  return applied;
+}
+
+/**
+ * Open the database, making or migrating its tables. See SCHEMA_VERSION for
+ * what happens to a database of each age. `version` and `steps` are for tests.
+ */
+export function openDb(file, { version = SCHEMA_VERSION, steps = MIGRATIONS } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA synchronous = NORMAL');
-  db.exec('PRAGMA busy_timeout = 8000');
-  db.exec('PRAGMA foreign_keys = ON');
-  db.exec('PRAGMA temp_store = MEMORY');
-  db.exec('PRAGMA cache_size = -32000'); // 32 MB, keeps us inside the memory budget
-  db.exec(SCHEMA);
-  const v = db.prepare("SELECT value FROM meta WHERE key='schema_version'").get();
-  if (!v) {
-    db.prepare("INSERT INTO meta(key,value) VALUES('schema_version',?)").run(String(SCHEMA_VERSION));
-    db.prepare("INSERT INTO meta(key,value) VALUES('created_at',?)").run(String(Date.now()));
-  } else if (Number(v.value) !== SCHEMA_VERSION) {
-    // Migrations are additive in this build; rebuild-from-source is the fallback.
-    db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(SCHEMA_VERSION));
+  try {
+    db.exec('PRAGMA busy_timeout = 8000');
+    // Asked before anything is written: a database from a newer Sift is left
+    // exactly as it was found. Releases up to 1.6.0 did not ask. They wrote
+    // their own number over whatever was there.
+    const found = schemaVersionOf(db);
+    if (found != null && found > version) {
+      throw new SchemaError(
+        'SIFT_SCHEMA_NEWER',
+        `${file} was written by a newer Sift (schema ${found}); this one knows schema ${version}. ` +
+          'It has not been changed. Use the newer Sift, or point SIFT_DATA at another folder.',
+        { found, wanted: version }
+      );
+    }
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA synchronous = NORMAL');
+    db.exec('PRAGMA foreign_keys = ON');
+    db.exec('PRAGMA temp_store = MEMORY');
+    db.exec('PRAGMA cache_size = -32000'); // 32 MB, keeps us inside the memory budget
+    db.exec(SCHEMA);
+    if (found == null) {
+      db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)").run(String(version));
+      db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('created_at',?)").run(String(Date.now()));
+    } else if (found < version) {
+      migrate(db, { from: found, to: version, steps });
+    }
+    return db;
+  } catch (e) {
+    try {
+      db.close();
+    } catch {
+      /* it was never usable */
+    }
+    throw e;
   }
-  return db;
 }
 
 /** Insert-or-get a tag by its slash-separated path, creating ancestors. */

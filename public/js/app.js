@@ -3,6 +3,7 @@ import { Shell, escapeHtml, tagChip } from './shell.js';
 import { icons } from './icons.js';
 import { perf } from './perf.js';
 import { fmtSize, fmtDate } from './vlist.js';
+import { DENSE_LABEL, DENSE_TITLE, retrieverLabel, hitBadge } from './labels.js';
 
 export const COLORS = [
   { hex: '#7c8cff', name: 'Indigo' },
@@ -31,7 +32,7 @@ const COMMANDS = [
   { id: 'manage-tags', label: 'Manage tags', keys: '', icon: 'tag' },
   { id: 'manage-colors', label: 'Manage folder colours', keys: '', icon: 'palette' },
   { id: 'new-folder', label: 'New folder', keys: 'Ctrl Shift N', icon: 'folder' },
-  { id: 'reindex', label: 'Rebuild the semantic index', keys: '', icon: 'refresh' },
+  { id: 'reindex', label: 'Rebuild the search index', keys: '', icon: 'refresh' },
   { id: 'bench', label: 'Run benchmarks', keys: '', icon: 'cpu' },
   { id: 'settings', label: 'Settings', keys: 'Ctrl ,', icon: 'gear' },
   { id: 'toggle-theme', label: 'Toggle dark / light theme', keys: '', icon: 'eye' },
@@ -53,6 +54,10 @@ const COMMANDS = [
   { id: 'group-date', label: 'Group list by date', keys: '', icon: 'list' },
   { id: 'group-size', label: 'Group list by size', keys: '', icon: 'list' },
   { id: 'group-off', label: 'Turn grouping off', keys: '', icon: 'list' },
+  { id: 'toggle-hidden', label: 'Show / hide hidden files', keys: 'Ctrl H', icon: 'eye' },
+  { id: 'tags-read-back', label: 'Tags: read back from the files', keys: '', icon: 'tag' },
+  { id: 'tags-forget-missing', label: 'Tags: forget files that are gone…', keys: '', icon: 'tag' },
+  { id: 'empty-trash', label: 'Empty the recycle area…', keys: '', icon: 'trash' },
 ];
 
 class App {
@@ -140,7 +145,15 @@ class App {
   async poll() {
     try {
       const h = await this.api('/api/health');
+      // The engine read tags out of files on its own (a file moved in by
+      // another program, say): the list on screen is out of date.
+      const stale = this.health && h.tags_rev !== undefined && this.health.tags_rev !== undefined && h.tags_rev !== this.health.tags_rev;
       this.health = h;
+      if (stale && !this.overlay) {
+        await this.reloadTags().catch(() => {});
+        const tab = this.shell?.activeTab();
+        if (tab) this.shell.navigate(tab.cwd, { fromTab: true }).catch(() => {});
+      }
       const idx = await this.api('/api/index/status');
       this.indexStatus = idx;
       this.updateIndexBadge();
@@ -236,6 +249,18 @@ class App {
         break;
       case 'toggle-theme':
         this.saveSetting('theme', this.settings.theme === 'dark' ? 'light' : 'dark');
+        break;
+      case 'toggle-hidden':
+        await this.setShowHidden(this.settings.show_hidden !== true);
+        break;
+      case 'tags-read-back':
+        await this.readTagsBack(false);
+        break;
+      case 'tags-forget-missing':
+        await this.readTagsBack(true);
+        break;
+      case 'empty-trash':
+        await this.emptyTrashDialog();
         break;
       case 'toggle-preview':
         this.saveSetting('preview', this.settings.preview === false);
@@ -807,16 +832,16 @@ class App {
     host.innerHTML = `
       <div class="searchview">
         <div class="searchbar">
-          <div class="grow"><input class="sinput" placeholder="Describe what you are looking for…" value="${escapeHtml(this.searchQuery || '')}" spellcheck="false" /></div>
+          <div class="grow"><input class="sinput" placeholder="Words from what you are looking for…" value="${escapeHtml(this.searchQuery || '')}" spellcheck="false" /></div>
           <div class="seg" role="group" aria-label="Search scope">
             <button class="pill toggle ${this.searchMode === 'folder' ? 'on' : ''}" data-scope="folder" title="Filter current folder (Ctrl+F)">${icons.filter}This folder</button>
             <button class="pill toggle ${this.searchMode === 'all' ? 'on' : ''}" data-scope="all" title="Search all indexed files (Ctrl+Shift+F)">${icons.search}All indexed</button>
           </div>
-          <button class="pill toggle ${semantic ? 'on' : ''}" data-semantic="1" title="Toggle the dense retriever">${icons.sparkle}Semantic</button>
+          <button class="pill toggle ${semantic ? 'on' : ''}" data-semantic="1" title="${escapeHtml(DENSE_TITLE)} Click to turn it on or off.">${icons.sparkle}Fuzzy</button>
           <button class="pill toggle" data-close-search="1" title="Close search">${icons.x}</button>
         </div>
         <div class="hits">
-          ${res ? this.hitsHtml(res) : `<div class="empty"><div class="big">Search by meaning, not just by name</div><div class="sub">Queries are answered locally by fusing BM25 keyword ranking with a dense vector index. Nothing is sent anywhere.</div></div>`}
+          ${res ? this.hitsHtml(res) : `<div class="empty"><div class="big">Search inside files, not just their names</div><div class="sub">Answered on this machine by two retrievers, fused: the words themselves (BM25), and a fuzzy match on pieces of words. It finds another word order or part of a word. It does not know synonyms. Nothing is sent anywhere.</div></div>`}
         </div>
       </div>`;
     const input = host.querySelector('.sinput');
@@ -850,23 +875,20 @@ class App {
       <div class="rowline" style="padding:2px 6px 10px;border:none">
         <div class="rl-main">
           <div class="rl-title">${res.hits.length} result${res.hits.length === 1 ? '' : 's'} <span class="hint">for “${escapeHtml(res.query)}”</span></div>
-          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · semantic ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files'}</div>
+          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · ${DENSE_LABEL} ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files'}</div>
         </div>
       </div>`;
     if (!res.hits.length) {
-      return `${head}<div class="empty"><div class="big">No matches</div><div class="sub">${res.retriever.semantic === 0 ? 'The index is empty — run “Rebuild the semantic index” from the palette.' : 'Try fewer, more distinctive words.'}</div></div>`;
+      return `${head}<div class="empty"><div class="big">No matches</div><div class="sub">${res.retriever.semantic === 0 ? 'The index is empty — run “Rebuild the search index” from the palette.' : 'Try fewer, more distinctive words.'}</div></div>`;
     }
     const rows = res.hits
       .map((h) => {
-        // A purely semantic hit below the confidence floor is labelled "weak"
-        // rather than presented with the same authority as a real match. Saying
-        // "this is the least bad row I have" is more useful than a number.
-        const weak = h.semantic_confidence === 'weak' && !h.matched_by.includes('keyword');
-        const why = h.matched_by.length === 2
-          ? '<span class="why both">keyword + semantic</span>'
-          : h.matched_by[0] === 'keyword'
-            ? '<span class="why kw">keyword</span>'
-            : `<span class="why sem${weak ? ' weak' : ''}">semantic${weak ? ' · weak match' : ''}</span>`;
+        // A hit found only by the second retriever, below the confidence floor,
+        // is labelled "weak" rather than presented with the same authority as a
+        // real match. Saying "this is the least bad row I have" is more useful
+        // than a number. The words, and what each means, are in labels.js.
+        const badge = hitBadge(h);
+        const why = `<span class="why ${badge.kind}${badge.weak ? ' weak' : ''}" title="${escapeHtml(badge.title)}">${badge.text}</span>`;
         const rel = h.path.startsWith(this.bootstrap.root) ? h.path.slice(this.bootstrap.root.length) : h.path;
         const dir = rel.split('/').slice(0, -1).join('/') || '/';
         const snippet = (h.snippet || '')
@@ -1014,7 +1036,7 @@ class App {
       for (const h of hits) {
         const idx = items.push({ kind: 'file', path: h.path, chunk: h.chunk_id, label: h.name }) - 1;
         const snip = (h.snippet || '').replace(/</g, '&lt;').replace(/\u0001/g, '<mark>').replace(/\u0002/g, '</mark>');
-        groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--text-3)">${icons.file}</span><div class="pi-main"><div class="pi-label">${escapeHtml(h.name)} <span style="color:var(--text-3);font-weight:400">${escapeHtml(h.path.split('/').slice(0, -1).join('/'))}</span></div><div class="pi-hint">${h.matched_by.join(' + ')} · ${snip.slice(0, 110)}</div></div><span class="pi-key">${h.score.toFixed(2)}</span></div>`);
+        groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--text-3)">${icons.file}</span><div class="pi-main"><div class="pi-label">${escapeHtml(h.name)} <span style="color:var(--text-3);font-weight:400">${escapeHtml(h.path.split('/').slice(0, -1).join('/'))}</span></div><div class="pi-hint">${h.matched_by.map(retrieverLabel).join(' + ')} · ${snip.slice(0, 110)}</div></div><span class="pi-key">${h.score.toFixed(2)}</span></div>`);
       }
     }
     if (!items.length) {
@@ -1701,6 +1723,100 @@ class App {
     });
   }
 
+  /** Names that begin with a dot: shown or not. The server does the leaving out. */
+  async setShowHidden(on) {
+    this.settings.show_hidden = !!on;
+    try {
+      await this.api('/api/settings', { method: 'POST', body: { show_hidden: !!on } });
+      const tab = this.shell.activeTab();
+      await this.shell.navigate(tab.cwd, { fromTab: true });
+      const hidden = tab.listing?.counts?.hidden || 0;
+      this.toast('ok', on ? 'Hidden files are shown' : 'Hidden files are hidden', on ? 'Names that begin with a dot are listed.' : hidden ? `${hidden.toLocaleString()} in this folder.` : 'Names that begin with a dot are left out.');
+    } catch (e) {
+      this.toast('err', 'Could not change that', e.message);
+    }
+  }
+
+  /**
+   * Ask the engine to read tags out of the files now. With `forget`, also to
+   * drop its records of tagged files that are not there, after saying how many.
+   */
+  async readTagsBack(forget) {
+    try {
+      let r = await this.api('/api/tags/reconcile', { method: 'POST', body: {} });
+      if (r.supported === false) {
+        this.toast('warn', 'Tags cannot be read from files here', r.reason || 'This volume does not hold them.');
+        if (!forget) return;
+      }
+      if (forget) {
+        if (!r.missing) {
+          this.toast('ok', 'Nothing to forget', 'Every tagged file the database knows of is where it says.');
+        } else {
+          const ok = await this.confirmSheet({
+            title: 'Forget tags of files that are gone',
+            sub: `${r.missing.toLocaleString()} tagged file${r.missing === 1 ? ' is' : 's are'} not where the database has ${r.missing === 1 ? 'it' : 'them'}. A file another program moved has been found again by the tags it carries; these have not. They may be deleted, or on a drive that is not connected, or in a branch that is not checked out.`,
+            note: 'Forgetting removes the record, not a file. If one of them comes back carrying its tags, they are read again. If it comes back without, they are gone.',
+            confirm: 'Forget them',
+            danger: true,
+          });
+          if (!ok) return;
+          r = await this.api('/api/tags/reconcile', { method: 'POST', body: { forget: true } });
+          this.toast('ok', 'Forgotten', `${(r.forgotten || 0).toLocaleString()} record${r.forgotten === 1 ? '' : 's'} removed.`);
+        }
+      } else {
+        const parts = [];
+        if (r.adopted) parts.push(`${r.adopted.toLocaleString()} file${r.adopted === 1 ? '' : 's'} read back`);
+        if (r.created_tags) parts.push(`${r.created_tags} tag${r.created_tags === 1 ? '' : 's'} made`);
+        if (r.repaired) parts.push(`${r.repaired} given their copy again`);
+        if (r.differing) parts.push(`${r.differing} where file and database disagree, left alone`);
+        if (r.missing) parts.push(`${r.missing} tagged file${r.missing === 1 ? '' : 's'} not found`);
+        this.toast('ok', 'Tags read back from the files', parts.length ? parts.join(' · ') : `Nothing new in ${(r.seen || 0).toLocaleString()} files.`);
+      }
+      if (r.tags) this.tags = r.tags;
+      await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+    } catch (e) {
+      this.toast('err', 'Tags could not be read back', e.message);
+    }
+  }
+
+  confirmSheet({ title, sub, note, confirm = 'OK', danger = false, extra = null }) {
+    return new Promise((resolve) => {
+      const body = `
+        ${sub ? `<div class="hint" style="font-size:12.5px;color:var(--text-1);margin-bottom:10px">${escapeHtml(sub)}</div>` : ''}
+        ${note ? `<div class="hint" style="margin-top:10px">${escapeHtml(note)}</div>` : ''}`;
+      const foot = [{ label: 'Cancel', ghost: true, action: () => resolve(false) }];
+      if (extra) foot.push({ label: extra.label, action: () => resolve(extra.value) });
+      foot.push({ label: confirm, danger, primary: !danger, action: () => resolve(true) });
+      this.sheet({ title, body, foot });
+    });
+  }
+
+  /** What the recycle area holds, and a way to delete it for good. */
+  async emptyTrashDialog() {
+    try {
+      const info = await this.api('/api/trash');
+      if (!info.deletions) {
+        this.toast('ok', 'The recycle area is empty', info.dir);
+        return;
+      }
+      const day = (t) => new Date(t).toLocaleDateString();
+      const span = info.oldest_at === info.newest_at || day(info.oldest_at) === day(info.newest_at) ? `on ${day(info.newest_at)}` : `between ${day(info.oldest_at)} and ${day(info.newest_at)}`;
+      const choice = await this.confirmSheet({
+        title: 'Empty the recycle area',
+        sub: `${info.files.toLocaleString()} file${info.files === 1 ? '' : 's'}, ${fmtSize(info.bytes)}, from ${info.deletions.toLocaleString()} deletion${info.deletions === 1 ? '' : 's'} ${span}. They are in ${info.dir}.`,
+        note: 'Emptying deletes them for good. It cannot be undone, and the deletions can no longer be undone either. Nothing empties the recycle area unless you do.',
+        confirm: 'Empty it',
+        danger: true,
+        extra: { label: 'Only what is older than 30 days', value: 'old' },
+      });
+      if (!choice) return;
+      const r = await this.api('/api/trash/empty', { method: 'POST', body: choice === 'old' ? { older_than_days: 30 } : {} });
+      this.toast('ok', r.removed ? 'Recycle area emptied' : 'Nothing was old enough', r.removed ? `${r.files.toLocaleString()} file${r.files === 1 ? '' : 's'}, ${fmtSize(r.bytes)} deleted for good${r.kept ? ` · ${r.kept} deletion${r.kept === 1 ? '' : 's'} kept` : ''}.` : `${r.kept} deletion${r.kept === 1 ? '' : 's'} kept.`);
+    } catch (e) {
+      this.toast('err', 'The recycle area was not emptied', e.message);
+    }
+  }
+
   showSettings() {
     const s = this.settings;
     const idx = this.indexStatus || this.bootstrap?.index || {};
@@ -1710,6 +1826,13 @@ class App {
         <div class="seg"><button class="pill toggle ${s.theme === 'dark' ? 'on' : ''}" data-theme-set="dark">Dark</button><button class="pill toggle ${s.theme === 'light' ? 'on' : ''}" data-theme-set="light">Light</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Row density</div><div class="rl-sub">Compact fits more rows per screen</div></div>
         <div class="seg"><button class="pill toggle ${s.density === 'comfortable' ? 'on' : ''}" data-density-set="comfortable">Comfortable</button><button class="pill toggle ${s.density === 'compact' ? 'on' : ''}" data-density-set="compact">Compact</button></div></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Hidden files</div><div class="rl-sub">Names that begin with a dot. Windows' own hidden attribute is not read here.</div></div>
+        <div class="seg"><button class="pill toggle ${s.show_hidden === true ? 'on' : ''}" data-hidden-set="1">Shown</button><button class="pill toggle ${s.show_hidden !== true ? 'on' : ''}" data-hidden-set="">Hidden</button></div></div>
+      <div class="pv-section">Files</div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Recycle area</div><div class="rl-sub">What Sift deletes is kept until you empty it. It is not the system's trash.</div></div>
+        <button class="btn ghost" data-act3="empty-trash">Empty…</button></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Tags in the files</div><div class="rl-sub">A file's tags are written into the file, and read back from it when it turns up somewhere the database does not know.</div></div>
+        <button class="btn ghost" data-act3="tags-read-back">Read back now</button><button class="btn ghost" data-act3="tags-forget-missing">Forget missing…</button></div>
       <div class="pv-section">Index &amp; privacy</div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Local-only extraction and embedding</div><div class="rl-sub">No network calls. Extraction and vectors run in worker threads on this machine.</div></div><span class="badge ok">enforced</span></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Indexed corpus</div><div class="rl-sub">${(idx.db?.files || 0).toLocaleString()} files · ${(idx.db?.chunks || 0).toLocaleString()} chunks · ${(idx.db?.vectors || 0).toLocaleString()} vectors</div></div>
@@ -1741,6 +1864,13 @@ class App {
           this.showSettings();
         }));
         sheet.querySelector('[data-act3="reindex"]')?.addEventListener('click', () => this.command('reindex'));
+        for (const id of ['empty-trash', 'tags-read-back', 'tags-forget-missing']) {
+          sheet.querySelector(`[data-act3="${id}"]`)?.addEventListener('click', () => this.command(id));
+        }
+        sheet.querySelectorAll('[data-hidden-set]').forEach((b) => b.addEventListener('click', async () => {
+          await this.setShowHidden(b.dataset.hiddenSet === '1');
+          this.showSettings();
+        }));
         sheet.querySelectorAll('[data-verify-set]').forEach((b) => b.addEventListener('click', () => {
           this.saveSetting('copy_verify', b.dataset.verifySet === '1');
           this.showSettings();
@@ -2107,6 +2237,10 @@ class App {
       e.preventDefault();
       return this.command('toggle-tree');
     }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      return this.command('toggle-hidden');
+    }
     if (mod && e.key === 'F5') {
       e.preventDefault();
       return this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
@@ -2170,6 +2304,7 @@ class App {
       ['Ctrl Tab', 'Next tab'],
       ['Ctrl 1 / 2 / 3', 'List / column / dual-pane layout'],
       ['Ctrl B', 'Toggle folder tree'],
+      ['Ctrl H', 'Show or hide hidden files'],
       ['Ctrl K or :', 'Command palette'],
       ['/', 'Omnibar'],
       ['Ctrl F', 'Filter current folder'],
@@ -2216,10 +2351,11 @@ class App {
     const mem = this.health?.memory;
     el.innerHTML = `
       <span class="sb">${listing ? `${listing.counts.entries.toLocaleString()} item${listing.counts.entries === 1 ? '' : 's'}` : '—'}</span>
+      ${listing?.counts?.hidden ? `<span class="sb clickable" data-act4="toggle-hidden" title="Names that begin with a dot are left out. Click, or Ctrl H, to show them.">· ${listing.counts.hidden.toLocaleString()} hidden</span>` : ''}
       ${sel.length ? `<span class="sb">· ${sel.length} selected${selBytes ? ` (${fmtSize(selBytes)})` : ''}</span>` : ''}
       <span class="sb">·</span>
       <span class="sb">listed in ${this.stats.listMs ? this.stats.listMs.toFixed(0) : '—'} ms</span>
-      <span class="sb clickable" data-act4="queue" title="Operation queue">${icons.queue} queue</span>
+      <span class="sb clickable" data-act4="open-queue" title="Operation queue">${icons.queue} queue</span>
       <div class="spacer"></div>
       ${(() => {
         // Only claim a p99 when there are enough paints to have a distribution.

@@ -9,6 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { budgetForHeadless } from './bench-budgets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.SIFT_ROOT ? path.resolve(process.env.SIFT_ROOT) : path.join(HERE, '..', 'workspace');
@@ -22,8 +23,16 @@ const med = (a) => {
 };
 const ms = (n) => `${n < 10 ? n.toFixed(2) : Math.round(n)} ms`;
 
-function budget(name, value, limit, fmt, detail) {
+// What this run measured, for tools/check-readme-bench.mjs to hold the
+// documents to: written beside the database when the run ends.
+const measured = [];
+
+function budget(name, value, fmt, detail) {
+  const held = budgetForHeadless(name);
+  if (!held) throw new Error(`no budget is recorded for the row "${name}" (tools/bench-budgets.mjs)`);
+  const limit = held.limit;
   const pass = value < limit;
+  measured.push({ name, value: Math.round(value * 1000) / 1000, unit: held.unit, limit, pass });
   console.log(
     `  ${pass ? 'PASS' : 'OVER'}  ${name.padEnd(40)} ${fmt(value).padStart(10)}  (budget < ${limit})  ${detail || ''}`
   );
@@ -46,7 +55,7 @@ try {
     runs.push(performance.now() - t0);
   }
   const listOpen = med(runs.slice(1));
-  rows.push(budget('Open a 100,000-entry folder', listOpen, 200, ms, `${last.n.toLocaleString()} rows · worker ${Math.round(last.took_ms)} ms · ${(JSON.stringify(last).length / 1e6).toFixed(1)} MB payload`));
+  rows.push(budget('Open a 100,000-entry folder', listOpen, ms, `${last.n.toLocaleString()} rows · worker ${Math.round(last.took_ms)} ms · ${(JSON.stringify(last).length / 1e6).toFixed(1)} MB payload`));
 
   // decode + sort in the client representation
   const decodeRuns = [];
@@ -73,7 +82,7 @@ try {
   // 4. memory
   const m = process.memoryUsage();
   const heapMb = m.heapUsed / 1048576;
-  rows.push(budget('Server heap after listing 100,000', heapMb, 80, (v) => `${v.toFixed(1)} MB`, `rss ${(m.rss / 1048576).toFixed(0)} MB incl. runtime · rows materialised lazily`));
+  rows.push(budget('Server heap after listing 100,000', heapMb, (v) => `${v.toFixed(1)} MB`, `rss ${(m.rss / 1048576).toFixed(0)} MB incl. runtime · rows materialised lazily`));
 
   // 5. frame work: simulate the paint path (row materialisation + DOM-less patch)
   const paintRuns = [];
@@ -87,12 +96,23 @@ try {
     paintRuns.push(performance.now() - t0);
   }
   const p99 = [...paintRuns].sort((a, b) => a - b)[Math.floor(paintRuns.length * 0.99)];
-  rows.push(budget('Paint path p99 (34 rows/frame)', p99, 8, ms, 'row materialisation only; in-app with real DOM: ~3 ms p99'));
+  rows.push(budget('Paint path p99 (34 rows/frame)', p99, ms, 'row materialisation only; in-app with real DOM: ~3 ms p99'));
 
   db.close();
   const passed = rows.filter(Boolean).length;
   console.log(`\n  ${passed}/${rows.length} headless-measurable budgets met (2 browser-only budgets are in the app panel)\n`);
   process.exitCode = passed === rows.length ? 0 : 1;
+
+  const out = path.join(DATA, 'bench-latest.json');
+  fs.writeFileSync(
+    out,
+    JSON.stringify(
+      { at: new Date().toISOString(), node: process.version, platform: process.platform, cpus: os.cpus().length, rows: measured },
+      null,
+      2
+    ) + '\n'
+  );
+  console.log(`  written to ${out}; npm run bench:check holds the documents to it\n`);
 } catch (e) {
   console.error('bench failed:', e);
   process.exitCode = 1;

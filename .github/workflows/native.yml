@@ -33,6 +33,10 @@ name: native
 #   setup     Sift is installed on the runner with that setup program, what
 #             arrived is compared with what was sent, and it is removed again:
 #             unattended, and through its dialogs.
+#   engine    everything `npm test` runs, on Linux: the engine, the server's
+#             rules for whom it answers, the schema, a cancel. Then the headless
+#             benchmark, and the tables in the documents held to it. Until 1.7.0
+#             no run of this workflow ran the engine's tests at all.
 #
 # This workflow is also how a release is made, and the only way one is. Every
 # release carries a setup program; the way to keep a rule like that is to leave
@@ -85,6 +89,13 @@ on:
       # which is how a broken check stays green.
       - '.github/scripts/**'
       - '.github/workflows/native.yml'
+      # The engine and the browser shell, for the engine job. Not README.md:
+      # it changes with every sentence, and a run builds the Windows shell too.
+      - 'server/**'
+      - 'public/**'
+      - 'test/**'
+      - 'tools/**'
+      - 'docs/BENCHMARKS.md'
   pull_request:
     paths:
       - 'native/**'
@@ -103,6 +114,11 @@ on:
       - 'docs/releases/**'
       - '.github/scripts/**'
       - '.github/workflows/native.yml'
+      - 'server/**'
+      - 'public/**'
+      - 'test/**'
+      - 'tools/**'
+      - 'docs/BENCHMARKS.md'
   workflow_dispatch:
     inputs:
       installer_for:
@@ -660,6 +676,89 @@ jobs:
       - name: One version everywhere, with its notes, and the rules for the licences
         run: node --no-warnings=ExperimentalWarning --test test/version.test.mjs test/third-party-notices.test.mjs
 
+  engine:
+    # The engine and the browser shell: everything `npm test` runs.
+    #
+    # Until 1.7.0 this workflow ran four of the engine's test files, the ones
+    # the native shell depends on, and no run anywhere ran the rest. They were
+    # run by hand, on the machine they were written on. One of them cancelled an
+    # operation that did not exist and passed on either answer, and a cancelled
+    # copy was being recorded as a failed one.
+    #
+    # On Linux only. The engine's tests have never been run on Windows, where
+    # tags go into alternate data streams and not extended attributes: that
+    # path is written and not tried, and the README says so.
+    #
+    # The second step is the benchmark tables. The tables in README.md and
+    # docs/BENCHMARKS.md are held to each other and to the budgets in the code,
+    # which is exact; then to a run on this machine, which is not the machine
+    # they were measured on, so the tolerance is wide. It catches a number that
+    # is several times out, and a budget that is no longer met.
+    name: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The engine's tests
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          echo "=== node $(node --version): npm test ===" | tee -a ci.log
+          npm test 2>&1 | tee -a ci.log
+      - name: The benchmark tables, against the code and against a run here
+        id: tables
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          echo "=== npm run seed ===" | tee -a ci.log
+          npm run seed 2>&1 | tail -n 4 | tee -a ci.log
+          echo "=== npm run bench ===" | tee -a ci.log
+          # A shared machine has slow minutes: the first run here took 109 ms
+          # to open the folder, twice what it takes where the table was made,
+          # against a budget of 200. A budget missed three times running is a
+          # finding. Missed once, it is the machine.
+          met=""
+          for attempt in 1 2 3; do
+            if npm run bench 2>&1 | tee -a ci.log; then met=yes; break; fi
+            echo "(attempt $attempt missed a budget)" | tee -a ci.log
+          done
+          [ -n "$met" ]
+          echo "=== npm run bench:check -- --require-results --tolerance 300 ===" | tee -a ci.log
+          npm run bench:check -- --require-results --tolerance 300 2>&1 | tee -a ci.log
+      - name: Collect the results
+        id: results
+        if: always()
+        run: |
+          failed=""
+          check() { if [ "$2" != "success" ]; then failed="$failed $1($2)"; fi; printf '  %-10s %s\n' "$1" "$2" | tee -a ci.log; }
+          echo "=== results ===" | tee -a ci.log
+          check tests     "${{ steps.tests.outcome }}"
+          check tables    "${{ steps.tables.outcome }}"
+          if [ -n "$failed" ]; then
+            echo "FAILED:$failed" | tee -a ci.log
+            echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          else
+            echo "every step passed" | tee -a ci.log
+          fi
+      - name: Publish the log
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INSTALLER_FOR: ${{ github.event.inputs.installer_for }}
+        run: bash .github/scripts/push-log.sh engine
+      - name: Verdict
+        if: always()
+        run: |
+          if [ -n "${{ steps.results.outputs.failed }}" ]; then
+            echo "failed:${{ steps.results.outputs.failed }}"
+            exit 1
+          fi
+          echo "every step passed"
+
   release:
     # The last job, and the only place a release is made or added to.
     #
@@ -670,7 +769,7 @@ jobs:
     # anything failed. The file it publishes is the artifact the Windows job
     # uploaded, which that job uploads only after installing with it.
     name: release
-    needs: [windows, linux, contract]
+    needs: [windows, linux, contract, engine]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.installer_for != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10

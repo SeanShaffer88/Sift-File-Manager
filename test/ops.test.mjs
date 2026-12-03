@@ -149,21 +149,6 @@ test('preview reports destination conflicts instead of overwriting', async () =>
   await box.cleanup();
 });
 
-test('cancelling a copy stops it, and cancellation is reported as such', async () => {
-  const { box, ops } = await engineFor('cancel');
-  // Big enough that the copy loop observes the cancel between chunks.
-  await box.write('big/huge.bin', Buffer.alloc(32 * 1024 * 1024, 7));
-  await fsp.mkdir(path.join(box.root, 'out'));
-  const opId = Number(
-    box.db
-      .prepare("INSERT INTO op(ts,kind,status) VALUES(?,?,'queued')")
-      .run(Date.now(), 'copy').lastInsertRowid
-  );
-  // Queue the real operation, then cancel it by id as soon as it starts.
-  const started = ops.submit({ kind: 'copy', sources: [path.join(box.root, 'big/huge.bin')], dest: path.join(box.root, 'out') });
-  const cancelSoon = setInterval(() => ops.cancel(opId), 1);
-  const op = await started;
-  clearInterval(cancelSoon);
-  assert.ok(['cancelled', 'done'].includes(op.status), `unexpected status ${op.status}`);
-  await box.cleanup();
-});
+// Cancelling is in test/cancel.test.mjs. The test that stood here cancelled an
+// operation that did not exist, and passed whether the copy stopped or ran to
+// its end.

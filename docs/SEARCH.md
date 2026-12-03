@@ -130,9 +130,9 @@ Paraphrases sit at 0.200–0.51; queries with no answer at all top out at 0.115.
 **0.25** splits that gap. Two consequences:
 
 1. A noise query now scores 0.40 instead of 0.78, and only ever as a "weak match".
-2. The UI labels those hits `semantic · weak match` in a dashed, unfilled badge,
-   so they are visibly different from a keyword or confident-semantic hit. The
-   number is no longer the only signal.
+2. The UI labels those hits `fuzzy · weak match` in a dashed, unfilled badge,
+   so they are visibly different from a keyword hit or a confident fuzzy one.
+   The number is no longer the only signal.
 
 `test/search.test.mjs` asserts both directions: a corpus with no answer to a
 query must not produce a hit scoring ≥ 0.7, and the same corpus must still answer
@@ -157,6 +157,49 @@ Each hit reports `matched_by: ['keyword' | 'semantic']`, plus `keyword_rank`,
 renders this as badges beside every result. Stopwords are excluded from scoring
 *and* from highlighting, so a query for "the paper about sparse attention" does
 not highlight the "the" inside "either".
+
+**The badge says `fuzzy` where the API says `semantic`.** The API's name for
+the second retriever dates from when a sentence model was the plan, and it is
+in field names that tests and the page rely on. What a person reads is another
+matter: the encoder in this build matches pieces of words, so a badge that
+said `semantic` promised synonyms it cannot find. Since 1.7.0 the badges read
+`keyword`, `fuzzy`, `keyword + fuzzy` and `fuzzy · weak match`, the toggle
+reads *Fuzzy*, and each says what it means when pointed at. The words are in
+one file, `public/js/labels.js`. When `encode()` is a real sentence model,
+that file is where the word changes back, and the floor above is measured
+again.
+
+### Case, accents and Unicode
+
+What matches what, tried and kept as tests in `test/text-matching.test.mjs`.
+A letter with an accent can be written two ways: as one character, or as the
+letter followed by a combining mark. macOS hands back file names the second
+way, and most typing produces the first. The two look the same and are
+different strings.
+
+| | Case | Accents | The two ways of writing an accent | Other scripts |
+|---|---|---|---|---|
+| **Keyword search** (FTS5, `porter unicode61 remove_diacritics 2`) | ignored | ignored: `resume` finds `résumé` | both found, by either | indexed. Not joined: Korean or Japanese text written the decomposed way is found only by a query written the same way |
+| **Fuzzy retriever** (`encode()` in `chunk.mjs`) | ignored | **a gap in the word**: `résumé` is read as `r` and `sum` | the same gap either way | **not read at all**: it keeps `a`–`z`, digits and a few signs |
+| **Name search** (the name index) | ignored | kept: `resume` does not find `résumé.pdf` | not joined | matched as written |
+| **Tags** | kept: `Urgent` and `urgent` are two tags | kept | not joined: two tags that look the same | as written |
+| **Paths**, for tags and folder colours | kept, except on Windows, where a path is lower-cased first | kept | not joined | as written |
+
+Word endings are folded by the keyword search and by nothing else: `run`
+finds `Running`.
+
+What follows from the table:
+
+- **Search in a language other than English leans on the keyword retriever
+  alone.** The fuzzy one has nothing to say about text outside unaccented
+  Latin letters. It is one regular expression in `tokenize()`, and widening
+  it changes every vector, so the index has to be rebuilt and the floor
+  measured again.
+- **On macOS a tag or a colour can miss its file**, where the path Sift
+  stored and the path it is later given differ only in how an accent is
+  written. Nothing normalises either. Sift has not been run on macOS, so
+  this is from reading the code.
+- **Two tags can look identical.** Tag names are compared byte for byte.
 
 ## Storage
 

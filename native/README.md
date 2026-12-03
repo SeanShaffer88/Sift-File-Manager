@@ -21,10 +21,17 @@ Tags and colours live in the engine's database. `node tools/native-profile.mjs
 loads it. The shell does not need the engine running, and does not need a
 snapshot to browse.
 
+A snapshot is a file made at one moment. The shell never opens the engine's
+database and never talks to the engine, so what is tagged afterwards is not in
+it until it is made again. **The installed shell is started without one**, so
+the Sift in the Start menu shows no tags or colours at all.
+
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.6.0, the first
+and 1.1.0 was given one afterwards. The latest release is 1.7.0, which
+changes the web app and the documents: here it deletes a module that nothing
+called, and the window it installs is 1.6.0's. 1.6.0 was the first
 in which files can be dragged, and with *New folder* and *Paste* in the menu
 of every row. 1.5.0 changed the engine and the browser shell, and the native
 shell it installs behaves as 1.4.0's does. 1.4.0 was the first with a right-click menu, and with a status
@@ -50,6 +57,9 @@ written and writes nothing. Exit codes are 0 done, 1 failed, 2 not understood,
 and ask before running it: choose *More info*, then *Run anyway*. The one
 person who has reported installing it saw no such warning. There is no choice
 of folder and no install for all users.
+
+**It is built for x64 only.** There is no ARM64 setup program. Windows 11 on
+ARM runs x64 programs, and nobody has tried this one there.
 
 To build the setup program yourself, on Windows:
 `pwsh .github/scripts/build-installer.ps1` leaves it in
@@ -87,7 +97,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 
 | Crate | What it owns | Depends on | Tests |
 |---|---|---|---|
-| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 298 on Linux, 302 on Windows |
+| `nodeps/core` | state and reducer, command registry, selection, text fields, layout, the scene vocabulary, the snapshot decoder, the driver; what a file operation is, and what a name may be | std | 285 on Linux, 289 on Windows |
 | `nodeps/fs` | reading directories, and carrying out file operations; a thread per request | std, core | 58 on Linux, 52 on Windows |
 | `nodeps/resgen` | the Windows `.res` format | std | 19 |
 | `nodeps/install` | what installing, updating and removing mean; it reaches the machine only through ports | std | 64 on Linux, 63 on Windows |
@@ -97,7 +107,7 @@ data — a list of *effects* to perform and a *scene* to draw.
 | `setup` | the setup program: the files it carries, and what it says | install, platform; resgen to build | 5 |
 | `bench` | the frame-cost harness | core, render-egui, `egui` | (it is the measurement) |
 
-Counts are as of 1.6.0: 529 on Linux and 574 on
+Counts are as of 1.7.0: 516 on Linux and 561 on
 Windows, as CI ran them;
 `cargo test` prints the current ones. Where the two platforms differ, it is
 because some tests can only run on one — permission bits, symlinks and file
@@ -279,7 +289,16 @@ In rough order of how soon someone would notice:
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
 - **No live refresh.** A folder that changes on disk is not re-read until `F5`.
-- **Tags and colours are read-only, and only as fresh as the snapshot.**
+- **Tags and colours are read-only, and only as fresh as the snapshot.** The
+  installed shell has no snapshot, and so has neither.
+- **A path longer than 260 characters** is listed, copied and renamed: the
+  standard library asks Windows in the long form by itself, the rename that
+  will not replace does the same, and a test renames at more than 300
+  characters. What goes through the Windows shell was not tried at that
+  length: the Recycle Bin, Open, Show in Explorer, files on the clipboard.
+- **A link is shown as what it points at.** A linked folder opens like a
+  folder, and nothing says it is a link. A copy copies the link. Junctions
+  were not tried.
 - **One layout, one window, one dark theme.** No dual pane, columns or tree; no
   tabs; no light theme or high-contrast mode.
 - **No thumbnails or search.**

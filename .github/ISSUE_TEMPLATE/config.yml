@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: What Sift does not do yet
+    url: https://github.com/SeanShaffer88/Sift-File-Manager/blob/main/ROADMAP.md
+    about: The roadmap, and the list of things nobody has tried. Worth a look before reporting something as missing.

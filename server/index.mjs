@@ -16,6 +16,7 @@ import { openDb, normKey, allTags, ensureTag, tagPathOf, tagsForPath, folderColo
 import { OperationEngine } from './lib/ops.mjs';
 import { WorkerPool, scanWorkerPath, indexerWorkerPath, searchWorkerPath } from './workers/pool.mjs';
 import { writeTags, readTags, portabilityInfo } from './lib/ads.mjs';
+import { reconcile, adoptOne, deleteTag, colorsOf, under, noteCleared } from './lib/tagsync.mjs';
 import { SUPPORTED_FORMATS, canExtract } from './lib/extract.mjs';
 import { isInside, resolveInside, humanBytes } from './lib/util.mjs';
 import { SearchEngine } from './lib/search.mjs';
@@ -27,6 +28,7 @@ import { saveSession, getSession, listSessions, deleteSession, gitStatusForFolde
 import { searchNames, updateNameIndex } from './lib/nameindex.mjs';
 import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
+import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -36,6 +38,12 @@ const PUBLIC = path.join(REPO, 'public');
 // Shared with the native shell and the installer; see serveStatic below.
 const ASSETS = path.join(REPO, 'assets');
 const PORT = Number(process.env.PORT || 5173);
+// Where it listens, and whom it answers: see server/lib/guard.mjs. The loopback
+// address unless HOST says otherwise, because this API has no password and can
+// delete files and start a program. HOST=0.0.0.0 puts it on the network, and
+// then SIFT_ALLOWED_HOSTS has to name what it will be called by.
+const HOST = process.env.HOST || '127.0.0.1';
+const guard = makeGuard({ bind: HOST, extraHosts: parseAllowedHosts(process.env.SIFT_ALLOWED_HOSTS) });
 
 fs.mkdirSync(DATA, { recursive: true });
 const DB_FILE = path.join(DATA, 'sift.db');
@@ -72,6 +80,100 @@ async function runSync(reason) {
   }
 }
 
+// Tags are read back from the files: when Sift starts, every few minutes, and
+// soon after the folder on screen changes. One pass at a time, off this thread
+// (lib/tagsync.mjs). SIFT_TAG_SYNC_MS=0 leaves only the pass somebody asks for.
+// Read when the server starts and not when this file is loaded, so that
+// something that starts it (a test) can say first.
+const tagSyncEvery = () => Math.max(0, Number(process.env.SIFT_TAG_SYNC_MS ?? 120000) || 0);
+// `rev` goes up when a pass changes what the database says, so the page, which
+// asks for /api/health every second or so, knows to draw the list again.
+const tagSync = { last: null, running: null, timer: null, soon: null, every_ms: tagSyncEvery(), rev: 0, ended: 0 };
+
+/**
+ * How long to leave between one unasked pass and the next. A pass reads every
+ * file under the root, so on a large root it is not short: never more often
+ * than twenty times what the last one took, which keeps it to a twentieth of
+ * one processor however large the root is.
+ */
+function tagSyncGap(base) {
+  return Math.max(base, (tagSync.last?.ms || 0) * 20);
+}
+
+/** The recycle area, when it lies inside the root: not a place to read tags from. */
+function tagSyncSkip() {
+  return isInside(ROOT, ops.trashDir) ? [ops.trashDir] : [];
+}
+
+function runTagSync(reason, { forget = false } = {}) {
+  if (tagSync.running) return tagSync.running;
+  tagSync.running = (async () => {
+    try {
+      const r = await reconcile({ db, root: ROOT, skip: tagSyncSkip(), forget });
+      // `reason` in a pass's own result is why the files could not be read,
+      // where they could not. What set the pass off is `trigger`.
+      tagSync.last = { ...r, trigger: reason };
+      if (r.adopted || r.repaired || r.forgotten) {
+        tagSync.rev++;
+        pushLog(
+          `tags (${reason}): ${r.adopted} file(s) read back, ${r.repaired} given their copy again` +
+            (r.forgotten ? `, ${r.forgotten} record(s) of missing files forgotten` : '') +
+            ` in ${r.ms} ms`
+        );
+      }
+      return tagSync.last;
+    } catch (e) {
+      tagSync.last = { ok: false, trigger: reason, error: String(e?.message || e), at: Date.now() };
+      pushLog(`tags could not be read back: ${e.message}`);
+      return tagSync.last;
+    } finally {
+      tagSync.running = null;
+      if (reason === 'folder changed') tagSync.ended = Date.now();
+    }
+  })();
+  return tagSync.running;
+}
+
+/**
+ * The folder on screen changed. A folder that something is writing to changes
+ * many times a second, and each pass reads the whole root, so: once things
+ * have been quiet for a moment, and not sooner after the last pass that a
+ * change set off than the gap.
+ */
+function tagSyncSoon(ms = 1500) {
+  if (!tagSync.every_ms || tagSync.stopped) return;
+  if (tagSync.soon) clearTimeout(tagSync.soon);
+  const wait = Math.max(ms, tagSync.ended + tagSyncGap(10000) - Date.now());
+  tagSync.soon = setTimeout(() => {
+    tagSync.soon = null;
+    runTagSync('folder changed');
+  }, wait);
+  tagSync.soon.unref?.();
+}
+
+function startTagSync() {
+  tagSync.every_ms = tagSyncEvery();
+  tagSync.stopped = false;
+  if (!tagSync.every_ms) return;
+  const again = () => {
+    if (tagSync.stopped) return;
+    tagSync.timer = setTimeout(async () => {
+      await runTagSync('timer');
+      again();
+    }, tagSyncGap(tagSync.every_ms));
+    tagSync.timer.unref?.();
+  };
+  runTagSync('start').then(again);
+}
+
+function stopTagSync() {
+  tagSync.stopped = true;
+  if (tagSync.timer) clearTimeout(tagSync.timer);
+  if (tagSync.soon) clearTimeout(tagSync.soon);
+  tagSync.timer = null;
+  tagSync.soon = null;
+}
+
 watcher.on('mode', (m) => {
   watchState.mode = m.mode;
   watchState.detail = m.detail;
@@ -80,6 +182,9 @@ watcher.on('mode', (m) => {
 watcher.on('poll', () => runSync('poll'));
 watcher.on('dirchange', ({ file, dir }) => {
   const full = path.join(dir, file);
+  // Something arrived in, or left, the folder on screen. If it carries tags
+  // the database does not know, they should be on screen soon.
+  tagSyncSoon();
   (async () => {
     try {
       await fsp.access(full);
@@ -159,6 +264,15 @@ function pushLog(line) {
 /** Sentinel: the handler wrote the response itself. */
 const STREAMED = Symbol('streamed');
 
+/**
+ * Sent with a file's own bytes. The file is the user's, and may be anything:
+ * an SVG with a script in it, opened as a page of its own, would otherwise run
+ * as this server's page and could call the API. `sandbox` gives such a page no
+ * origin and no script; `nosniff` keeps the browser to the type that was sent.
+ * Neither changes how an <img>, <video> or <audio> shows the same bytes.
+ */
+const INERT = { 'content-security-policy': 'sandbox', 'x-content-type-options': 'nosniff' };
+
 function json(res, code, body) {
   const buf = Buffer.from(JSON.stringify(body));
   res.writeHead(code, {
@@ -190,12 +304,104 @@ async function readBody(req) {
  * The client speaks root-relative paths ("/Clients/Acme"), which is what `rel`
  * emits, so a leading slash means "inside the root", never "/" on the host.
  */
-function safe(p) {
+function lexical(p) {
   const s = String(p ?? '');
   const hostAbs = path.isAbsolute(s) && isInside(ROOT, path.normalize(s));
   const abs = hostAbs ? path.normalize(s) : resolveInside(ROOT, s.replace(/^\/+/, ''));
   if (!isInside(ROOT, abs)) throw Object.assign(new Error('path outside workspace'), { status: 403 });
   return abs;
+}
+
+// Where a path leads, and not only how it is written. Until 1.7.0 the check
+// was on the spelling alone, so a link inside the root that pointed outside it
+// was a door: `/link/anything` is spelt inside the root and is not in it.
+//
+// The real root is asked for once it exists and remembered while it stays put.
+let rootReal = null;
+function realRoot() {
+  if (rootReal) return rootReal;
+  try {
+    rootReal = fs.realpathSync.native(ROOT);
+  } catch {
+    return ROOT; // not made yet: nothing can be reached through it either
+  }
+  return rootReal;
+}
+
+const outside = () =>
+  Object.assign(new Error('that path leads outside the folder Sift manages, through a link'), { status: 403 });
+
+/**
+ * The real place of the nearest part of `abs` that exists, with what does not
+ * exist yet put back on the end. A link that leads nowhere is refused: writing
+ * to it would make a file wherever it points.
+ */
+function realOf(abs) {
+  const tail = [];
+  let cur = abs;
+  for (;;) {
+    try {
+      const real = fs.realpathSync.native(cur);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw outside();
+      let dangling = false;
+      try {
+        dangling = fs.lstatSync(cur).isSymbolicLink();
+      } catch {
+        /* it is simply not there */
+      }
+      if (dangling) throw outside();
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+/**
+ * A path that will be read, listed or written through: all of it must lead
+ * inside the root.
+ */
+function safe(p) {
+  const abs = lexical(p);
+  if (!isInside(realRoot(), realOf(abs))) throw outside();
+  return abs;
+}
+
+/**
+ * A path that names an entry to act on: rename it, move it, delete it, copy
+ * it. The folder it is in must be inside the root. The entry itself may be a
+ * link to anywhere, because those act on the link and not on what it points at.
+ */
+function safeEntry(p, seen = null) {
+  const abs = lexical(p);
+  if (normKey(abs) === normKey(ROOT)) return abs;
+  const dir = path.dirname(abs);
+  if (seen?.has(dir)) return abs;
+  if (!isInside(realRoot(), realOf(dir))) throw outside();
+  seen?.add(dir);
+  return abs;
+}
+
+/**
+ * A list of entries, which are usually all in one folder: the folder is
+ * resolved once for the list. Not remembered between requests, so a link put
+ * in place later is seen.
+ */
+function safeEntries(list) {
+  const seen = new Set();
+  return (list || []).map((p) => safeEntry(p, seen));
+}
+
+/** A new name for something, which is a name and not a path. */
+function safeName(value) {
+  const name = String(value ?? '').trim();
+  if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
+    throw Object.assign(new Error('a name cannot be empty, or hold a slash'), { status: 400 });
+  }
+  return name;
 }
 
 function rel(p) {
@@ -260,6 +466,7 @@ route('GET', '/api/health', async () => ({
   memory: memorySnapshot(),
   index: { running: indexState.running, done: indexState.done, total: indexState.total },
   pools: { scan: scanPool.stats, search: searchPool.stats },
+  tags_rev: tagSync.rev,
 }));
 
 function memorySnapshot() {
@@ -277,16 +484,21 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 route('GET', '/api/list', async (q) => {
   const dir = safe(q.path || '/');
   const t0 = performance.now();
+  // Names that begin with a dot are left out unless the setting says to show
+  // them. `hidden=1` asks for them this once, whatever the setting.
+  const showHidden = q.hidden === '1' || getSetting(db, 'show_hidden', false) === true;
   const out = await scanPool.call('list', {
     dir,
     metaFile: DB_FILE,
     withMeta: q.meta !== '0',
     eager: q.eager !== '0',
+    showHidden,
   });
   if (!out.ok) throw Object.assign(new Error(`cannot open folder (${out.error})`), { status: 400 });
   // Watch the folder the user is actually looking at, so the listing stays live.
   out.watch = watcher.watchDir(dir);
   out.rel = rel(dir);
+  out.show_hidden = showHidden;
   out.breadcrumbs = (out.ancestry || []).map((a) => ({ name: a.name, path: a.path, rel: rel(a.path) }));
   out.wall_ms = round(performance.now() - t0);
   out.tags = allTags(db);
@@ -300,13 +512,15 @@ route('GET', '/api/list', async (q) => {
 // skipped eager stats because the folder was too big to afford them).
 route('POST', '/api/stat/many', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).slice(0, 400).map(safe);
+  // Each is looked at, not through: a link that points outside the root is
+  // still a row in the list.
+  const paths = safeEntries((body.paths || []).slice(0, 400));
   return scanPool.call('statMany', { paths });
 });
 
 route('GET', '/api/tree', async (q) => {
   const dir = safe(q.path || '/');
-  const out = await scanPool.call('tree', { dir });
+  const out = await scanPool.call('tree', { dir, showHidden: getSetting(db, 'show_hidden', false) === true });
   out.children = (out.children || []).map((c) => {
     const col = folderColorFor(db, c.path);
     const tl = tagsForPath(db, c.path);
@@ -339,7 +553,9 @@ route('GET', '/api/file', async (q, req, res) => {
     text: text.slice(0, 200_000),
     truncated: text.length > 200_000,
     ext,
-    tags: tagsForPath(db, p).map((t) => ({ ...t, path: tagPathOf(db, t.id) })),
+    // A file being looked at is read on the spot: if it carries tags the
+    // database has no record of, the record is made before the answer is.
+    tags: ((await adoptOne(db, p)), tagsForPath(db, p)).map((t) => ({ ...t, path: tagPathOf(db, t.id) })),
     color: folderColorFor(db, path.dirname(p)),
     ads: await readTags(p).catch(() => null),
   };
@@ -355,7 +571,7 @@ route('GET', '/api/raw', async (q, req, res) => {
   const st = await fsp.stat(p);
   if (st.size > 8 * 1024 * 1024) throw Object.assign(new Error('image too large to preview'), { status: 413 });
   const type = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.ico': 'image/x-icon' }[ext];
-  res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'cache-control': 'max-age=30' });
+  res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'cache-control': 'max-age=30', ...INERT });
   fs.createReadStream(p).pipe(res);
   return STREAMED;
 });
@@ -370,9 +586,21 @@ route('POST', '/api/tags', async (q, req) => {
 });
 
 route('DELETE', '/api/tags/:id', async (q) => {
-  db.prepare('DELETE FROM tag WHERE id=?').run(Number(q.id));
-  return { ok: true, tags: allTags(db) };
+  // The files that carried it are written again without it. Otherwise the next
+  // time tags are read back from files, the tag would be back.
+  const r = await deleteTag(db, Number(q.id));
+  return { ok: true, files: r.files || 0, tags: allTags(db) };
 });
+
+// Tags read back from the files, now. `forget` also deletes the records of
+// files that are not there, which nothing does unasked.
+route('POST', '/api/tags/reconcile', async (q, req) => {
+  const body = await readBody(req);
+  if (tagSync.running) await tagSync.running;
+  const r = await runTagSync(body.forget ? 'asked, forgetting' : 'asked', { forget: !!body.forget });
+  return { ...r, tags: allTags(db) };
+});
+route('GET', '/api/tags/sync', async () => ({ last: tagSync.last, running: !!tagSync.running, every_ms: tagSync.every_ms, rev: tagSync.rev }));
 
 route('POST', '/api/tags/color', async (q, req) => {
   const body = await readBody(req);
@@ -381,12 +609,21 @@ route('POST', '/api/tags/color', async (q, req) => {
 });
 
 route('GET', '/api/tags/assignments', async () => {
+  // Under this root only. The database keeps absolute paths, so it can hold
+  // another root's files; and a deleted file's tags are with it in the
+  // recycle area, which is not a place a list of tagged files should show.
+  const [lo, hi] = under(normKey(ROOT));
+  const trash = tagSyncSkip().map((t) => under(normKey(t)));
   const rows = db
     .prepare(
       `SELECT a.path_key, a.portable, t.id, t.name, t.color, t.parent_id
-         FROM tag_assign a JOIN tag t ON t.id=a.tag_id ORDER BY a.assigned_at DESC LIMIT 500`
+         FROM tag_assign a JOIN tag t ON t.id=a.tag_id
+        WHERE a.path_key >= ? AND a.path_key < ?
+        ORDER BY a.assigned_at DESC LIMIT 2000`
     )
-    .all();
+    .all(lo, hi)
+    .filter((r) => !trash.some(([a, b]) => r.path_key >= a && r.path_key < b))
+    .slice(0, 500);
   return { assignments: rows.map((r) => ({ ...r, path: rel(r.path_key), tag_path: tagPathOf(db, r.id) })) };
 });
 
@@ -412,12 +649,18 @@ route('POST', '/api/tags/assign', async (q, req) => {
   // Mirror the assignment into the file's own metadata stream so it travels with
   // the file; record whether that succeeded so the UI can be honest about it.
   const current = tagsForPath(db, target).map((t) => tagPathOf(db, t.id));
-  const w = await writeTags(target, current);
+  const w = await writeTags(target, current, colorsOf(db, current));
   portable = w.ok;
   portableVia = w.via;
   portableNote = w.reason;
   if (w.ok) {
     db.prepare('UPDATE tag_assign SET portable=1 WHERE path_key=?').run(normKey(target));
+  } else {
+    // The file's copy is now out of date. Where tags remain, their rows say
+    // so. Where the last one was taken off there is no row to say it, and
+    // without a note the file's stale copy would be read back as news.
+    db.prepare('UPDATE tag_assign SET portable=0 WHERE path_key=?').run(normKey(target));
+    if (remove && current.length === 0) noteCleared(db, target);
   }
   return {
     ok: true,
@@ -581,17 +824,31 @@ route('POST', '/api/index/exclude', async (q, req) => {
 });
 
 // --- file operations -------------------------------------------------------
+// What an operation is given. Its sources are entries: a link is renamed,
+// moved, deleted or copied as a link. Its destination is a folder that will be
+// written into, and all of that must be inside the root. A rename's
+// destination is neither: it is the new name.
+//
+// Until 1.7.0 the new name went through the same check as a path, came out as
+// a path in the root, and the engine, handed a whole path, moved the file
+// there. Renaming a file in any folder but the top one took it to the top
+// folder. The page then showed the folder it had been in, without it, and
+// said "Renamed".
+function opArgs(body) {
+  const sources = safeEntries(body.sources);
+  if (body.kind === 'rename') return { sources, dest: safeName(body.dest) };
+  return { sources, dest: body.dest ? safe(body.dest) : null };
+}
+
 route('POST', '/api/ops/preview', async (q, req) => {
   const body = await readBody(req);
-  const sources = (body.sources || []).map(safe);
-  const dest = body.dest ? safe(body.dest) : null;
+  const { sources, dest } = opArgs(body);
   return ops.preview({ kind: body.kind, sources, dest });
 });
 
 route('POST', '/api/ops', async (q, req) => {
   const body = await readBody(req);
-  const sources = (body.sources || []).map(safe);
-  const dest = body.dest ? safe(body.dest) : null;
+  const { sources, dest } = opArgs(body);
   // Refuse to start a job that would overwrite silently.
   if (body.kind !== 'mkdir' && body.kind !== 'rename') {
     for (const s of sources) {
@@ -618,6 +875,17 @@ route('GET', '/api/ops/history', async (q) => ({
 route('POST', '/api/ops/:id/cancel', async (q) => ops.cancel(Number(q.id)));
 route('POST', '/api/ops/pause', async () => ops.pause());
 route('POST', '/api/ops/resume', async () => ops.resume());
+
+// --- the recycle area ------------------------------------------------------
+// What is in it, and emptying it. Nothing empties it unasked.
+route('GET', '/api/trash', async () => ops.trashInfo());
+route('POST', '/api/trash/empty', async (q, req) => {
+  const body = await readBody(req);
+  const days = Number(body.older_than_days);
+  const r = await ops.emptyTrash({ olderThanMs: Number.isFinite(days) && days > 0 ? days * 86400000 : 0 });
+  pushLog(`recycle area emptied: ${r.removed} deletion(s), ${humanBytes(r.bytes)}` + (r.kept ? `, ${r.kept} kept` : ''));
+  return r;
+});
 
 // --- undo ------------------------------------------------------------------
 route('GET', '/api/undo', async () => ({ history: ops.undoHistory(30) }));
@@ -658,12 +926,13 @@ route('GET', '/api/media', async (q, req, res) => {
         'content-length': end - start + 1,
         'content-range': `bytes ${start}-${end}/${info.size}`,
         'accept-ranges': 'bytes',
+        ...INERT,
       });
       fs.createReadStream(p, { start, end }).pipe(res);
       return STREAMED;
     }
   }
-  res.writeHead(200, { 'content-type': info.media_type, 'content-length': info.size, 'accept-ranges': 'bytes' });
+  res.writeHead(200, { 'content-type': info.media_type, 'content-length': info.size, 'accept-ranges': 'bytes', ...INERT });
   fs.createReadStream(p).pipe(res);
   return STREAMED;
 });
@@ -703,13 +972,13 @@ route('POST', '/api/archive/create', async (q, req) => {
 // --- bulk rename + redo ---------------------------------------------------------
 route('POST', '/api/bulk-rename/preview', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).map(safe);
+  const paths = safeEntries(body.paths);
   const plan = planBulkRename(paths, body);
   return { plan: plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
 });
 route('POST', '/api/bulk-rename', async (q, req) => {
   const body = await readBody(req);
-  const paths = (body.paths || []).map(safe);
+  const paths = safeEntries(body.paths);
   const out = await executeBulkRename(ops, paths, body);
   return { results: out.ops, plan: out.plan.map((p) => ({ from: rel(p.from), to: rel(p.to) })) };
 });
@@ -835,7 +1104,13 @@ route('POST', '/api/settings', async (q, req) => {
 route('POST', '/api/mkdir', async (q, req) => {
   const body = await readBody(req);
   const parent = safe(body.parent);
-  const target = path.join(parent, String(body.name || 'New folder'));
+  // A name is one name. Joined as it came, `../..` would have made the folder
+  // outside the root, past the check its parent had just passed.
+  const name = String(body.name || 'New folder');
+  if (name === '.' || name === '..' || /[\\/]/.test(name)) {
+    throw Object.assign(new Error('a folder name cannot contain a slash'), { status: 400 });
+  }
+  const target = safe(path.join(parent, name));
   const op = await ops.submit({ kind: 'mkdir', sources: [target], dest: target });
   return { ok: op.status === 'done', op, path: rel(target) };
 });
@@ -853,6 +1128,10 @@ route('POST', '/api/reveal', async (q, req) => {
 
 /** First run: seed the demo workspace so a fresh clone is immediately useful. */
 async function ensureWorkspace() {
+  // Only the demo workspace is ever seeded. The seeder writes into the
+  // repository's own workspace/ wherever ROOT points, so with SIFT_ROOT set it
+  // used to spend two minutes making 100,000 files nobody had asked for.
+  if (process.env.SIFT_ROOT) return;
   const marker = path.join(ROOT, 'Projects');
   if (fs.existsSync(marker)) return;
   const bulk = Number(process.env.SIFT_SEED_BULK ?? 100_000);
@@ -863,13 +1142,14 @@ async function ensureWorkspace() {
 }
 
 export async function startServer() {
-  await ensureWorkspace();
-  await ops.init();
-  watcher.start();
+  let ready = false;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const started = performance.now();
     try {
+      const refused = guard(req, url.pathname);
+      if (refused) return json(res, refused.status, { error: refused.error });
+      if (!ready) return json(res, 503, { error: 'Sift is still starting' });
       if (url.pathname.startsWith('/api/')) {
         let matched = null;
         for (const r of routes) {
@@ -900,7 +1180,26 @@ export async function startServer() {
     }
   });
   server.keepAliveTimeout = 65_000;
-  await new Promise((resolve) => server.listen(PORT, '0.0.0.0', resolve));
+  // The port is taken before anything is touched. A second Sift pointed at the
+  // same data used to get as far as marking the first one's running operations
+  // "interrupted by restart" before it found the port in use and died.
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PORT, HOST, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  try {
+    await ensureWorkspace();
+    await ops.init();
+    watcher.start();
+    startTagSync();
+  } catch (e) {
+    server.close();
+    throw e;
+  }
+  ready = true;
 
   // A shutdown handle, so a caller that started the server (a test, a launcher)
   // can stop the worker pool and the watcher as well as the socket. Terminating
@@ -912,6 +1211,8 @@ export async function startServer() {
     } catch {
       /* already stopped */
     }
+    stopTagSync();
+    await tagSync.running?.catch(() => {});
     await Promise.allSettled([scanPool.close(), searchPool.close()]);
     try {
       indexWorker?.terminate();
@@ -1001,7 +1302,12 @@ async function serveStatic(req, res, url) {
 if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
   startServer()
     .then((s) => {
-      console.log(`Sift ${pkg.version} listening on http://0.0.0.0:${PORT}`);
+      const shown = HOST === '127.0.0.1' ? 'localhost' : HOST.includes(':') ? `[${HOST}]` : HOST;
+      console.log(`Sift ${pkg.version} listening on http://${shown}:${s.address().port}`);
+      if (isExposed(HOST)) {
+        console.log(`  HOST=${HOST}: other machines can reach this port, and the API has no password.`);
+        console.log('  It answers only to the names in SIFT_ALLOWED_HOSTS. See docs/OPERATING.md.');
+      }
       console.log(`  root:  ${ROOT}`);
       console.log(`  data:  ${DATA}`);
       console.log(`  db:    ${DB_FILE}`);
@@ -1010,6 +1316,7 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
         console.log('\nshutting down…');
         s.close();
         watcher.stopAll();
+        stopTagSync();
         await Promise.allSettled([scanPool.close(), searchPool.close(), indexWorker?.terminate()]);
         try {
           db.close();
@@ -1020,7 +1327,12 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
       process.on('SIGTERM', shutdown);
     })
     .catch((e) => {
-      console.error('failed to start:', e);
+      if (e?.code === 'EADDRINUSE') {
+        console.error(`Port ${PORT} is in use on ${HOST}. Is Sift already running? Nothing was started or changed.`);
+        console.error('Set PORT to use another port. Two Sifts on one data folder are not supported: docs/OPERATING.md.');
+      } else {
+        console.error('failed to start:', e);
+      }
       process.exit(1);
     });
 }

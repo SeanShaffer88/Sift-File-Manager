@@ -744,9 +744,23 @@ export async function seed({ bulk = 100_000, verbose = true } = {}) {
   return WORKSPACE;
 }
 
+// `npm run seed` adds what is missing and deletes nothing: the demo's files,
+// and the 100,000-file folder the benchmarks open. Until 1.7.0 it called
+// buildFixture, which begins by deleting the whole of workspace/, and so took
+// with it anything a person had put there. That is now `--reset`, and says so.
 if (process.argv[1] && process.argv[1].endsWith('mkfixture.mjs')) {
-  const big = Number(process.argv[2] ?? 100_000);
-  buildFixture({ big }).then((p) => console.log('workspace:', p));
+  const args = process.argv.slice(2);
+  const count = args.find((a) => /^\d+$/.test(a));
+  const big = Number(count ?? 100_000);
+  if (args.includes('--reset')) {
+    console.log(`--reset: deleting ${WORKSPACE} and everything in it, then building the demo again`);
+    buildFixture({ big }).then((p) => console.log('workspace:', p));
+  } else {
+    seed({ bulk: big }).then((p) => {
+      console.log('workspace:', p);
+      console.log('nothing was deleted. `npm run seed -- --reset` deletes the folder and builds the demo again.');
+    });
+  }
 }
 
 function makePng(size) {

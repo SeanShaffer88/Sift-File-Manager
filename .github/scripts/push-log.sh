@@ -20,6 +20,13 @@ stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # The same goes for the two kinds of run that publish something: a release (a
 # tag), and a request to give an earlier release its setup program. Each is
 # started beside ordinary runs and must be readable after them.
+#
+# These refs do not pile up. There are four jobs that publish a log (windows,
+# linux, engine, release) and four kinds of run, so sixteen names at most, and
+# each is one commit with no parent, pushed by force over the last run of its
+# kind. What it replaces is left unreachable, and GitHub collects it. Nothing
+# has to be cleaned out, and a ref that is no longer written (a job renamed)
+# can be deleted by hand: `git push origin --delete ci-log-<name>`.
 ref="ci-log-${os}"
 if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
   ref="${ref}-pr"
@@ -60,7 +67,7 @@ fi
 # mixed into, or cut off with, the log above.
 lock="${GITHUB_WORKSPACE:-.}/native/Cargo.lock"
 rm -f /tmp/Cargo.lock.published
-if [ -f "$lock" ] && [ "$os" != "release" ]; then
+if [ -f "$lock" ] && [ "$os" != "release" ] && [ "$os" != "engine" ]; then
   cp "$lock" /tmp/Cargo.lock.published
 fi
 

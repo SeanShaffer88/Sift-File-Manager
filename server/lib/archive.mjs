@@ -389,7 +389,10 @@ function collectSources(sources) {
     const names = fs.readdirSync(absDir).sort();
     for (const name of names) {
       const abs = path.join(absDir, name);
-      const st = fs.statSync(abs);
+      // Looked at, not through: a link in the folder is left out of the zip.
+      // Followed, a link that points outside the folder Sift manages would put
+      // what it points at into an archive inside it.
+      const st = fs.lstatSync(abs);
       const arc = `${arcDir}/${name}`;
       if (st.isDirectory()) {
         add(`${arc}/`, abs, st);
@@ -402,7 +405,7 @@ function collectSources(sources) {
   for (const src of sources) {
     let st;
     try {
-      st = fs.statSync(src);
+      st = fs.lstatSync(src);
     } catch {
       throw new Error(`cannot zip missing source: ${src}`);
     }

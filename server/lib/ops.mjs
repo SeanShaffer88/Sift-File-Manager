@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { normKey } from './db.mjs';
+import { rekeyPaths, copyPaths, dropPaths, restream } from './tagsync.mjs';
 import { extractEntry, listArchive, createZip } from './archive.mjs';
 
 const TRASH_DIR = '.sift-trash';
@@ -319,6 +320,44 @@ export class OperationEngine extends EventEmitter {
     }
   }
 
+  /**
+   * Sift has moved `from` to `to`: what the database says about the path goes
+   * with it (tags, a folder's colour, its exclusion from the index). Where the
+   * move was a copy to another volume, the file's own copy of its tags did not
+   * come along, and is written again. Never fails the operation: the file has
+   * moved either way.
+   */
+  async _moved(from, to, crossed = false) {
+    try {
+      const r = rekeyPaths(this.db, from, to);
+      if (crossed && r.moved) await restream(this.db, to);
+    } catch (e) {
+      this.emit('note', { message: `tags did not follow ${path.basename(to)}: ${e?.message || e}` });
+    }
+  }
+
+  /**
+   * Sift has copied `from` to `to`, all of it. The copy has what the original
+   * has: its tags, written into the copy as well, a folder's colour, its
+   * exclusion from the index. Never fails the operation.
+   */
+  async _copied(from, to) {
+    try {
+      const r = copyPaths(this.db, from, to);
+      if (r.copied) await restream(this.db, to);
+    } catch (e) {
+      this.emit('note', { message: `tags were not copied with ${path.basename(to)}: ${e?.message || e}` });
+    }
+  }
+
+  _dropped(p) {
+    try {
+      dropPaths(this.db, p);
+    } catch {
+      /* the path is gone either way */
+    }
+  }
+
   _addStep(op, seq, kind, payload, guard = null) {
     this.db
       .prepare(
@@ -337,12 +376,33 @@ export class OperationEngine extends EventEmitter {
       if (this._isCancelled(op)) return { cancelled: true, bytes, items };
       const target = op.dest ? path.join(op.dest, path.basename(src)) : null;
       if (!target) throw new Error('copy requires a destination folder');
-      const r = await this._copyOne(op, src, target, (n) => {
-        bytes += n;
-        this._progress(op, { done_bytes: bytes, done_items: items, current: path.basename(src) });
-      }, op.id, () => this._isCancelled(op));
+      // What a copy leaves when it stops part-way is in the undo history too.
+      // A file that did not arrive whole is removed where it stops (_copyOne).
+      // A folder is left with the files that did arrive, and until 1.7.0 that
+      // was the end of it: no step, so nothing to undo, and a part of a folder
+      // under the folder's own name.
+      const leftBehind = async () => {
+        const fp = await fingerprint(target);
+        if (fp.exists) this._addStep(op, seq++, 'remove', { path: target, partial: true }, { path: target, expect: fp });
+      };
+      let r;
+      try {
+        r = await this._copyOne(op, src, target, (n) => {
+          bytes += n;
+          this._progress(op, { done_bytes: bytes, done_items: items, current: path.basename(src) });
+        }, op.id, () => this._isCancelled(op));
+      } catch (e) {
+        await leftBehind().catch(() => {});
+        throw e;
+      }
       items += r.items;
-      if (r.cancelled) return { cancelled: true, bytes, items };
+      if (r.cancelled) {
+        await leftBehind().catch(() => {});
+        return { cancelled: true, bytes, items };
+      }
+      // Before the fingerprint: writing a tag into the copy is a change to it,
+      // and the guard on undoing the copy is that nothing has changed since.
+      await this._copied(src, target);
       this._addStep(op, seq++, 'remove', { path: target }, { path: target, expect: await fingerprint(target) });
     }
     return { bytes, items };
@@ -409,10 +469,30 @@ export class OperationEngine extends EventEmitter {
       return { items: 1, cancelled: false };
     }
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await this._streamCopy(src, target, onBytes, isCancelled, op);
+    try {
+      await this._streamCopy(src, target, onBytes, isCancelled, op);
+    } catch (e) {
+      // Stopped part-way through a file. What has been written is the start of
+      // the file under the file's own name, and that is worse than nothing: it
+      // looks like the copy. It is removed, whether the copy was cancelled or
+      // failed. Until 1.7.0 it was left where it was, and a cancelled copy
+      // ended "failed", with the error "cancelled": the one test of cancelling
+      // cancelled an operation that did not exist, and passed on either answer.
+      await fsp.rm(target, { force: true }).catch(() => {});
+      if (!e?.cancelled) throw e;
+      return { items: 0, cancelled: true };
+    }
     // options.verify: hash source and copy and compare. A mismatch throws,
-    // which fails the whole operation — a corrupt copy is never "done".
-    if (this._copyOptions(op).verify) await verifyFileCopy(src, target);
+    // which fails the whole operation — a corrupt copy is never "done", and is
+    // not left under the file's name either.
+    if (this._copyOptions(op).verify) {
+      try {
+        await verifyFileCopy(src, target);
+      } catch (e) {
+        await fsp.rm(target, { force: true }).catch(() => {});
+        throw e;
+      }
+    }
     await fsp.utimes(target, st.atime, st.mtime).catch(() => {});
     return { items: 1, cancelled: false };
   }
@@ -450,6 +530,13 @@ export class OperationEngine extends EventEmitter {
     await pipeline(fs.createReadStream(src, { highWaterMark: 1024 * 1024 }), gate, fs.createWriteStream(target));
   }
 
+  // The one place a path is renamed on the way to somewhere else. A test
+  // replaces it to make a move behave as it does between two volumes, which
+  // cannot be arranged on one disk.
+  _renamePath(from, to) {
+    return fsp.rename(from, to);
+  }
+
   // ------------------------------------------------------------------ move
   async _moveMany(op) {
     let bytes = 0;
@@ -461,13 +548,15 @@ export class OperationEngine extends EventEmitter {
       if (!target) throw new Error('move requires a destination folder');
       if (normKey(target) === normKey(src)) continue;
       const before = await fingerprint(src);
+      let crossed = false;
       try {
         // Fast path: same volume rename is atomic and instant.
-        await fsp.rename(src, target);
+        await this._renamePath(src, target);
         items++;
         bytes += before.size || 0;
       } catch (e) {
         if (e.code !== 'EXDEV') throw e;
+        crossed = true;
         // Cross-device: copy then delete, and record BOTH halves so undo is complete.
         const r = await this._copyOne(op, src, target, (n) => {
           bytes += n;
@@ -477,6 +566,7 @@ export class OperationEngine extends EventEmitter {
         await fsp.rm(src, { recursive: true, force: true });
         items += r.items;
       }
+      await this._moved(src, target, crossed);
       this._addStep(
         op,
         seq++,
@@ -503,6 +593,7 @@ export class OperationEngine extends EventEmitter {
       throw new Error(`"${path.basename(target)}" already exists`);
     }
     await fsp.rename(from, target);
+    await this._moved(from, target);
     this._addStep(
       op,
       0,
@@ -530,13 +621,17 @@ export class OperationEngine extends EventEmitter {
       const kept = path.join(batchDir, `${seq}-${path.basename(src)}`);
       // "Recycle": move into the app's trash area so restore is instant and
       // never depends on the OS trash being present or enabled.
+      let crossed = false;
       try {
-        await fsp.rename(src, kept);
+        await this._renamePath(src, kept);
       } catch (e) {
         if (e.code !== 'EXDEV') throw e;
+        crossed = true;
         await this._copyOne(op, src, kept, () => {}, op.id, () => false);
         await fsp.rm(src, { recursive: true, force: true });
       }
+      // Its tags go into the recycle area with it, and come back out with it.
+      await this._moved(src, kept, crossed);
       manifest.items.push({
         original: src,
         kept,
@@ -560,6 +655,103 @@ export class OperationEngine extends EventEmitter {
       .prepare("INSERT OR REPLACE INTO setting(key,value) VALUES('last_trash',?)")
       .run(JSON.stringify({ batchId, at: Date.now(), items: manifest.items.length }));
     return { bytes, items, cancelled: this._isCancelled(op) };
+  }
+
+  // ------------------------------------------------------- the recycle area
+  /** Every deletion still held: one folder each, with its manifest. */
+  async _trashBatches() {
+    let names = [];
+    try {
+      names = await fsp.readdir(this.trashDir);
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const id of names) {
+      const dir = path.join(this.trashDir, id);
+      let st;
+      try {
+        st = await fsp.lstat(dir);
+      } catch {
+        continue;
+      }
+      if (!st.isDirectory()) continue;
+      let manifest = null;
+      try {
+        manifest = JSON.parse(await fsp.readFile(path.join(dir, 'manifest.json'), 'utf8'));
+      } catch {
+        /* a deletion that was interrupted has no manifest; it is still counted */
+      }
+      let bytes = 0;
+      let files = 0;
+      if (manifest?.items) {
+        for (const it of manifest.items) {
+          bytes += it.bytes || 0;
+          files += it.files || 0;
+        }
+      } else {
+        const m = await this._measure(dir).catch(() => ({ files: 0, bytes: 0 }));
+        bytes = m.bytes;
+        files = m.files;
+      }
+      out.push({ id, dir, created_at: manifest?.created_at || Math.round(st.mtimeMs), items: manifest?.items?.length ?? null, files, bytes });
+    }
+    return out.sort((a, b) => a.created_at - b.created_at);
+  }
+
+  async trashInfo() {
+    const batches = await this._trashBatches();
+    return {
+      dir: this.trashDir,
+      deletions: batches.length,
+      files: batches.reduce((n, b) => n + b.files, 0),
+      bytes: batches.reduce((n, b) => n + b.bytes, 0),
+      oldest_at: batches[0]?.created_at ?? null,
+      newest_at: batches[batches.length - 1]?.created_at ?? null,
+    };
+  }
+
+  /**
+   * Delete for good what the recycle area holds: all of it, or only deletions
+   * older than `olderThanMs`. What was recorded for those files goes with them,
+   * and the undo steps that would have restored them say why they cannot.
+   * Refused while an operation is running: a delete in flight is writing here.
+   */
+  async emptyTrash({ olderThanMs = 0 } = {}) {
+    if (this.current) throw Object.assign(new Error('an operation is running; empty the recycle area when it has finished'), { status: 409 });
+    const now = Date.now();
+    const batches = await this._trashBatches();
+    let removed = 0;
+    let kept = 0;
+    let bytes = 0;
+    let files = 0;
+    const gone = new Set();
+    for (const b of batches) {
+      if (olderThanMs > 0 && now - b.created_at < olderThanMs) {
+        kept++;
+        continue;
+      }
+      await fsp.rm(b.dir, { recursive: true, force: true });
+      this._dropped(b.dir);
+      gone.add(b.id);
+      removed++;
+      bytes += b.bytes;
+      files += b.files;
+    }
+    if (gone.size) {
+      const pending = this.db.prepare("SELECT id, payload FROM undo_step WHERE kind='restore' AND status='pending'").all();
+      const block = this.db.prepare("UPDATE undo_step SET status='blocked', blocked_reason=? WHERE id=?");
+      for (const s of pending) {
+        let batch = null;
+        try {
+          batch = JSON.parse(s.payload).batch_id;
+        } catch {
+          /* a step this code did not write */
+        }
+        if (gone.has(batch)) block.run('the recycle area was emptied', s.id);
+      }
+    }
+    return { ok: true, removed, kept, files, bytes };
   }
 
   // --------------------------------------------------------------- archives
@@ -764,17 +956,22 @@ export class OperationEngine extends EventEmitter {
   async _applyStep(kind, p) {
     if (kind === 'remove') {
       await fsp.rm(p.path, { recursive: true, force: true });
+      this._dropped(p.path);
     } else if (kind === 'move-back' || kind === 'rename-back' || kind === 'restore') {
       await fsp.mkdir(path.dirname(p.to), { recursive: true });
+      let crossed = false;
       try {
-        await fsp.rename(p.from, p.to);
+        await this._renamePath(p.from, p.to);
       } catch (e) {
         if (e.code !== 'EXDEV') throw e;
+        crossed = true;
         await this._copyOne(null, p.from, p.to, () => {}, null, () => false);
         await fsp.rm(p.from, { recursive: true, force: true });
       }
+      await this._moved(p.from, p.to, crossed);
     } else if (kind === 'rmdir') {
       await fsp.rmdir(p.path); // throws ENOTEMPTY if someone added files: correct behaviour
+      this._dropped(p.path);
     } else {
       throw new Error(`cannot reverse step ${kind}`);
     }
@@ -791,6 +988,7 @@ export class OperationEngine extends EventEmitter {
     }
     await fsp.mkdir(path.dirname(payload.from), { recursive: true });
     await fsp.rename(payload.to, payload.from);
+    await this._moved(payload.to, payload.from);
     this.db.prepare("UPDATE undo_step SET status='pending', applied_at=NULL WHERE id=?").run(stepId);
     return { ok: true, step_id: stepId };
   }
