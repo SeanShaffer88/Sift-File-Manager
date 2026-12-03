@@ -125,7 +125,7 @@ A screenshot is enough. One screenshot is how the first fault was found.
 
 - [Two programs under one name](#two-programs-under-one-name) · [Run it](#run-it) · [Install the Windows preview](#install-the-windows-preview)
 - [Why this is not another mockup](#why-this-is-not-another-mockup): the claims, and the numbers
-- [What is in the box](#what-is-in-the-box): layout, tabs, the palette, colours, [tags](#hierarchical-tags-that-live-in-the-file), [search](#search-inside-files-local-or-not-at-all), [undo](#transactional-undo-that-can-refuse), the queue, [drag and drop](#drag-and-drop), archives, previews
+- [What is in the box](#what-is-in-the-box): layout, tabs, the palette, colours, [tags](#hierarchical-tags-that-live-in-the-file), [search](#search-inside-files-local-or-not-at-all), [undo](#transactional-undo-that-can-refuse), the queue, [drag and drop](#drag-and-drop), archives, previews, [the Text Lab](#the-text-lab), [a terminal](#a-terminal-that-is-not-an-interactive-one), [themes](#themes-as-variables), [the environment](#the-environment-with-its-secrets-masked)
 - [Architecture](#architecture)
 - [Local API security](#local-api-security)
 - [Backup and recovery](#backup-and-recovery)
@@ -460,7 +460,8 @@ needs a library, and this build ships none.
 `Space` on a file opens a full-screen preview: image, video, audio, text
 and code, an archive's contents, or a details card for anything else. The
 arrow keys walk the folder while it stays open. `Esc` closes it. Its text
-is the previewer's first chunk; the pane below does the rest.
+is the previewer's first chunk; the pane below does the rest. On a text
+file it also offers the Text Lab, with the text it has loaded as the input.
 
 ### The previewer
 
@@ -491,6 +492,61 @@ The preview pane is a small workbench, not just a picture of the file:
   always a **new file** beside the original, under a name you choose; a
   name that is taken is refused, so an edit can never overwrite the
   original or anything else. SVG is preview-only.
+
+### The Text Lab
+
+A slide-out panel of text transforms — 84 of them, in nine groups: split
+and join, sort and order, pad, trim and align, slice, case, escapes and
+encodings (URL, HTML, Morse, ROT13 and ROT47, code points), cleanup and
+extraction, analysis (a diff, counts, word frequency, n-grams, entropy),
+and novelty and generators. The panel is rendered from one registry in
+the engine, and the tests run every entry in it, so a transform cannot be
+listed and not work.
+
+Transforms chain: build an ordered list of steps and they run in one pass,
+each on the last one's output. The input is the previewed file's text, the
+current selection, or text pasted in. The result can be copied, or saved
+as a new file — the Lab never writes over the file its text came from, and
+a name that is taken is refused. A step that fails stops the run and is
+named: a pattern that does not parse says so, rather than returning
+something quietly wrong. The pattern generator understands a small subset
+of regex — literals, `\d \w \s`, classes with ranges, `(a|b)` choices, and
+the counts `? * + {n} {n,m}` — and refuses the rest by name.
+
+### A terminal that is not an interactive one
+
+A panel at the bottom runs one command at a time in the folder Sift
+manages and streams its output back, with a history and `Ctrl`+`C` to stop
+the running command. It is **not an interactive terminal** — there is no
+pseudo-terminal here, because that takes a native helper and this project
+has no dependencies. A command is typed whole, run, and read back: a
+program that prompts for input or draws a full screen (an editor, `top`)
+will not work in it, and the panel says so where you will read it before
+typing. The working folder starts at the root and `cd` is answered by
+Sift, not a shell: a move out of the root, by spelling or by link, is
+refused. Commands themselves are run by the machine's shell, as you, with
+no list of allowed ones — that is what a terminal is, and it widens what
+the API can do, which [Local API security](#local-api-security) now says.
+
+### Themes, as variables
+
+A theme is a set of values for 24 documented variables — the surfaces,
+the text, the accent, the match colours — and nothing else. Dark and light
+are built into the stylesheet; Midnight and Sepia are variable sets over
+them, shipped to prove the mechanism, and a custom theme is a variable set
+of your own, pasted into Settings. A paste is read before it is trusted:
+a variable that is not on the list, or a value that is not a plain colour,
+refuses the whole paste, the theme in use is kept, and what reaches the
+page is rebuilt from the values — never the paste itself. One click in
+Settings resets it all.
+
+### The environment, with its secrets masked
+
+A palette command lists the server process's own environment variables,
+names and values, in a searchable table — except that a name holding a
+key, a token, a secret or a password is listed by name only. Its value is
+not sent to the page at all, so it cannot be read out of the page, the
+network log, or a screenshot of either.
 
 ### A name index next to the content index
 
@@ -610,6 +666,13 @@ root, and start one of seven named programs with arguments.
   use the API, as any user of it. For a program running as you that adds
   nothing; for another person logged in to the same machine it means your
   files. Do not run Sift on a shared machine.
+- **The terminal widens it.** The terminal panel's endpoint runs commands
+  through the same guard, and a command is not confined the way a file
+  operation is: its working folder cannot leave the root, but the command
+  itself is run by the shell as you, with no list of allowed ones. So a
+  local process — or a page — that passes the guard can not only move
+  files but run programs. That is the terminal being a terminal; it is
+  stated here because it changes what "the API can do" means.
 
 The rules are in [`server/lib/guard.mjs`](server/lib/guard.mjs) and each has a
 test over a real socket (`test/api-guard.test.mjs`).
@@ -967,6 +1030,14 @@ server/
 
     previewops.mjs       the previewer's work: chunked text, hex pages, diffs,
                          highlighting, guarded saves, image save-as copies
+
+    textlab.mjs          the Text Lab: 84 transforms in one registry, pipelines
+
+    terminal.mjs         the terminal panel: one command at a time, in the root
+
+    themes.mjs           themes as variable sets, read before they are trusted
+
+    env.mjs              the environment, with a secret's value never sent
 
     browse.mjs           sessions, Git status, folder sizes, disk usage
 

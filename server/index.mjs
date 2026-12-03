@@ -31,6 +31,10 @@ import { recordVisit, recentVisits, visitFor, listPins, setPin, compileNameFilte
 import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
+import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
+import { Terminal } from './lib/terminal.mjs';
+import { THEME_VARS, BUILTIN_THEMES, parseThemeCss, varsToCss } from './lib/themes.mjs';
+import { maskEnv } from './lib/env.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -52,6 +56,9 @@ const DB_FILE = path.join(DATA, 'sift.db');
 
 const db = openDb(DB_FILE);
 const ops = new OperationEngine({ db, root: ROOT, dataDir: DATA });
+// The terminal panel's one session: a working folder that cannot leave the
+// root, and one command at a time (lib/terminal.mjs).
+const term = new Terminal({ root: ROOT });
 const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
 
 // Keep the index in step with the file system, off the request thread.
@@ -448,6 +455,7 @@ route('GET', '/api/bootstrap', async () => {
       copy_verify: getSetting(db, 'copy_verify', false),
       copy_speed_cap_mb: getSetting(db, 'copy_speed_cap_mb', 0),
       address_commands: getSetting(db, 'address_commands', true),
+      custom_theme_css: getSetting(db, 'custom_theme_css', ''),
     },
     portability: portabilityInfo(),
     formats: SUPPORTED_FORMATS,
@@ -1212,6 +1220,71 @@ route('POST', '/api/names/rebuild', async (q, req) => {
   return out;
 });
 
+// --- the Text Lab, the terminal, themes, the environment -------------------
+// Slice 3. The engines are lib/textlab.mjs (pure transforms over a registry),
+// lib/terminal.mjs (one command at a time, in a folder that cannot leave the
+// root), lib/themes.mjs (a theme is a set of variables, read before it is
+// trusted) and lib/env.mjs (the environment with secrets masked). These
+// routes are all behind the same guard as every other: the terminal is the
+// one that widens what the API can do, and docs/OPERATING.md says so.
+route('GET', '/api/textlab', async () => ({ ops: textlabCatalog() }));
+
+route('POST', '/api/textlab/run', async (q, req) => {
+  const body = await readBody(req);
+  const text = String(body.text ?? '');
+  if (text.length > 1_000_000) throw Object.assign(new Error('the Text Lab works on at most 1 MB of text at a time'), { status: 413 });
+  const r = runTextlabPipeline(text, Array.isArray(body.steps) ? body.steps.slice(0, 50) : []);
+  if (!r.ok) throw Object.assign(new Error(`step ${r.step + 1}: ${r.error}`), { status: 400 });
+  return { text: r.text, steps: r.steps };
+});
+
+route('POST', '/api/textlab/save', async (q, req) => {
+  const body = await readBody(req);
+  const parent = safe(body.dir || '/');
+  const name = safeName(body.name);
+  const target = path.join(parent, name);
+  try {
+    // 'wx': a name that is taken is refused, never written over. The Lab's
+    // output is a new file, the way an image edit is in the previewer.
+    await fsp.writeFile(target, String(body.text ?? ''), { flag: 'wx' });
+  } catch (e) {
+    if (e.code === 'EEXIST') throw Object.assign(new Error(`there is already a file called ${name} there`), { status: 409 });
+    throw e;
+  }
+  return { ok: true, path: rel(target) };
+});
+
+route('GET', '/api/themes', async () => ({ vars: THEME_VARS, builtin: BUILTIN_THEMES }));
+
+route('POST', '/api/themes/validate', async (q, req) => {
+  const body = await readBody(req);
+  const r = parseThemeCss(body.css ?? '');
+  return { ok: r.ok, error: r.error, vars: r.vars, css: r.ok ? varsToCss(r.vars) : null };
+});
+
+route('GET', '/api/env', async () => ({ vars: maskEnv() }));
+
+route('GET', '/api/term', async () => ({ cwd: rel(term.cwd), running: term.running }));
+
+route('POST', '/api/term/run', async (q, req, res) => {
+  const body = await readBody(req);
+  // Streamed as lines of JSON — one per lump of output, then one that says
+  // how the command ended — because a command's output is not a document
+  // that can be waited for and sent whole.
+  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+  const send = (obj) => res.write(JSON.stringify(obj) + '\n');
+  try {
+    const r = await term.exec(String(body.command ?? ''), (kind, text) => send({ t: kind, d: text }));
+    send({ t: 'exit', code: r.code, cwd: rel(r.cwd) });
+  } catch (e) {
+    send({ t: 'error', d: String(e?.message || e) });
+  }
+  res.end();
+  return STREAMED;
+});
+
+route('POST', '/api/term/kill', async () => ({ killed: term.kill() }));
+
 // --- settings / utilities --------------------------------------------------
 route('POST', '/api/settings', async (q, req) => {
   const body = await readBody(req);
@@ -1324,6 +1397,7 @@ export async function startServer() {
   // only the listener leaves the workers holding the event loop open, which shows
   // up as a test run that passes and then never exits.
   server.shutdown = async () => {
+    term.kill();
     try {
       watcher.stopAll();
     } catch {
