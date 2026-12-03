@@ -90,6 +90,11 @@ navigation, the previewer, the Text Lab, the terminal, themes and the
 environment inspector — and nothing here: the window it installs, and the
 setup program that installs it, are 1.8.0's.
 
+Since 1.9.0, on a branch and unreleased: the folder on screen is watched
+and read again when another program changes it (item 31), and
+`sift-platform` no longer carries the registry writers, the shortcut maker
+and the user-folder finder that only the old setup program called.
+
 ## The rules it is built on
 
 1. **The application is a function of its input.** `sift-core` has no file
@@ -228,7 +233,8 @@ claim below about Windows, clippy or the real window comes from CI.
 | Win32 module | type-checked for Windows | run on Windows |
 | Addresses with drives and shares (`D:`, `\\server\share`) | type-checked for Windows | run on Windows |
 | The window (`eframe`) | type-checked against a stand-in | built and linked; it cannot open on the runner (item 16) |
-| The registry, the shortcut, the dialogs | type-checked for Windows | run on Windows |
+| The dialogs | type-checked for Windows | run on Windows |
+| The folder watch | its gathering and answering run, against a watch that is faked; the Windows wait is type-checked | run, against a watch that is faked |
 | The setup program, start to finish | packed, installed and removed by a CrimsonInstall built for Linux, which has no registry and no shortcuts | run on Windows: packed, installed, updated, refused a step back, repaired, removed, and all of it again over a Sift that 1.7.0's setup program installed |
 | The scripts CI runs (PowerShell) | parsed for syntax only | run |
 | clippy | not available | run, warnings are errors |
@@ -989,6 +995,34 @@ Most of what follows was found by running something rather than by reading it.
     off the window, where they cannot be chosen. The window's least height is
     now 340.
 
+31. **Live refresh, and the platform code it did not need.** A folder another
+    program changed was not read again until `F5`. Now the folder on screen
+    is watched, and a change is answered with a re-read down the same road
+    `F5` takes, so the filter, the selection and the scroll are kept exactly
+    as a manual reload keeps them: there is one merge, not two. The watch is
+    an effect like any other and the change an event like any other; the
+    core never learns what a watch is made of. On Windows it is
+    `ReadDirectoryChangesW`, overlapped, on a thread of its own — the only
+    new `unsafe`, in the one module that may hold it. A burst is gathered
+    against a clock: nothing is reported until the folder has been quiet
+    for a quarter of a second, and never later than two seconds after the
+    first change, so a copy of a thousand files is one re-read. A burst too
+    big for the buffer is reported as *many*, and *many* means read it all
+    again, which is what a re-read does anyway. The watch follows the
+    folder on screen, and is given up with the window. A watch that cannot
+    be opened, or that fails, is written in the log and nothing more is
+    said: the listing stays as it was, and `F5` works. Nothing polls.
+
+    The same work took out of `sift-platform` what only the old setup
+    program called — writing the registry, making a shortcut, finding the
+    user's folders — with their tests. A search of the workspace found no
+    other caller. The dialog beside them stays, because `sift.exe` asks
+    through it, and so does the one registry read the Recycle Bin's size
+    check needs. What the Windows watch does in a real window is
+    Unverified: its gathering and answering are tested on Linux against a
+    watch that is faked, it is type-checked for Windows, and the wait
+    itself first runs in CI.
+
 ## What is deliberately not done
 
 [native/README.md](../native/README.md) has the list a user would care about.
@@ -1011,7 +1045,7 @@ The ones that shape what comes next:
   strongest reason to be native at all: the menu belongs to the shell's own
   handlers.
 - **Accessibility.** A drawn interface exposes nothing to a screen reader.
-- **Writing metadata**, live refresh, the other layouts.
+- **Writing metadata**, the other layouts.
 - **Asking the disk what an address means.** An address is tidied as text: `..`
   is the folder Up goes to, which beside a symbolic link is not the folder the
   kernel would pick. A typed address keeps the capitalisation it was typed

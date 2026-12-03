@@ -13,7 +13,8 @@
 //! | `win32`   | every foreign call, each wrapped in a safe function                |
 //! | `other`   | the same functions on other systems, reporting "unsupported"       |
 //! | `runner`  | [`Platform`]: the core's `Backend` for shell, clipboard and Recycle Bin effects |
-//! | `desktop` | what the setup program needs: registry, shortcuts, dialogs         |
+//! | `watcher` | [`Watcher`]: the core's `Backend` for watching the folder on screen |
+//! | `desktop` | a dialog to ask a question in                                       |
 //!
 //! Shell calls block — on a network path, for as long as the network takes — so
 //! none of them run on the calling thread.
@@ -22,6 +23,7 @@
 
 pub mod desktop;
 mod runner;
+pub mod watcher;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -35,8 +37,9 @@ mod other;
 use other as sys;
 
 pub use runner::{Platform, MAX_IN_FLIGHT};
+pub use watcher::{Timing, WaitOutcome, WatchHandle, WatchSystem, Watcher};
 
-use sift_core::ports::{ClipboardError, ClipboardFiles, ShellError, ShellVerb, TrashError, Trashed};
+use sift_core::ports::{Cancel, ClipboardError, ClipboardFiles, ShellError, ShellVerb, TrashError, Trashed, WatchError};
 use sift_core::state::Place;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -110,6 +113,12 @@ impl System for Native {
 
     fn clipboard_forget(&self, paths: &[PathBuf]) -> Result<(), ClipboardError> {
         sys::clipboard_forget(paths)
+    }
+}
+
+impl WatchSystem for Native {
+    fn open(&self, dir: &Path, stop: Cancel) -> Result<Box<dyn WatchHandle>, WatchError> {
+        sys::open_watch(dir, stop)
     }
 }
 

@@ -328,6 +328,45 @@ impl TrashError {
 
 impl std::error::Error for TrashError {}
 
+/// Why a folder could not be watched for changes made by anything else.
+///
+/// A watch that fails is not fatal: the folder is simply not read again until
+/// it is refreshed by hand, which is what every version before live refresh
+/// did. So this is reported to the log and nothing else is made of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchError {
+    NotFound { path: PathBuf },
+    AccessDenied { path: PathBuf },
+    /// This build has no folder watching for the platform it is running on.
+    Unsupported,
+    /// Nothing that watches folders is attached to the application. A
+    /// wiring mistake, not something the user did.
+    NotAttached,
+    /// The worker that watches folders could not be started.
+    WorkerGone,
+    /// The watch failed inside Sift itself. A bug, reported rather than swallowed.
+    Panicked { message: String },
+    /// Any other operating-system failure, with its kind kept so callers can still
+    /// branch on it.
+    Io { path: PathBuf, kind: io::ErrorKind, message: String },
+}
+
+impl fmt::Display for WatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WatchError::NotFound { path } => write!(f, "{} does not exist", path.display()),
+            WatchError::AccessDenied { path } => write!(f, "access denied: {}", path.display()),
+            WatchError::Unsupported => write!(f, "watching a folder is only available on Windows"),
+            WatchError::NotAttached => write!(f, "nothing that watches folders is attached"),
+            WatchError::WorkerGone => write!(f, "the folder watcher could not be started"),
+            WatchError::Panicked { message } => write!(f, "internal error: {message}"),
+            WatchError::Io { path, message, .. } => write!(f, "{}: {message}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for WatchError {}
+
 /// The name a path ends in, for a message short enough for the status bar.
 fn leaf(path: &Path) -> String {
     crate::paths::name_for_message(path)
@@ -444,6 +483,21 @@ mod tests {
         assert_eq!(item(0x8027_003A).to_string(), "report.docx: the Recycle Bin could not take it");
         assert_eq!(item(0x8027_0027).to_string(), "report.docx: it is in use by another program");
         assert_eq!(item(0).to_string(), "report.docx: it was not moved, and Windows did not say why");
+    }
+
+    #[test]
+    fn a_watch_failure_names_the_folder_or_says_there_is_no_watcher() {
+        let p = PathBuf::from("/data/projects");
+        assert_eq!(WatchError::NotFound { path: p.clone() }.to_string(), "/data/projects does not exist");
+        assert_eq!(WatchError::AccessDenied { path: p.clone() }.to_string(), "access denied: /data/projects");
+        assert_eq!(
+            WatchError::Io { path: p, kind: io::ErrorKind::TimedOut, message: "slow share".into() }.to_string(),
+            "/data/projects: slow share"
+        );
+        assert_eq!(WatchError::Unsupported.to_string(), "watching a folder is only available on Windows");
+        assert_eq!(WatchError::NotAttached.to_string(), "nothing that watches folders is attached");
+        assert_eq!(WatchError::WorkerGone.to_string(), "the folder watcher could not be started");
+        assert_eq!(WatchError::Panicked { message: "boom".into() }.to_string(), "internal error: boom");
     }
 
     #[test]

@@ -9,9 +9,10 @@
 //! wrapper layer between this file and Win32, so what the code below says is what
 //! happens.
 
-use crate::desktop::{Dialog, Dismiss, Icon, RegistryValue, Reply, ShortcutSpec, Shown, UserFolder};
+use crate::desktop::{Dialog, Dismiss, Icon, Reply, Shown};
+use crate::watcher::{WaitOutcome, WatchHandle};
 use sift_core::ops::misread_by_windows;
-use sift_core::ports::{ClipboardError, ClipboardFiles, ShellError, ShellVerb, TrashError, Trashed};
+use sift_core::ports::{Cancel, ClipboardError, ClipboardFiles, ShellError, ShellVerb, TrashError, Trashed, WatchError};
 use sift_core::state::Place;
 use std::ffi::{c_void, OsStr, OsString};
 use std::io;
@@ -23,22 +24,29 @@ use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows_sys::core::{GUID, HRESULT, PCWSTR};
 use windows_sys::Win32::Foundation::{
-    GetLastError, GlobalFree, BOOL, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_CANCELLED,
-    ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, E_ABORT,
-    E_FAIL, E_NOINTERFACE, E_POINTER, HGLOBAL, HMODULE, HWND, LPARAM, S_OK, WPARAM,
+    CloseHandle, GetLastError, GlobalFree, BOOL, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_CANCELLED,
+    ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME, ERROR_NO_ASSOCIATION, ERROR_NOTIFY_ENUM_DIR, ERROR_OPERATION_ABORTED,
+    ERROR_PATH_NOT_FOUND, ERROR_SUCCESS, E_ABORT, E_FAIL, E_NOINTERFACE, E_POINTER, HANDLE, HGLOBAL, HMODULE, HWND,
+    INVALID_HANDLE_VALUE, LPARAM, S_OK, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    GetDiskFreeSpaceW, GetLogicalDrives, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, MoveFileExW,
+    CreateFileW, GetDiskFreeSpaceW, GetLogicalDrives, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
+    MoveFileExW, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+    FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME,
+    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER,
-    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    COINIT_DISABLE_OLE1DDE,
 };
 use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
@@ -48,10 +56,7 @@ use windows_sys::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows_sys::Win32::System::Registry::{
-    RegDeleteKeyW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD,
-    RRF_RT_REG_SZ,
-};
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON,
     TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_SIZE_TO_CONTENT, TDM_CLICK_BUTTON, TDN_TIMER,
@@ -60,12 +65,11 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::Shell::{
     DragQueryFileW, FOLDERID_Contacts, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads,
     FOLDERID_Favorites, FOLDERID_Links, FOLDERID_LocalAppData, FOLDERID_Music, FOLDERID_Pictures,
-    FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Programs,
-    FOLDERID_Public, FOLDERID_RoamingAppData, FOLDERID_SavedGames, FOLDERID_SavedSearches, FOLDERID_SkyDrive,
-    FOLDERID_UserProfiles, FOLDERID_UserProgramFiles, FOLDERID_Videos, FOLDERID_Windows, FileOperation,
-    ILCreateFromPathW, ILFree,
+    FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_Public,
+    FOLDERID_RoamingAppData, FOLDERID_SavedGames, FOLDERID_SavedSearches, FOLDERID_SkyDrive, FOLDERID_UserProfiles,
+    FOLDERID_Videos, FOLDERID_Windows, FileOperation, ILCreateFromPathW, ILFree,
     SHCreateItemFromParsingName, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHQueryRecycleBinW,
-    ShellExecuteExW, ShellLink, FOFX_RECYCLEONDELETE, FOF_NO_UI, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI,
+    ShellExecuteExW, FOFX_RECYCLEONDELETE, FOF_NO_UI, KF_FLAG_DONT_VERIFY, SEE_MASK_FLAG_NO_UI,
     SEE_MASK_INVOKEIDLIST, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHQUERYRBINFO, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -727,7 +731,7 @@ pub fn fixed_folders() -> Vec<PathBuf> {
     ids.into_iter().filter_map(known_folder).collect()
 }
 
-// ---- errors, for the setup program's side ------------------------------------------
+// ---- errors ------------------------------------------------------------------------
 
 /// A NUL-terminated UTF-16 copy of `s`, or an error if `s` contains a NUL.
 fn wide_text(s: &str) -> io::Result<Vec<u16>> {
@@ -759,91 +763,11 @@ fn hresult_error(hr: HRESULT) -> io::Error {
 
 // ---- the registry ------------------------------------------------------------------
 //
-// Always the current user's hive, and always by a key's full name in one call:
-// no key handle is ever opened here, so there is none to leak or to close twice.
-
-pub fn registry_write(key: &str, name: &str, value: RegistryValue<'_>) -> io::Result<()> {
-    let key = wide_text(key)?;
-    let name = wide_text(name)?;
-    let text: Vec<u16>;
-    let number: [u8; 4];
-    let (kind, data, size): (u32, *const c_void, usize) = match value {
-        RegistryValue::Text(s) => {
-            text = wide_text(s)?;
-            // The size of a string value includes its terminator.
-            (REG_SZ, text.as_ptr().cast(), text.len() * 2)
-        }
-        RegistryValue::Number(n) => {
-            number = n.to_le_bytes();
-            (REG_DWORD, number.as_ptr().cast(), number.len())
-        }
-    };
-    let size =
-        u32::try_from(size).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the value is too long"))?;
-    // SAFETY: `key` and `name` are NUL-terminated and outlive the call. `data`
-    // points at `size` readable bytes — the whole of `text`, terminator
-    // included, or the four bytes of `number` — and both live to the end of
-    // this function.
-    let code = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), kind, data, size) };
-    if code == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(win32_error(code))
-    }
-}
-
-pub fn registry_read_text(key: &str, name: &str) -> io::Result<Option<String>> {
-    let key = wide_text(key)?;
-    let name = wide_text(name)?;
-
-    let mut bytes: u32 = 0;
-    // SAFETY: `key` and `name` are NUL-terminated and outlive the call. A null
-    // buffer asks only how large the value is, which is written to `bytes`.
-    let code = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut bytes,
-        )
-    };
-    match code {
-        ERROR_SUCCESS => {}
-        ERROR_FILE_NOT_FOUND => return Ok(None),
-        other => return Err(win32_error(other)),
-    }
-
-    // In UTF-16 units, rounded up, and one more for the terminator the call
-    // guarantees to write.
-    let mut buffer = vec![0u16; (bytes as usize).div_ceil(2) + 1];
-    let mut bytes = u32::try_from(buffer.len() * 2)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the value is too long"))?;
-    // SAFETY: as above, and `buffer` is writable for `bytes` bytes, which is
-    // its whole length; a Vec<u16> is aligned for anything the call stores.
-    let code = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            ptr::null_mut(),
-            buffer.as_mut_ptr().cast(),
-            &mut bytes,
-        )
-    };
-    match code {
-        ERROR_SUCCESS => {}
-        // Removed between the two calls.
-        ERROR_FILE_NOT_FOUND => return Ok(None),
-        other => return Err(win32_error(other)),
-    }
-    let units = (bytes as usize / 2).min(buffer.len());
-    let len = buffer[..units].iter().position(|&u| u == 0).unwrap_or(units);
-    Ok(Some(String::from_utf16_lossy(&buffer[..len])))
-}
+// Read here, and never written: the size of a drive's Recycle Bin is kept
+// in it, and is wanted before anything is handed to the bin (see the file
+// operations below). Always the current user's hive, and always by a key's
+// full name in one call: no key handle is ever opened here, so there is
+// none to leak or to close twice.
 
 /// A number kept in the registry, or `None` if it is not there, is not a
 /// number, or could not be read.
@@ -869,33 +793,16 @@ fn registry_read_number(key: &str, name: &str) -> Option<u32> {
     (code == ERROR_SUCCESS && bytes as usize == size_of::<u32>()).then_some(number)
 }
 
-pub fn registry_delete_key(key: &str) -> io::Result<bool> {
-    let key = wide_text(key)?;
-    // SAFETY: `key` is NUL-terminated and outlives the call. This call deletes
-    // one key and fails if it has subkeys; it does not remove a tree.
-    match unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, key.as_ptr()) } {
-        ERROR_SUCCESS => Ok(true),
-        ERROR_FILE_NOT_FOUND => Ok(false),
-        other => Err(win32_error(other)),
-    }
-}
-
-// ---- shortcuts ---------------------------------------------------------------------
+// ---- COM objects -------------------------------------------------------------------
 //
-// A shortcut is written by the shell's own `ShellLink` object, through two COM
-// interfaces. `windows-sys` declares functions and constants but not
-// interfaces, so their tables are declared here, in the order the Windows SDK
-// gives them (`IShellLinkW` in ShObjIdl_core.h, `IPersistFile` in ObjIdl.h).
-// An entry that is never called is declared as a gap of the same size, which
-// keeps the ones that are called at their right places.
+// The shell's objects are used through COM interfaces. `windows-sys`
+// declares functions and constants but not interfaces, so their tables are
+// declared here and with the code that uses them, in the order the Windows
+// SDK gives them. An entry that is never called is declared as a gap of the
+// same size, which keeps the ones that are called at their right places.
 
 /// A table entry that is not called from here.
 type Unused = usize;
-
-/// `{000214F9-0000-0000-C000-000000000046}`
-const IID_ISHELLLINKW: GUID = GUID::from_u128(0x000214f9_0000_0000_c000_000000000046);
-/// `{0000010B-0000-0000-C000-000000000046}`
-const IID_IPERSISTFILE: GUID = GUID::from_u128(0x0000010b_0000_0000_c000_000000000046);
 
 /// The three entries every COM interface's table begins with.
 #[repr(C)]
@@ -903,40 +810,6 @@ struct UnknownTable {
     query_interface: unsafe extern "system" fn(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT,
     add_ref: Unused,
     release: unsafe extern "system" fn(this: *mut c_void) -> u32,
-}
-
-#[repr(C)]
-struct ShellLinkTable {
-    unknown: UnknownTable,
-    get_path: Unused,
-    get_id_list: Unused,
-    set_id_list: Unused,
-    get_description: Unused,
-    set_description: unsafe extern "system" fn(this: *mut c_void, text: PCWSTR) -> HRESULT,
-    get_working_directory: Unused,
-    set_working_directory: unsafe extern "system" fn(this: *mut c_void, dir: PCWSTR) -> HRESULT,
-    get_arguments: Unused,
-    set_arguments: Unused,
-    get_hotkey: Unused,
-    set_hotkey: Unused,
-    get_show_cmd: Unused,
-    set_show_cmd: Unused,
-    get_icon_location: Unused,
-    set_icon_location: Unused,
-    set_relative_path: Unused,
-    resolve: Unused,
-    set_path: unsafe extern "system" fn(this: *mut c_void, file: PCWSTR) -> HRESULT,
-}
-
-#[repr(C)]
-struct PersistFileTable {
-    unknown: UnknownTable,
-    get_class_id: Unused,
-    is_dirty: Unused,
-    load: Unused,
-    save: unsafe extern "system" fn(this: *mut c_void, file: PCWSTR, remember: BOOL) -> HRESULT,
-    save_completed: Unused,
-    get_cur_file: Unused,
 }
 
 /// One reference to a COM object, given back when this is dropped.
@@ -977,65 +850,244 @@ fn succeeded(hr: HRESULT) -> io::Result<()> {
     }
 }
 
-pub fn create_shortcut(spec: &ShortcutSpec<'_>) -> io::Result<()> {
-    let link = wide_path(spec.link)?;
-    let target = wide_path(spec.target)?;
-    let start_in = wide_path(spec.start_in)?;
-    let description = wide_text(spec.description)?;
-
-    // Declared first so that it is dropped last: both objects below must be
-    // released before COM is left.
-    let _com = Apartment::enter();
-
-    let mut raw: *mut c_void = ptr::null_mut();
-    // SAFETY: both identifiers are valid for the call; a null outer object
-    // means no aggregation; `raw` is a valid place for the result.
-    let hr = unsafe { CoCreateInstance(&ShellLink, ptr::null_mut(), CLSCTX_INPROC_SERVER, &IID_ISHELLLINKW, &mut raw) };
-    succeeded(hr)?;
-    if raw.is_null() {
-        return Err(io::Error::other("the shell gave no shortcut object"));
-    }
-    let shell_link = ComObject(raw);
-    // SAFETY: the object was created for IID_ISHELLLINKW.
-    let table: &ShellLinkTable = unsafe { shell_link.table() };
-    // SAFETY, for the three calls: `shell_link` is alive, and each string is
-    // NUL-terminated and outlives the call, which copies it.
-    succeeded(unsafe { (table.set_path)(shell_link.0, target.as_ptr()) })?;
-    succeeded(unsafe { (table.set_working_directory)(shell_link.0, start_in.as_ptr()) })?;
-    succeeded(unsafe { (table.set_description)(shell_link.0, description.as_ptr()) })?;
-
-    let mut raw: *mut c_void = ptr::null_mut();
-    // SAFETY: `shell_link` is alive, the identifier is valid, and `raw` is a
-    // valid place for the result. On success the result is a new reference.
-    let hr = unsafe { (table.unknown.query_interface)(shell_link.0, &IID_IPERSISTFILE, &mut raw) };
-    succeeded(hr)?;
-    if raw.is_null() {
-        return Err(io::Error::other("the shortcut object cannot be saved to a file"));
-    }
-    let persist = ComObject(raw);
-    // SAFETY: the pointer was obtained for IID_IPERSISTFILE.
-    let table: &PersistFileTable = unsafe { persist.table() };
-    // SAFETY: `persist` is alive and `link` is NUL-terminated and outlives the
-    // call. The last argument says the file becomes the object's current one.
-    succeeded(unsafe { (table.save)(persist.0, link.as_ptr(), 1) })
-}
-
-// ---- user folders ------------------------------------------------------------------
-
-pub fn user_folder(which: UserFolder) -> Option<PathBuf> {
-    known_folder(match which {
-        UserFolder::Programs => &FOLDERID_UserProgramFiles,
-        UserFolder::StartMenuPrograms => &FOLDERID_Programs,
-        UserFolder::LocalAppData => &FOLDERID_LocalAppData,
-    })
-}
-
 // ---- libraries ---------------------------------------------------------------------
 
 pub fn restrict_library_search() -> bool {
     // SAFETY: no pointers are involved. From here on, a library that this
     // process asks for by bare name is looked for in the system folder only.
     unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) != 0 }
+}
+
+// ---- watching a folder -------------------------------------------------------------
+//
+// `ReadDirectoryChangesW`, overlapped, with an event of our own in the
+// OVERLAPPED. The overlapped form is what makes the wait ours to time out
+// or to stop: the synchronous form returns when something changes and not
+// before, so a watch on a quiet folder could never be given up, and a
+// burst could not be gathered against a clock.
+
+/// The size of the buffer change records are read into.
+const WATCH_BUFFER_BYTES: usize = 16 * 1024;
+
+/// How long one wait sleeps at a time. The watch itself is the system's,
+/// event-driven throughout; this is only how promptly a wait notices that
+/// it has been stopped, or that its time is up.
+const WATCH_SLICE_MS: u32 = 50;
+
+/// Why a watch could not be opened, or a wait on one failed, from the code
+/// Windows gave.
+fn watch_error(path: &Path, code: u32) -> WatchError {
+    match code {
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => WatchError::NotFound { path: path.to_path_buf() },
+        ERROR_ACCESS_DENIED => WatchError::AccessDenied { path: path.to_path_buf() },
+        _ => {
+            let error = io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(i32::MAX));
+            WatchError::Io { path: path.to_path_buf(), kind: error.kind(), message: error.to_string() }
+        }
+    }
+}
+
+/// Open a watch on `dir`: the system's answer to "tell me when this folder
+/// changes", as a [`WatchHandle`].
+pub fn open_watch(dir: &Path, stop: Cancel) -> Result<Box<dyn WatchHandle>, WatchError> {
+    Ok(Box::new(DirWatch::open(dir, stop)?))
+}
+
+/// A watch on one folder, open for as long as this value lives.
+pub struct DirWatch {
+    dir: PathBuf,
+    folder: HANDLE,
+    /// The event the OVERLAPPED carries, and a wait waits on.
+    event: HANDLE,
+    overlapped: OVERLAPPED,
+    /// Where the system writes the records of what changed. Nothing here
+    /// reads them: that something changed is the whole of what the watch
+    /// reports. `u32` so the buffer is aligned as the records are.
+    buffer: Vec<u32>,
+    stop: Cancel,
+    /// A read is outstanding. It must be completed or abandoned before the
+    /// buffer or the OVERLAPPED is touched again, and before either handle
+    /// is closed: `wait`, `abandon` and `drop` between them see to it.
+    pending: bool,
+}
+
+// SAFETY: a watch is opened on the thread that asks for it and moved once,
+// to the thread that waits on it; from there it is touched only through
+// `&mut` by that thread, and dropped there. Its handles are its own, and
+// no other value in the program names them.
+unsafe impl Send for DirWatch {}
+
+impl DirWatch {
+    fn open(dir: &Path, stop: Cancel) -> Result<DirWatch, WatchError> {
+        let wide = wide_path(dir).map_err(|e| WatchError::Io {
+            path: dir.to_path_buf(),
+            kind: e.kind(),
+            message: e.to_string(),
+        })?;
+        // SAFETY: `wide` is NUL-terminated and outlives the call. Listing
+        // the folder is the only access asked for; the sharing asked for is
+        // the widest there is, so that what is being watched is never what
+        // stops something else changing it. BACKUP_SEMANTICS is what a
+        // handle to a folder, rather than to a file, requires.
+        let folder = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                FILE_LIST_DIRECTORY,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                ptr::null_mut(),
+            )
+        };
+        if folder == INVALID_HANDLE_VALUE {
+            return Err(watch_error(dir, last_error()));
+        }
+        // SAFETY: no name and no security attributes; a manual-reset event,
+        // because more than the read's completion is waited on with it and
+        // it is reset by hand before each read.
+        let event = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
+        if event.is_null() {
+            let code = last_error();
+            // SAFETY: `folder` was opened just above and is closed exactly here.
+            unsafe { CloseHandle(folder) };
+            return Err(watch_error(dir, code));
+        }
+        // SAFETY: OVERLAPPED is plain data — integers, a union of a pointer
+        // and two integers, and a handle — for which all-zero is valid.
+        let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+        overlapped.hEvent = event;
+        Ok(DirWatch {
+            dir: dir.to_path_buf(),
+            folder,
+            event,
+            overlapped,
+            buffer: vec![0; WATCH_BUFFER_BYTES / size_of::<u32>()],
+            stop,
+            pending: false,
+        })
+    }
+
+    /// Start the read the next wait will wait on.
+    fn issue(&mut self) -> Result<(), WatchError> {
+        // SAFETY: the event is this watch's own. Resetting it before the
+        // read that will set it keeps a completion of the last read from
+        // being taken for this one's.
+        unsafe { ResetEvent(self.event) };
+        let filter = FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_DIR_NAME
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_LAST_WRITE
+            | FILE_NOTIFY_CHANGE_ATTRIBUTES
+            | FILE_NOTIFY_CHANGE_CREATION;
+        // SAFETY: the buffer is WATCH_BUFFER_BYTES of writable memory owned
+        // by this value, and the OVERLAPPED is owned by it too; neither is
+        // touched again until the read has completed or been abandoned,
+        // which `wait` guarantees before it returns and `abandon` before
+        // anything else. Only this folder is watched, not the folders in
+        // it: a change inside one of those does not change this listing.
+        let ok = unsafe {
+            ReadDirectoryChangesW(
+                self.folder,
+                self.buffer.as_mut_ptr().cast(),
+                WATCH_BUFFER_BYTES as u32,
+                0,
+                filter,
+                ptr::null_mut(),
+                &mut self.overlapped,
+                None,
+            )
+        };
+        if ok == 0 {
+            Err(watch_error(&self.dir, last_error()))
+        } else {
+            self.pending = true;
+            Ok(())
+        }
+    }
+
+    /// Give up the read that is outstanding, and wait until it is over.
+    /// Only then are the buffer and the OVERLAPPED this watch's own again.
+    fn abandon(&mut self) {
+        if !self.pending {
+            return;
+        }
+        // SAFETY: both name this watch's own read on its own handle.
+        unsafe { CancelIoEx(self.folder, &self.overlapped) };
+        let mut moved = 0u32;
+        // SAFETY: the last argument waits, so when this returns the read is
+        // finished with the buffer, whatever its outcome was.
+        unsafe { GetOverlappedResult(self.folder, ptr::addr_of!(self.overlapped), &mut moved, 1) };
+        self.pending = false;
+    }
+}
+
+impl WatchHandle for DirWatch {
+    fn wait(&mut self, timeout: Option<Duration>) -> WaitOutcome {
+        if !self.pending {
+            if let Err(error) = self.issue() {
+                return WaitOutcome::Failed(error);
+            }
+        }
+        let deadline = timeout.map(|t| Instant::now() + t);
+        loop {
+            if self.stop.is_cancelled() {
+                self.abandon();
+                return WaitOutcome::Stopped;
+            }
+            let slice = match deadline {
+                None => WATCH_SLICE_MS,
+                Some(at) => {
+                    let left = at.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        self.abandon();
+                        return WaitOutcome::TimedOut;
+                    }
+                    u32::try_from(left.as_millis()).unwrap_or(WATCH_SLICE_MS).clamp(1, WATCH_SLICE_MS)
+                }
+            };
+            // SAFETY: the event is this watch's own and outlives the call.
+            let rc = unsafe { WaitForSingleObject(self.event, slice) };
+            if rc == WAIT_OBJECT_0 {
+                let mut moved = 0u32;
+                // SAFETY: the event says the read is complete, so its
+                // result can be taken without waiting; the OVERLAPPED and
+                // the buffer are this watch's own.
+                let ok = unsafe { GetOverlappedResult(self.folder, ptr::addr_of!(self.overlapped), &mut moved, 0) };
+                self.pending = false;
+                if ok == 0 {
+                    return match last_error() {
+                        // The changes outran the buffer. Nothing was read,
+                        // and nothing needs to be: the folder is read again
+                        // in full either way.
+                        ERROR_NOTIFY_ENUM_DIR => WaitOutcome::Overflow,
+                        ERROR_OPERATION_ABORTED => WaitOutcome::Stopped,
+                        code => WaitOutcome::Failed(watch_error(&self.dir, code)),
+                    };
+                }
+                // A completed read that brought nothing back is the other
+                // way the system says the changes outran the buffer.
+                return if moved == 0 { WaitOutcome::Overflow } else { WaitOutcome::Changed };
+            }
+            if rc != WAIT_TIMEOUT {
+                let code = last_error();
+                self.abandon();
+                return WaitOutcome::Failed(watch_error(&self.dir, code));
+            }
+        }
+    }
+}
+
+impl Drop for DirWatch {
+    fn drop(&mut self) {
+        self.abandon();
+        // SAFETY: both handles are this watch's own, opened by it, and are
+        // closed exactly here, with no read outstanding.
+        unsafe {
+            CloseHandle(self.event);
+            CloseHandle(self.folder);
+        }
+    }
 }
 
 // ---- dialogs -----------------------------------------------------------------------
@@ -2195,35 +2247,13 @@ mod tests {
 
     #[test]
     fn the_com_tables_are_the_size_their_interfaces_are() {
-        // One pointer per method: IUnknown has 3, IShellLinkW 18 more, and
-        // IPersistFile (through IPersist) 6 more. A table that is the wrong
-        // size has an entry missing or doubled, and every call after it lands
-        // on the wrong function.
+        // One pointer per method: IUnknown has 3, and every interface's
+        // table begins with them. A table that is the wrong size has an
+        // entry missing or doubled, and every call after it lands on the
+        // wrong function. The tables of the interfaces themselves are
+        // measured where they are declared, with the operations.
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<UnknownTable>(), 3 * pointer);
-        assert_eq!(size_of::<ShellLinkTable>(), 21 * pointer);
-        assert_eq!(size_of::<PersistFileTable>(), 9 * pointer);
-        assert_eq!(std::mem::offset_of!(ShellLinkTable, set_description), 7 * pointer);
-        assert_eq!(std::mem::offset_of!(ShellLinkTable, set_working_directory), 9 * pointer);
-        assert_eq!(std::mem::offset_of!(ShellLinkTable, set_path), 20 * pointer);
-        assert_eq!(std::mem::offset_of!(PersistFileTable, save), 6 * pointer);
-    }
-
-    #[test]
-    fn text_with_a_nul_in_it_never_reaches_the_registry_or_a_shortcut() {
-        let invalid = |r: io::Result<()>| r.unwrap_err().kind() == io::ErrorKind::InvalidInput;
-        assert!(invalid(registry_write("Software\\x\0y", "n", RegistryValue::Number(1))));
-        assert!(invalid(registry_write("Software\\Sift-test", "n\0", RegistryValue::Number(1))));
-        assert!(invalid(registry_write("Software\\Sift-test", "n", RegistryValue::Text("a\0b"))));
-        assert!(invalid(registry_read_text("Software\\Sift-test", "n\0").map(|_| ())));
-        assert!(invalid(registry_delete_key("Software\\x\0y").map(|_| ())));
-        let here = Path::new("C:\\x");
-        let bad = Path::new("C:\\a\0b");
-        let spec = |link, target, start_in, description| ShortcutSpec { link, target, start_in, description };
-        assert!(invalid(create_shortcut(&spec(bad, here, here, "d"))));
-        assert!(invalid(create_shortcut(&spec(here, bad, here, "d"))));
-        assert!(invalid(create_shortcut(&spec(here, here, bad, "d"))));
-        assert!(invalid(create_shortcut(&spec(here, here, here, "d\0"))));
     }
 
     #[test]

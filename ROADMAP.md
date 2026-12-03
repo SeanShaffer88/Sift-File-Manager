@@ -87,13 +87,31 @@ themes, and an environment-variable inspector — built on its own branch
 keeping all three. The text lab overlaps DevTextTools, its author's
 separate all-in-one text program; that overlap is why it came last.
 
-## Decided, and not done
+**Live refresh is built.** The folder on screen is watched, and when another
+program changes it, Sift reads it again by itself. It was item 7 of the list
+below, taken out of order, and the reason is plain: items 1 to 3 need
+Windows' own drag-and-drop and menu interfaces written by hand, and none of
+that can be tested without a window, where live refresh is the first item
+that could be built and tested whole in the core. The watch is an effect
+like any other and the change an event like any other, and the re-read is
+the one `F5` already makes, so the filter, the selection and the scroll are
+kept the way a manual reload keeps them. On Windows the watch is
+`ReadDirectoryChangesW` on a thread of its own; a burst is gathered against
+a clock — quiet for a quarter of a second, never longer than two — and too
+many changes at once are answered with a full re-read, which is all a
+re-read ever is. A watch that cannot be opened, or that fails, is written
+in the log and nothing more: `F5` works as it always did, and nothing
+polls. It is built on a branch, unreleased, and what the Windows watch
+does in a real window is Unverified, as everything here has been until a
+person sees it.
 
-**The Win32 that only the old setup program called goes too.** `sift-platform`
-still has the functions that write the registry, make a shortcut and find the
-user's folders, with their tests on Windows. Nothing calls them now but those
-tests, which is what `dnd.rs` was. *They go. The dialog beside them stays:
-`sift.exe` uses it.*
+**The Win32 that only the old setup program called is gone.** The functions
+in `sift-platform` that write the registry, make a shortcut and find the
+user's folders are deleted, with their tests: a search of the workspace
+found nothing calling them but those tests, which is what `dnd.rs` was.
+The dialog beside them stays: `sift.exe` uses it. So does the one registry
+read the Recycle Bin's size check needs, which was never one of the
+writers. This too is on the branch, unreleased.
 
 ## A fault 1.8.0 was released with
 
@@ -175,6 +193,11 @@ folder, a move, or taking something back out of the Recycle Bin.
 
 1.6.0 has dragging as well (NATIVE.md, item 28), and was released before
 anybody had dragged anything in a real window.
+
+On 2026-12-03 he sent another picture: the native shell running on his
+Windows machine, Vulkan in the status bar with an RTX 5050 named beside
+it, his home folder listed, and the status bar counting what is listed.
+No file operation is shown in the picture, so nothing new is ticked below.
 
 So the list stands, for whoever uses 1.6.0 or later, with dragging added to
 it:
@@ -268,19 +291,17 @@ The rest of drag and drop leads what is left.
      drawn through Windows itself, which is a different renderer.
 6. **The time a frame takes, measured on a real device.** The 8 ms target is
    not claimed for the native shell, because nothing measures the GPU's share.
-7. **Live refresh.** A folder another program changes is not read again
-   until `F5`.
-8. **Replacing, merging and deleting outright, when asked for.** All three are
+7. **Replacing, merging and deleting outright, when asked for.** All three are
    left out on purpose. Each needs a question put to the person, in a dialog
    the shell does not have yet. This is also what would let Sift delete on a
    network place, and delete what is larger than the Recycle Bin.
-9. **Progress for a delete**, and a way to stop one.
-10. **A screen reader can read it.** The interface is drawn, not built from
+8. **Progress for a delete**, and a way to stop one.
+9. **A screen reader can read it.** The interface is drawn, not built from
     controls, and exposes nothing. This is not a small gap.
-11. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
+10. **Direct3D**, so that the window opens where there is no Vulkan or OpenGL:
     Windows' basic display driver, many virtual machines, some remote sessions.
-12. **Code signing** for the setup program.
-13. **Tags and colours changed from the native shell.** They are read-only
+11. **Code signing** for the setup program.
+12. **Tags and colours changed from the native shell.** They are read-only
     there, from a snapshot the engine exports.
 ### For the engine and the browser shell
 
