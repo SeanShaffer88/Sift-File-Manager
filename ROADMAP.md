@@ -27,18 +27,22 @@ touched.
 
 | | |
 |---|---|
-| Latest release | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
-| On `main`, not released | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed. |
-| The release before | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
-| Before that | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
-| Earlier | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
-| Earlier still | **1.2.0.** The native shell browses folders and opens files and changes nothing. It has a fault in the address bar: in a folder on `C:` the drive is not drawn. |
+| Latest release | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
+| The release before | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
+| Before that | **1.5.0.** Eight ideas adopted from rustyfiles, in the engine and the browser shell: archives as folders, DirectLook, a name index, copy verify/speed cap/parallel, sessions and grouping and Git status and folder sizes and a treemap, bulk rename and redo and organizing rules, and palette frecency with address-bar commands. Its native shell behaves as 1.4.0's does: what it gained is a drag-and-drop state machine in the core that nothing calls. |
+| Earlier | **1.4.0.** A right-click menu with what Sift can already do, and a status bar that counts what is listed. Its author has used it: he said that the menu's entries work, and that copy, paste and delete work. |
+| Earlier still | **1.3.0.** File operations in the native shell (rename, new folder, delete to the Recycle Bin, copy, move), the address-bar fix, and whole sizes in a narrow window. Every file operation in it is behind a key or the command palette. |
 | The engine and the browser shell | Changed in 1.5.0 for the first time since 1.1.0, and again in 1.7.0. They run from source with Node 22. |
 
-## What 1.6.0 has not had
+## What 1.7.0 has not had
 
-A person dragging anything. Of the other file operations, one person has
-used copy, paste and delete, and nobody has reported on the rest.
+Its web app: a browser. Everything 1.7.0 added to the page was written and
+read and not run, and the web app has been run on Linux only
+([the release notes](docs/releases/1.7.0.md) have the list).
+
+Its native shell is 1.6.0's, and has not had what that had not: a person
+dragging anything. Of the other file operations, one person has used copy,
+paste and delete, and nobody has reported on the rest.
 
 1.3.0 is the first version that changes files, and it was released before any
 person had used it. Tests stand behind it, on a real Windows machine, against
@@ -74,7 +78,8 @@ folder, a move, or taking something back out of the Recycle Bin.
 1.6.0 has dragging as well (NATIVE.md, item 28), and was released before
 anybody had dragged anything in a real window.
 
-So the list stands, for whoever uses 1.6.0, with dragging added to it:
+So the list stands, for whoever uses 1.6.0 or 1.7.0, with dragging added to
+it:
 
 1. **Someone uses it on Windows, on files that do not matter.** What to try:
    - [x] a right-click on a row opens its menu at the pointer (seen once, on

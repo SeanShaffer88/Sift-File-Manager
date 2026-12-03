@@ -29,16 +29,16 @@ the Sift in the Start menu shows no tags or colours at all.
 ## Installing it
 
 Every release from 1.2.0 on has `Sift-Setup-<version>-x64.exe` among its files,
-and 1.1.0 was given one afterwards. The latest release is 1.6.0, the first
+and 1.1.0 was given one afterwards. The latest release is 1.7.0, which
+changes the web app and the documents: here it deletes a module that nothing
+called, and the window it installs is 1.6.0's. 1.6.0 was the first
 in which files can be dragged, and with *New folder* and *Paste* in the menu
 of every row. 1.5.0 changed the engine and the browser shell, and the native
 shell it installs behaves as 1.4.0's does. 1.4.0 was the first with a right-click menu, and with a status
 bar that counts what is listed. 1.3.0 was the first with file operations
 ([Changing files](#changing-files), below) and with the fix to the address
 bar; in it they are behind keys only. The Sift that 1.1.0 or 1.2.0 installs
-browses and opens files and changes nothing. `main` carries 1.7.0, which
-changes the web app and the documents. Here it deletes a module that nothing
-called, and what the window does is as it was.
+browses and opens files and changes nothing.
 It installs the shell for the person running it, without administrator rights:
 
 | | |

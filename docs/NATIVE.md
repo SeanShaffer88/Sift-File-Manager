@@ -1,7 +1,7 @@
 # The native shell
 
-**Version:** 1.7.0 on `main`, which is not a release and changes nothing a
-person can see in the native shell; the latest release is 1.6.0. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.7.0, the latest release, which changes nothing a person can
+see in the native shell: the window it installs is 1.6.0's. Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -62,7 +62,7 @@ shell it added one module in the core, `dnd.rs`: a drag-and-drop state
 machine with 13 tests, which nothing calls. The window it installs behaves
 as 1.4.0's does. The count is 485 on Linux and 528 on Windows.
 
-1.6.0 is the release after that, and the latest. It has
+1.6.0 is the release after that. It has
 dragging inside the window, and files dragged in from another program are
 copied into the folder on screen (item 28). It also has what the author of
 Sift found by opening 1.4.0 and sending two pictures of it: New folder and
@@ -72,8 +72,8 @@ a drag asks for the move or the copy that paste already asks for. The count
 is 529 on Linux and 574 on Windows. It was released before any person had
 dragged anything in a real window.
 
-1.7.0 is the number `main` carries now. It changes the web app and the
-documents. In the native shell it deletes `dnd.rs`, the module 1.5.0 added
+1.7.0 is the release after that, and the latest. It changes the web app and
+the documents. In the native shell it deletes `dnd.rs`, the module 1.5.0 added
 and nothing called, and its 13 tests with it. Nothing a person can see is
 different. The count is 516 on Linux and 561 on Windows.
 
