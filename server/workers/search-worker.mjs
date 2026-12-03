@@ -19,13 +19,15 @@ function get() {
   return engine;
 }
 
-parentPort.on('message', (msg) => {
+parentPort.on('message', async (msg) => {
   const { __job: id, type, payload = {} } = msg;
   try {
     const e = get();
     let result;
-    if (type === 'search') result = e.search(payload.q, payload.opts || {});
-    else if (type === 'similar') result = e.similar(payload.chunkId, payload.limit);
+    // search() awaits the encoder; awaiting a plain value is free, so one
+    // form serves both the hashed encoder and an async model-backed one.
+    if (type === 'search') result = await e.search(payload.q, payload.opts || {});
+    else if (type === 'similar') result = await e.similar(payload.chunkId, payload.limit);
     else throw new Error(`unknown search job ${type}`);
     parentPort.postMessage({ __job: id, result });
   } catch (err) {
