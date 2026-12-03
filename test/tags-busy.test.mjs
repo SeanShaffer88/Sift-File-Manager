@@ -12,8 +12,9 @@
 // once the indexer's timing had moved a little.
 //
 // What is held here: the mechanism, so that the next person does not have to
-// find it again; and that a change which reads and then writes goes through
-// while another connection commits as fast as it can.
+// find it again; that while a change is being made no other connection can
+// save anything; and that a change which reads and then writes goes through
+// while a real thread keeps committing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -75,6 +76,25 @@ test('the mechanism: a transaction that has read cannot write once another conne
   assert.equal(getSetting(b, 'seen'), 2);
 });
 
+test('while a change is being made nothing else can be saved, so what it has read stays true', (t) => {
+  // The property itself, with no thread and no clock in it. The other
+  // connection is told not to wait, so that it says at once whether it may
+  // write. Begun with a savepoint, the change holds nothing while it reads:
+  // the other connection's write goes through, and this fails at that line.
+  const { open } = scratch(t);
+  const a = open();
+  const b = open();
+  b.exec('PRAGMA busy_timeout = 0');
+  setSetting(a, 'seen', 0);
+  atomically(a, 'sift_test', () => {
+    assert.equal(getSetting(a, 'seen'), 0);
+    assert.throws(() => setSetting(b, 'indexer', 1), /database is locked/, 'the other connection has to wait its turn');
+    setSetting(a, 'seen', 1);
+  });
+  setSetting(b, 'indexer', 2);
+  assert.equal(getSetting(b, 'seen'), 1, 'and when the change is made, it has its turn and sees it');
+});
+
 test('all of it or none of it, and a change inside another is a part of that one', (t) => {
   const { open } = scratch(t);
   const db = open();
@@ -123,13 +143,12 @@ db.exec('PRAGMA busy_timeout = 8000');
 const put = db.prepare("INSERT INTO setting(key, value) VALUES('indexer', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
 const nap = new Int32Array(new SharedArrayBuffer(4));
 let commits = 0;
-parentPort.postMessage('writing');
 const until = Date.now() + workerData.ms;
 while (Date.now() < until) {
   db.exec('BEGIN IMMEDIATE');
   put.run(String(commits));
   db.exec('COMMIT');
-  commits++;
+  if (commits++ === 0) parentPort.postMessage('writing');
   Atomics.wait(nap, 0, 0, 1);
 }
 db.close();
@@ -160,7 +179,10 @@ test('a change that reads and then writes goes through while another connection 
   }
   const [commits] = await once(writer, 'message');
   assert.equal(getSetting(db, 'count'), changes, 'every one of them was made, once');
-  // Both really were writing at the same time, or this proved nothing.
-  assert.ok(changes >= 20, `${changes} changes were made`);
-  assert.ok(commits >= 20, `the other connection committed ${commits} times`);
+  // How many turns each got depends on the machine, and is not held to a
+  // number: on CI's the other connection once got 12 in a second and a half,
+  // where a number written here said 20, and a release run failed on it. The
+  // test above is what holds the property. This one is the same thing with a
+  // real thread, and fails with the old code because a change is refused.
+  assert.ok(changes >= 1 && commits >= 1, `${changes} changes here, ${commits} commits there`);
 });
