@@ -24,7 +24,7 @@ use crate::command::Command;
 use crate::input::InputEvent;
 use crate::layout::{self, Frame};
 use crate::ops::{OpError, Outcome};
-use crate::ports::{ClipboardError, ScanError, ShellError, TrashError};
+use crate::ports::{ClipboardError, ScanError, ShellError, TrashError, WatchError};
 use crate::scene::{Cursor, Hit, HitMap, Scene, TextMeasure};
 use crate::state::{App, Config, Effect, Event, Mode};
 use crate::theme::Theme;
@@ -227,6 +227,7 @@ impl Driver {
             }
             Effect::CopyText(_) => Event::Copied(Err(ClipboardError::NotAttached)),
             Effect::ReadClipboard => Event::Clipboard(Err(ClipboardError::NotAttached)),
+            Effect::Watch { dir } => Event::WatchFailed { dir, error: WatchError::NotAttached },
         })
     }
 }
@@ -344,6 +345,7 @@ mod tests {
             Effect::CopyFiles { paths: vec![PathBuf::from("/x/y")], cut: true },
             Effect::ReadClipboardFiles,
             Effect::ForgetCut { paths: vec![PathBuf::from("/w/a")] },
+            Effect::Watch { dir: PathBuf::from("/x") },
         ];
         for effect in effects {
             let label = format!("{effect:?}");

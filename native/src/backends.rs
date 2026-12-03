@@ -1,8 +1,9 @@
 //! What carries out the things the application asks for.
 //!
-//! Three backends, each taking the effects that are its own and handing the
-//! rest on: listing and sorting; making, renaming, copying and moving; and what
-//! only the system can do — the shell, the clipboard and the Recycle Bin.
+//! Four backends, each taking the effects that are its own and handing the
+//! rest on: listing and sorting; making, renaming, copying and moving; what
+//! only the system can do — the shell, the clipboard and the Recycle Bin;
+//! and watching the folder on screen for changes made by anything else.
 //!
 //! This is a file of its own so that the end-to-end test is given exactly the
 //! set the window is given, and not a copy of it that could drift.
@@ -10,7 +11,7 @@
 use sift_core::driver::{Backend, Wake};
 use sift_fs::ops::RenameFn;
 use sift_fs::{Operations, StdScanner, Workers};
-use sift_platform::Platform;
+use sift_platform::{Platform, Watcher};
 use std::sync::Arc;
 
 /// What a move within one drive is done with: a rename that refuses to
@@ -30,6 +31,7 @@ pub fn all(wake: Wake) -> Vec<Box<dyn Backend>> {
     vec![
         Box::new(Workers::new(Arc::new(StdScanner), Arc::clone(&wake))),
         Box::new(Operations::new(RENAME, Arc::clone(&wake))),
-        Box::new(Platform::new(wake)),
+        Box::new(Platform::new(Arc::clone(&wake))),
+        Box::new(Watcher::new(wake)),
     ]
 }

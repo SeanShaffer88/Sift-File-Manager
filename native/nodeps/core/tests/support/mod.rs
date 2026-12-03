@@ -102,6 +102,10 @@ pub struct Harness {
     pub hits: HitMap,
     /// Effects the core asked for that only an operating system can perform.
     pub outbox: Vec<Effect>,
+    /// The folders a watch for changes was asked for, in order. Filed apart
+    /// from `outbox`: a watch is asked for on every arrival, and nearly every
+    /// test would otherwise have to say it is not looking at them.
+    pub watches: Vec<PathBuf>,
     /// Computational effects not yet performed. `pump` drains it; tests that care
     /// about ordering take from it by hand.
     pub queue: Vec<Effect>,
@@ -125,18 +129,27 @@ impl Harness {
     /// configuration may contain.
     pub fn start_from(fs: FakeFs, cfg: Config) -> Harness {
         let (app, fx) = App::new(cfg);
-        let mut h =
-            Harness { app, fs, hits: HitMap::default(), outbox: Vec::new(), queue: Vec::new(), now: T0 };
+        let mut h = Harness {
+            app,
+            fs,
+            hits: HitMap::default(),
+            outbox: Vec::new(),
+            watches: Vec::new(),
+            queue: Vec::new(),
+            now: T0,
+        };
         h.accept(fx);
         h.pump();
         h
     }
 
-    /// File the effects of one step: computational ones queue, the rest go out.
+    /// File the effects of one step: computational ones queue, watch
+    /// requests are written down, the rest go out.
     pub fn accept(&mut self, fx: Vec<Effect>) {
         for e in fx {
             match e {
                 Effect::Load { .. } | Effect::Reorder { .. } => self.queue.push(e),
+                Effect::Watch { dir } => self.watches.push(dir),
                 other => self.outbox.push(other),
             }
         }

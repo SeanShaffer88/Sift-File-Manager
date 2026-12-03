@@ -24,7 +24,9 @@ use crate::layout::{Metrics, ROW_H};
 use crate::meta::Metadata;
 use crate::ops::{self, NameRules, OpError, Outcome, Progress, Request, TransferKind};
 use crate::paths;
-use crate::ports::{ClipboardError, ClipboardFiles, ScanError, ShellError, ShellVerb, TrashError, Trashed};
+use crate::ports::{
+    ClipboardError, ClipboardFiles, ScanError, ShellError, ShellVerb, TrashError, Trashed, WatchError,
+};
 use crate::scene::{Hit, HitMap};
 use crate::selection::Selection;
 use crate::textfield::TextField;
@@ -142,6 +144,12 @@ pub enum Effect {
     /// clipboard, if it still holds exactly them, cut. Anything put there
     /// since is left alone. Answered by [`Event::CutForgotten`].
     ForgetCut { paths: Vec<PathBuf> },
+    /// Watch `dir` for changes made by anything else, in place of whatever
+    /// was watched before. Changes arrive as [`Event::FolderChanged`]; if
+    /// the watch cannot be made, or stops being possible, that is answered
+    /// once by [`Event::WatchFailed`] and the folder is then simply not
+    /// watched — it is still refreshed by hand, as before there was a watch.
+    Watch { dir: PathBuf },
     Quit,
 }
 
@@ -159,6 +167,14 @@ pub enum Event {
     FilesCopied { count: usize, cut: bool, result: Result<(), ClipboardError> },
     ClipboardFiles(Result<ClipboardFiles, ClipboardError>),
     CutForgotten(Result<(), ClipboardError>),
+    /// The folder `dir` changed on disk, changed by something that is not
+    /// this application. `many` is set when the changes came too fast to be
+    /// followed one by one; the answer is the same either way — the folder
+    /// is read again in full — and the difference is only in what is logged.
+    FolderChanged { dir: PathBuf, many: bool },
+    /// Watching `dir` could not be done, or stopped being possible. The
+    /// folder is not watched from here on; nothing else changes.
+    WatchFailed { dir: PathBuf, error: WatchError },
     /// The window layer saying what it is drawing with, once it knows.
     Backend { label: String },
     /// Folders the system keeps track of by where they are: on Windows,
@@ -611,6 +627,11 @@ pub struct App {
     /// The list is out of date and is to be read again as soon as nothing
     /// else has the keyboard.
     stale: Option<Then>,
+    /// The folder a watch for changes was last asked for. A listing that
+    /// arrives for a different folder asks again; one that arrives for this
+    /// one does not, so a watch that failed is not asked for again until
+    /// somewhere else has been shown.
+    watching: Option<PathBuf>,
     back: Vec<Visit>,
     forward: Vec<Visit>,
     generation: u64,
@@ -738,6 +759,7 @@ impl App {
             paste_into: None,
             cut_sources: None,
             stale: None,
+            watching: None,
             back: Vec::new(),
             forward: Vec::new(),
             generation: 0,
@@ -1121,7 +1143,7 @@ impl App {
     pub fn event(&mut self, ev: Event) -> Vec<Effect> {
         let mut fx = Vec::new();
         match ev {
-            Event::Loaded { generation, dir, result } => self.on_loaded(generation, dir, result),
+            Event::Loaded { generation, dir, result } => self.on_loaded(generation, dir, result, &mut fx),
             Event::Reordered { generation, order, listed, sort, filter, show_hidden } => {
                 let wanted = self.pending_order.as_ref().is_some_and(|p| p.generation == generation);
                 if wanted {
@@ -1167,6 +1189,14 @@ impl App {
             Event::ClipboardFiles(result) => self.on_clipboard_files(result, &mut fx),
             Event::CutForgotten(Ok(())) => {}
             Event::CutForgotten(Err(e)) => self.log.push(self.now_ms, "error", format!("clipboard: {e}")),
+            Event::FolderChanged { dir, many } => self.on_folder_changed(dir, many),
+            Event::WatchFailed { dir, error } => {
+                // Nothing is said in the window: the folder is not watched,
+                // which is where every version before this one left it, and
+                // refreshing by hand still works. It is in the log, so that
+                // "it does not update itself" has an answer somewhere.
+                self.log.push(self.now_ms, "watch", format!("{}: {error}", dir.display()));
+            }
             Event::Backend { label } => {
                 self.log.push(self.now_ms, "backend", label.clone());
                 self.backend = label;
@@ -1474,7 +1504,42 @@ impl App {
         });
     }
 
-    fn on_loaded(&mut self, generation: u64, dir: PathBuf, result: Result<Box<Model>, ScanError>) {
+    /// The folder on screen changed on disk, changed by something that is
+    /// not this application. It is read again the way a list left out of
+    /// date by a file operation is: as soon as nothing else has the
+    /// keyboard, under the filter it has, with its selection and its scroll
+    /// kept — the reload a refresh asks for, not a second way of merging.
+    fn on_folder_changed(&mut self, dir: PathBuf, many: bool) {
+        if dir != self.dir() {
+            // An answer from a watch that has been replaced: it was already
+            // on its way when the folder changed.
+            self.log.push(self.now_ms, "stale", format!("change in {}", dir.display()));
+            return;
+        }
+        if many {
+            self.log.push(
+                self.now_ms,
+                "changed",
+                format!("{} changed too fast to follow; reading it in full", dir.display()),
+            );
+        } else {
+            self.log.push(self.now_ms, "changed", dir.display().to_string());
+        }
+        // An operation's own account of what the reload is for — what to
+        // select, what to reveal — may already be waiting, and is the
+        // better one. It is left as it is.
+        if self.stale.is_none() {
+            self.stale = Some(Then::default());
+        }
+    }
+
+    fn on_loaded(
+        &mut self,
+        generation: u64,
+        dir: PathBuf,
+        result: Result<Box<Model>, ScanError>,
+        fx: &mut Vec<Effect>,
+    ) {
         let pending = match self.pending_load.take() {
             Some(p) if p.generation == generation => p,
             other => {
@@ -1564,6 +1629,17 @@ impl App {
         } else if matches!(self.status, Some(Status { level: Level::Error, .. })) {
             // The error on screen was about getting somewhere; we have arrived.
             self.status = None;
+        }
+
+        // The folder now on screen is the one to watch for changes made by
+        // anything else. Asked for here, where which folder that is has
+        // settled, and only when it is not the one already asked for: a
+        // reload of the folder being watched asks for nothing, so a watch
+        // that failed is not retried by every refresh.
+        if self.watching.as_deref() != Some(self.dir()) {
+            let dir = self.dir().to_path_buf();
+            self.watching = Some(dir.clone());
+            fx.push(Effect::Watch { dir });
         }
     }
 

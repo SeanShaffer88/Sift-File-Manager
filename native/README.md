@@ -317,7 +317,10 @@ In rough order of how soon someone would notice:
   keys or the command palette there.
 - **No screen-reader support.** The interface is drawn, not built from controls,
   and exposes no accessibility tree. This is not a small gap.
-- **No live refresh.** A folder that changes on disk is not re-read until `F5`.
+- **Live refresh is new, and only on the branch.** The folder on screen is
+  re-read by itself when another program changes it, the way `F5` re-reads
+  it. It is not in a release yet, and its Windows watch has not run in a
+  real window.
 - **Tags and colours are read-only, and only as fresh as the snapshot.** The
   installed shell has no snapshot, and so has neither.
 - **A path longer than 260 characters** is listed, copied and renamed: the
