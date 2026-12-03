@@ -459,7 +459,38 @@ needs a library, and this build ships none.
 
 `Space` on a file opens a full-screen preview: image, video, audio, text
 and code, an archive's contents, or a details card for anything else. The
-arrow keys walk the folder while it stays open. `Esc` closes it.
+arrow keys walk the folder while it stays open. `Esc` closes it. Its text
+is the previewer's first chunk; the pane below does the rest.
+
+### The previewer
+
+The preview pane is a small workbench, not just a picture of the file:
+
+- **Text loads a chunk at a time.** The first 64 KB arrive at once and the
+  pane says how much of the file is loaded; *Load more* appends the next
+  chunk. A 40 MB log opens as fast as a note.
+- **Find** searches the loaded text — match count, next/previous, and an
+  honest "(loaded part)" when the file is not all here yet.
+- **Highlight** colours code with a small hand-rolled tokenizer: keywords,
+  strings, comments and numbers for JavaScript/TypeScript, Python, Rust,
+  Go, CSS, shell and SQL, and JSON by shape. Anything else is shown plain,
+  and the pane says so. Past 200,000 characters only the first part is
+  coloured, and it says that too.
+- **Edit** opens text in the pane and saves it back — atomically, a
+  temporary file renamed over the original. Binary files, files over
+  1 MB, read-only files, and files that changed on disk since they were
+  opened are refused, in words, before anything is written.
+- **Hex** shows any file's bytes — offset, hex, ASCII — one 8 KB page at
+  a time, so a large file is never loaded whole to look at its head.
+- **Compare…** sets the file beside another: a line-by-line diff for
+  text, side by side for images, and for anything else an honest answer —
+  sizes, and whether the bytes are the same when both are small enough
+  to check. Same size alone is never called "the same."
+- **Edit image** (PNG, JPEG, WebP, BMP) rotates, flips, resizes and crops
+  on the page's own canvas — no codec is shipped for it. What it saves is
+  always a **new file** beside the original, under a name you choose; a
+  name that is taken is refused, so an edit can never overwrite the
+  original or anything else. SVG is preview-only.
 
 ### A name index next to the content index
 
@@ -933,6 +964,9 @@ server/
     usn.mjs              NTFS change-journal record parser (pure, tested)
 
     preview.mjs          DirectLook classification: kind from a name + a stat
+
+    previewops.mjs       the previewer's work: chunked text, hex pages, diffs,
+                         highlighting, guarded saves, image save-as copies
 
     browse.mjs           sessions, Git status, folder sizes, disk usage
 

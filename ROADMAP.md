@@ -37,9 +37,10 @@ bring back.
 
 ## The staged feature batch (web app)
 
-A long feature list was picked in three slices, in this order. **Slice 1 —
-navigation, filter, and scope — is built** (on a branch, unreleased): the
-address-bar dropdown of pinned and recently visited folders with their
+A long feature list was picked in three slices, in this order.
+
+**Slice 1 — navigation, filter, and scope — is built** (merged, PR #18):
+the address-bar dropdown of pinned and recently visited folders with their
 visit times, a right-click menu on a breadcrumb with that folder's history
 and a cascading submenu of its child folders, pinned paths, a name filter
 with a regex mode (live validation, a case toggle, an insert-pattern menu),
@@ -47,18 +48,23 @@ and one scope — this folder / subfolders / whole root — shared by the name
 filter and the content search. "Whole root" is the managed root and its
 index, not the whole disk.
 
-What is left, in order:
+**Slice 2 — the previewer — is built** (on its own branch, PR #19, based on
+main so it and slice 1 could be reviewed apart). Text previews load a chunk
+at a time with find-in-preview; a hand-rolled tokenizer colours code for
+seven languages plus JSON, honestly bounded; text can be edited in the pane
+under guards (binary, size, read-only, changed-on-disk) with an atomic
+save; images can be rotated, flipped, resized and cropped on the page's
+canvas and are saved only as new files; two files can be compared in the
+pane — a line diff for text, side by side for images, an honest byte
+answer otherwise; and a hex view pages any file's bytes 8 KB at a time.
+What a browser makes of the pane is Unverified: the engine and the routes
+are tested, no browser drove the page.
 
-2. **The previewer.** Asynchronous text preview with a syntax-highlight
-   toggle, inline editing, and find-in-preview; the image viewer grows
-   basic editing (crop, rotate, flip, resize); file comparison in the
-   previewer; a hex viewer.
-3. **The text lab, the terminal, and themes.** A slide-out text lab in the
-   previewer with chained pipeline transforms (the split/join, sort,
-   pad/trim, case, encoding, extraction and analysis operations), a
-   lightweight built-in terminal, an environment-variable inspector, and
-   custom themes from lightweight stylesheets. The text lab overlaps
-   DevTextTools, which its author also ships; it is last for that reason.
+**Slice 3 is the remainder:** a text lab of chained transforms in the
+previewer, a lightweight terminal, custom stylesheet themes, and an
+environment-variable inspector — built on its own branch (PR #20). The
+text lab overlaps DevTextTools, its author's separate all-in-one text
+program; that overlap is why it came last.
 
 ## Decided, and not done
 

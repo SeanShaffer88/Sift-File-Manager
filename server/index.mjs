@@ -22,6 +22,7 @@ import { isInside, resolveInside, humanBytes } from './lib/util.mjs';
 import { SearchEngine } from './lib/search.mjs';
 import { Watcher } from './lib/watch.mjs';
 import { previewInfo } from './lib/preview.mjs';
+import { readTextChunk, readHexPage, compareFiles, highlightCode, checkEditable, saveTextFile, saveImageCopy } from './lib/previewops.mjs';
 import { planAddress, launchProgram } from './lib/launch.mjs';
 import { recordPick, suggestByFrecency } from './lib/frecency.mjs';
 import { saveSession, getSession, listSessions, deleteSession, gitStatusForFolder, folderSize, diskUsage } from './lib/browse.mjs';
@@ -961,6 +962,69 @@ route('GET', '/api/preview', async (q) => {
   const p = safe(q.path);
   const info = await previewInfo(p);
   return { ...info, path: rel(p) };
+});
+
+// --- the previewer's operations (lib/previewops.mjs) ------------------------
+// Chunked text: the pane asks for the piece it is showing, so a large log
+// opens at once and grows on request instead of crossing the wire whole.
+route('GET', '/api/file/chunk', async (q) => {
+  const p = safe(q.path);
+  const r = await readTextChunk(p, { offset: Number(q.offset || 0), length: Number(q.length || 0) || undefined });
+  return { ...r, path: rel(p), name: path.basename(p) };
+});
+
+// A page of hex: offset, bytes, ASCII. Paged for the same reason.
+route('GET', '/api/hex', async (q) => {
+  const p = safe(q.path);
+  const r = await readHexPage(p, { offset: Number(q.offset || 0), rows: Number(q.rows || 0) || undefined });
+  return { ...r, path: rel(p), name: path.basename(p) };
+});
+
+// Colour for code, from the hand-rolled tokenizer. Reads the file's first
+// HIGHLIGHT_MAX characters on the server; the answer says when it cut.
+route('GET', '/api/file/highlight', async (q) => {
+  const p = safe(q.path);
+  const chunk = await readTextChunk(p, { offset: 0, length: 256 * 1024 });
+  if (chunk.binary) return { binary: true, size: chunk.size, note: 'no highlighting for a binary file' };
+  const h = highlightCode(chunk.text, p);
+  return { ...h, size: chunk.size, path: rel(p), name: path.basename(p) };
+});
+
+// Whether the editor may open this file, and why not when it may not.
+route('GET', '/api/file/editable', async (q) => {
+  const p = safe(q.path);
+  const why = await checkEditable(p);
+  return { editable: why === null, reason: why, path: rel(p) };
+});
+
+// Save edited text. The guards live in the operation: binary, too large,
+// read-only, and changed-on-disk are all refused before anything is written.
+route('POST', '/api/file/save', async (q, req) => {
+  const body = await readBody(req);
+  const p = safe(body.path);
+  const r = await saveTextFile(p, body.text ?? '', { expectedMtime: body.mtime ?? null });
+  pushLog(`edited ${rel(p)} (${r.size} bytes)`);
+  return { ok: true, ...r, path: rel(p) };
+});
+
+// Compare two files: a line diff for text, an honest byte answer otherwise.
+route('POST', '/api/compare', async (q, req) => {
+  const body = await readBody(req);
+  const a = safe(body.a);
+  const b = safe(body.b);
+  const r = await compareFiles(a, b);
+  return { ...r, a: { ...r.a, path: rel(a) }, b: { ...r.b, path: rel(b) } };
+});
+
+// An edited image arrives as base64 from the page's canvas and is saved as
+// a NEW file beside the original — saveImageCopy refuses a taken name.
+route('POST', '/api/image/save', async (q, req) => {
+  const body = await readBody(req);
+  const src = safe(body.path);
+  const buf = Buffer.from(String(body.data || ''), 'base64');
+  const r = await saveImageCopy(path.dirname(src), body.name, buf);
+  pushLog(`image edit saved as ${r.name} beside ${rel(src)}`);
+  return { ok: true, ...r, path: rel(path.join(path.dirname(src), r.name)) };
 });
 
 // Raw media bytes for the DirectLook player, with Range support so a video
