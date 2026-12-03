@@ -75,6 +75,19 @@ after(async () => {
   await fsp.rm(base, { recursive: true, force: true });
 });
 
+// ------------------------------------------------------ malformed addresses
+
+test('a malformed address is refused, and the server keeps running', async () => {
+  // Until 1.8.0 one of these ended the process, and the Host check let it in
+  // from any web page: an <img src="http://localhost:5173/%E0"> was enough.
+  const page = await get('/%E0%A4%A');
+  assert.equal(page.status, 400);
+  const api = await get('/api/sessions/%E0%A4%A');
+  assert.equal(api.status, 400);
+  const still = await get('/');
+  assert.equal(still.status, 200, 'still answering');
+});
+
 // ------------------------------------------------------------------ rename
 
 test('a rename keeps the file in its folder', async () => {

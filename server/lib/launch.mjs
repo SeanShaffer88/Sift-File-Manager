@@ -77,18 +77,57 @@ export async function planAddress(text, { root, cwd, platform = process.platform
   return { kind: 'none' };
 }
 
+// What cmd.exe would read as syntax rather than text. Arguments are split on
+// white space before they get here, so these are all that is left to refuse.
+const CMD_SYNTAX = /[&|<>^%"!()\r\n]/;
+
+const refused = (message) => Object.assign(new Error(message), { status: 400 });
+
 /**
- * Start a planned program. Argument array, no shell, detached so the server
- * never waits on an interactive program. `spawnImpl` exists for tests.
+ * Start a planned program. Argument array, detached so the server never waits
+ * on an interactive program. `spawnImpl` exists for tests.
+ *
+ * Resolves once the program has started, and rejects (status 400) when it
+ * could not be: a program that is not installed used to emit an 'error' that
+ * nothing listened for, which ended the server.
+ *
+ * A batch file (`code.cmd`) cannot be started without cmd.exe: Node refuses
+ * it with EINVAL since the 2024 fix for argument injection into batch files.
+ * So it is started through cmd.exe, and only with arguments in which cmd.exe
+ * finds nothing to interpret. Everything else is started with no shell.
  */
-export function launchProgram(plan, { spawnImpl = spawn } = {}) {
+export function launchProgram(plan, { spawnImpl = spawn, platform = process.platform } = {}) {
   if (plan.kind !== 'program') throw new Error('only a program plan can be launched');
-  const child = spawnImpl(plan.program, plan.args, {
-    cwd: plan.cwd || undefined,
-    detached: true,
-    shell: false,
-    stdio: 'ignore',
+  const batch = platform === 'win32' && /\.(cmd|bat)$/i.test(plan.program);
+  if (batch && plan.args.some((a) => CMD_SYNTAX.test(a))) {
+    return Promise.reject(refused(`${plan.program} is not started with any of & | < > ^ % " ! ( ) in what follows it`));
+  }
+  const done = { launched: plan.program, args: plan.args, cwd: plan.cwd };
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawnImpl(plan.program, plan.args, {
+        cwd: plan.cwd || undefined,
+        detached: true,
+        shell: batch,
+        stdio: 'ignore',
+      });
+    } catch (e) {
+      reject(refused(`${plan.program} could not be started (${e.code || e.message})`));
+      return;
+    }
+    if (typeof child?.once !== 'function') {
+      // A stand-in without events: nothing to wait for.
+      child?.unref?.();
+      resolve(done);
+      return;
+    }
+    child.once('error', (e) => {
+      reject(refused(e.code === 'ENOENT' ? `${plan.program} is not installed, or not on the PATH` : `${plan.program} could not be started (${e.code || e.message})`));
+    });
+    child.once('spawn', () => {
+      child.unref?.();
+      resolve(done);
+    });
   });
-  child.unref?.();
-  return { launched: plan.program, args: plan.args, cwd: plan.cwd };
 }

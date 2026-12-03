@@ -1062,7 +1062,7 @@ route('POST', '/api/address', async (q, req) => {
     if (getSetting(db, 'address_commands', true) === false) {
       return { ...plan, launched: false, note: 'address-bar commands are turned off in settings' };
     }
-    const r = launchProgram(plan);
+    const r = await launchProgram(plan);
     return { ...plan, launched: true, ...r };
   }
   return plan;
@@ -1162,7 +1162,11 @@ export async function startServer() {
         }
         if (!matched) return json(res, 404, { error: `no route for ${req.method} ${url.pathname}` });
         const q = { ...Object.fromEntries(url.searchParams) };
-        matched.r.keys.forEach((k, i) => (q[k] = decodeURIComponent(matched.m[i + 1])));
+        try {
+          matched.r.keys.forEach((k, i) => (q[k] = decodeURIComponent(matched.m[i + 1])));
+        } catch {
+          return json(res, 400, { error: 'malformed address' });
+        }
         const out = await matched.r.handler(q, req, res);
         // Handlers that stream a body themselves (raw bytes) signal it by
         // returning the STREAMED sentinel — never write a JSON envelope on top.
@@ -1171,7 +1175,10 @@ export async function startServer() {
         }
         return;
       }
-      return serveStatic(req, res, url);
+      // Awaited, so that anything it throws lands in the catch below. Returned
+      // un-awaited, a malformed address ("/%E0") rejected outside this try and
+      // ended the process: any web page could stop Sift with one <img>.
+      return await serveStatic(req, res, url);
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500) console.error('[api]', req.method, url.pathname, e);
@@ -1243,7 +1250,13 @@ const MIME = {
 };
 
 async function serveStatic(req, res, url) {
-  let p = decodeURIComponent(url.pathname);
+  let p;
+  try {
+    p = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400).end('malformed address');
+    return;
+  }
   if (p === '/' || p === '') p = '/index.html';
 
   // The app icons live in `assets/` at the repository root, not under the served

@@ -1,0 +1,14 @@
+# Every text file is checked out with LF line endings, on every platform.
+# The tests compare committed fixtures byte for byte and the version tool reads
+# TOML with patterns that expect "\n"; a Windows checkout with CRLF endings
+# (Git for Windows sets core.autocrlf=true by default) failed them.
+* text=auto eol=lf
+
+# Binary, whatever Git would guess.
+*.png  binary
+*.jpg  binary
+*.ico  binary
+*.pdf  binary
+*.docx binary
+*.bin  binary
+*.res  binary

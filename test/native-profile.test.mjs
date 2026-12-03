@@ -93,7 +93,8 @@ test('colour rules name the ancestor that holds the colour, once', async () => {
     .run(normKey(path.join(env.root, 'Deep')), '#5ad3a0', 20, Date.now());
   const dump = dumpProfile(profileFor(env, path.join(env.root, 'Deep', 'Nested')));
   assert.equal(dump.colors.length, 1, 'one rule, not one per entry');
-  assert.ok(dump.colors[0].key.endsWith('/Deep'), 'the rule names the coloured folder');
+  // Compared as keys: on Windows a key is in lower case, with backslashes.
+  assert.equal(normKey(dump.colors[0].key), normKey(path.join(env.root, 'Deep')), 'the rule names the coloured folder');
   assert.deepEqual(dump.colors[0].rgb, [90, 211, 160]);
   assert.equal(dump.colors[0].tint, 20);
   await env.cleanup();
