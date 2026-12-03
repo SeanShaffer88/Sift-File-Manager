@@ -1,0 +1,23 @@
+job: native / release
+event: workflow_dispatch (refs/heads/main)
+commit: 551e23edea5188c0027778f6911c4b32f512fbd4
+when: 2026-12-03T06:20:13Z
+---
+=== release v1.9.0: dist/Sift-v1.9.0-x64-Setup.exe ===
+total 8972
+-rw-r--r-- 1 runner runner     185 Dec  3 06:20 SHA256SUMS.txt
+-rw-r--r-- 1 runner runner 5736075 Dec  3 06:20 Sift-v1.9.0-x64-Setup.exe
+-rw-r--r-- 1 runner runner 3444228 Dec  3 06:20 SiftPortable_1.9.0.paf.exe
+Sift-v1.9.0-x64-Setup.exe: 5736075 bytes, sha256 f66a47b325af41eba4408cd7eb97f154ef60d8d8297fd676b919277dea9dddaf
+SiftPortable_1.9.0.paf.exe: 3444228 bytes, sha256 dbf2e8bf4c8460b9d387fe8d0b2e7cccfda9e0180e59bd957d272ba6ac815b6c
+released with a known fault of the setup program: CrimsonInstall 0.8.1, uninstaller-forgets-its-name: Uninstall.exe removes Sift's files and leaves Sift in the list of installed apps and its folder in the Start menu, both pointing at files that are gone. Asked beforehand (--uninstall --dry-run), it says it will remove them.
+a release for v1.9.0 exists already: {"isDraft":false,"url":"https://github.com/SeanShaffer88/Sift-File-Manager/releases/tag/v1.9.0"}
+attached: 5736075 uploaded
+attached: SiftPortable_1.9.0.paf.exe, 3444228 uploaded
+attached: SHA256SUMS.txt, 185 uploaded
+published: https://github.com/SeanShaffer88/Sift-File-Manager/releases/tag/v1.9.0
+  Sift 1.9.0, tag v1.9.0, draft false
+  SHA256SUMS.txt  185 bytes  sha256:84d8784749279887d8c363facf61636334c420ec54dcc18d871a8bc8346f7eed
+  Sift-v1.9.0-x64-Setup.exe  5736075 bytes  sha256:f66a47b325af41eba4408cd7eb97f154ef60d8d8297fd676b919277dea9dddaf
+  SiftPortable_1.9.0.paf.exe  3444228 bytes  sha256:dbf2e8bf4c8460b9d387fe8d0b2e7cccfda9e0180e59bd957d272ba6ac815b6c
+OK: v1.9.0 is published with Sift-v1.9.0-x64-Setup.exe (5736075 bytes, sha256 f66a47b325af41eba4408cd7eb97f154ef60d8d8297fd676b919277dea9dddaf) and SiftPortable_1.9.0.paf.exe (3444228 bytes, sha256 dbf2e8bf4c8460b9d387fe8d0b2e7cccfda9e0180e59bd957d272ba6ac815b6c)
