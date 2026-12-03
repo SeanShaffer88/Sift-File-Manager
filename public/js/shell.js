@@ -1,7 +1,9 @@
 // Application shell: tabs, layouts, tree, column view, omnibar, keyboard.
 import { icons } from './icons.js';
 import { VirtualList, fmtSize, fmtDate } from './vlist.js';
-import { decodeListing, sortOrder, filterOrder, KIND } from './decode.js';
+import { decodeListing, sortOrder, KIND } from './decode.js';
+import { toSpec, matchOrder, specKey } from './namefilter.js';
+import { visitsUnder, timeAgo, placeName } from './places.js';
 import { perf } from './perf.js';
 import { DENSE_TITLE } from './labels.js';
 
@@ -89,6 +91,7 @@ export class Shell {
         <span class="omniicon">${icons.search}</span>
         <div class="crumb-area"></div>
         <input class="omni-input" placeholder="Path, search, or a command —  /  to focus" spellcheck="false" aria-label="Omnibar" />
+        <button class="iconbtn omni-hist" data-act="places-menu" title="Recent and pinned folders (Alt+↓)" aria-haspopup="menu">${icons.chevronDown}</button>
         <button class="pill toggle" data-act="semantic-toggle" title="${escapeHtml(DENSE_TITLE)} Click to turn it on or off.">${icons.sparkle}<span>Fuzzy</span></button>
       </div>
       <button class="btn ghost" data-act="new-folder" title="New folder (Ctrl+Shift+N)">${icons.plus}<span>Folder</span></button>
@@ -168,7 +171,9 @@ export class Shell {
       locked: false,
       color: null,
       title: cwd === '/' ? this.app.rootLabel : cwd.split('/').filter(Boolean).pop(),
-      filter: '',
+      filter: { text: '', regex: false, caseSensitive: false },
+      filterScope: 'folder',
+      regexMatch: null,
       listing: null,
       order: null,
     };
@@ -327,6 +332,7 @@ export class Shell {
     }
     const t0 = performance.now();
     this.searchMode = null;
+    const prevDir = tab.cwd;
     this.setBusy(true);
     let payload;
     try {
@@ -338,9 +344,20 @@ export class Shell {
     }
     if (this.activeId !== tab.id) return; // user switched tabs mid-flight
     const listing = decodeListing(payload);
+    // Going somewhere else, or reading the same folder again (after a change
+    // to it, or to the tags in it)? Only going somewhere ends a find below a
+    // folder or a filter: a refresh must not take either away.
+    const moved = listing.dir !== prevDir;
     tab.listing = listing;
     tab.cwd = listing.dir;
     tab.rel = listing.rel;
+    if (this.findView && (moved || this.findView.tabId !== tab.id)) this.findView = null;
+    if (moved) {
+      tab.filterScope = 'folder';
+      // As in Explorer, a filter is for the folder it was typed in.
+      if (filter == null) tab.filter = { text: '', regex: false, caseSensitive: false };
+      tab.regexMatch = null;
+    }
     tab.title = listing.rel === '/' ? this.app.rootLabel : listing.rel.split('/').filter(Boolean).pop();
     tab.color = listing.inherited?.color || null;
     tab.breadcrumbs = listing.breadcrumbs;
@@ -349,7 +366,7 @@ export class Shell {
       tab.history.push(listing.dir);
       tab.hi = tab.history.length - 1;
     }
-    tab.filter = filter ?? tab.filter;
+    if (filter != null) tab.filter = toSpec(filter);
     this.sortKey = tab.sortKey;
     this.sortDir = tab.sortDir;
     this.applySort({ silent: true });
@@ -376,7 +393,7 @@ export class Shell {
     this.app.stats.serverMs = listing.tookMs;
     this.app.stats.wallMs = listing.wallMs;
     this.app.updateStatus();
-    this.app.onNavigate?.(listing);
+    this.app.onNavigate?.(listing, { moved });
   }
 
   applySort({ silent = false } = {}) {
@@ -384,7 +401,7 @@ export class Shell {
     if (!tab?.listing) return;
     const L = tab.listing;
     tab.order = sortOrder(L, this.sortKey, this.sortDir, true);
-    tab.filtered = filterOrder(L, tab.order, tab.filter);
+    tab.filtered = this.filterTab(tab);
     if (this.groupBy) {
       // Grouping clusters the filtered order by bucket, keeping the current
       // sort inside each bucket; the bucket itself is shown as a chip.
@@ -397,6 +414,29 @@ export class Shell {
       }
       tab.filtered = [...buckets.values()].flat();
     }
+    if (!silent) this.app.filterBar?.afterFilter(tab);
+    else queueMicrotask(() => this.app.filterBar?.afterFilter(tab));
+  }
+
+  /**
+   * The tab's order with its filter applied. Plain text is filtered here. A
+   * regular expression is run in the filter bar's worker; until its answer
+   * for this listing and this pattern is in, the folder is shown unfiltered,
+   * and the answer repaints it.
+   */
+  filterTab(tab) {
+    const L = tab.listing;
+    const spec = toSpec(tab.filter);
+    if (!spec.text) return tab.order;
+    if (!spec.regex) return matchOrder(L.names, tab.order, spec);
+    const m = tab.regexMatch;
+    if (m && m.listing === L && m.key === specKey(spec)) {
+      const keep = new Uint8Array(L.n);
+      for (const i of m.matches) keep[i] = 1;
+      return tab.order.filter((i) => keep[i] === 1);
+    }
+    this.app.filterBar?.requestRegex(tab);
+    return tab.order;
   }
 
   /** The grouping bucket for a row, for groupBy = type | date | size. */
@@ -451,12 +491,37 @@ export class Shell {
     this.renderMain();
   }
 
-  setFilter(text) {
+  /** Filter the tab on screen by name: a string, or { text, regex, caseSensitive }. */
+  setFilter(spec) {
     const tab = this.activeTab();
     if (!tab) return;
-    tab.filter = text;
+    tab.filter = toSpec(spec);
     this.applySort();
     this.renderMain();
+  }
+
+  /** Select the row with this name in the folder on screen, and scroll to it. */
+  revealName(name) {
+    const tab = this.activeTab();
+    const list = this._list;
+    if (!tab?.listing || !list) return;
+    const order = tab.filtered || tab.order;
+    for (let k = 0; k < order.length; k++) {
+      if (tab.listing.names[order[k]] === name) {
+        list.select(k);
+        list.ensureVisible(k);
+        return;
+      }
+    }
+  }
+
+  /** Give the keyboard to the list on screen. */
+  focusList() {
+    const sc = this._list?.scroller;
+    if (sc) {
+      if (!sc.hasAttribute('tabindex')) sc.setAttribute('tabindex', '-1');
+      sc.focus({ preventScroll: true });
+    }
   }
 
   setLayout(layout, { silent = false } = {}) {
@@ -512,6 +577,7 @@ export class Shell {
   renderMain() {
     const tab = this.activeTab();
     if (!tab?.listing) return;
+    if (this.findView && this.app.filterBar) return this.app.filterBar.renderFind(this.el.panelL);
     if (this.searchMode) return this.renderSearch();
     if (this.layout === 'columns') return this.renderColumns();
     this.paintPaneHead('left');
@@ -802,6 +868,12 @@ export class Shell {
     tab.listing = listing;
     tab.order = sortOrder(listing, this.sortKey, this.sortDir, true);
     tab.filtered = tab.order;
+    // A new column is a new folder: no filter, and no find, carry over to it.
+    tab.filter = { text: '', regex: false, caseSensitive: false };
+    tab.filterScope = 'folder';
+    tab.regexMatch = null;
+    this.findView = null;
+    this.app.filterBar?.syncToTab();
     this.el.panelL.innerHTML = '';
     this.el.panelL.appendChild(wrap);
     const col = document.createElement('div');
@@ -906,20 +978,98 @@ export class Shell {
     area.innerHTML = '';
     const crumbs = listing.breadcrumbs || [];
     crumbs.forEach((c, i) => {
-      if (i) {
-        const sep = document.createElement('span');
-        sep.className = 'crumb-sep';
-        sep.textContent = '›';
-        area.appendChild(sep);
-      }
+      if (i) area.appendChild(this.crumbSeparator(crumbs[i - 1]));
       const el = document.createElement('button');
       el.className = `crumb${i === crumbs.length - 1 ? ' last' : ''}`;
+      el.title = `${c.rel} — right-click for its history and subfolders`;
       const color = i === crumbs.length - 1 && listing.inherited ? listing.inherited.color : null;
       el.innerHTML = `${color ? `<span class="crumbdot" style="background:${color}"></span>` : ''}${escapeHtml(c.name)}`;
-      el.addEventListener('click', () => this.navigate(c.rel));
+      el.addEventListener('click', (e) => {
+        if (e.ctrlKey || e.metaKey) this.newTab(c.rel);
+        else this.navigate(c.rel);
+      });
+      el.addEventListener('auxclick', (e) => {
+        if (e.button === 1) this.newTab(c.rel);
+      });
+      el.addEventListener('contextmenu', (e) => this.crumbMenu(e, c));
       area.appendChild(el);
     });
+    // After the last segment, the folder on screen's own subfolders.
+    if (crumbs.length) area.appendChild(this.crumbSeparator(crumbs[crumbs.length - 1], true));
     this.updateTabColor(listing);
+  }
+
+  /** A separator that is also a button: the subfolders of the segment before it. */
+  crumbSeparator(crumb, trailing = false) {
+    const sep = document.createElement('button');
+    sep.className = `crumb-sep${trailing ? ' trailing' : ''}`;
+    sep.textContent = '›';
+    sep.title = `Folders in ${crumb.name || '/'}`;
+    sep.setAttribute('aria-haspopup', 'menu');
+    sep.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const r = sep.getBoundingClientRect();
+      this.app.openMenu(r.left - 6, r.bottom + 4, [{ label: 'Loading…', disabled: true }]);
+      const items = await this.folderItems(crumb.rel, 0);
+      this.app.openMenu(r.left - 6, r.bottom + 4, items);
+    });
+    return sep;
+  }
+
+  /**
+   * Menu items for the folders in `rel`. Each opens its folder when clicked,
+   * and shows its own folders when pointed at, down to a few levels.
+   */
+  async folderItems(rel, depth) {
+    let out;
+    try {
+      out = await this.app.api(`/api/tree?path=${encodeURIComponent(rel)}`);
+    } catch (e) {
+      return [{ label: `Cannot read it: ${e.message}`, disabled: true }];
+    }
+    const kids = out.children || [];
+    if (!kids.length) return [{ label: 'No folders in it', disabled: true }];
+    const MAX = 60;
+    const items = kids.slice(0, MAX).map((c) => ({
+      label: c.name,
+      icon: 'folder',
+      dot: c.color || null,
+      run: () => this.navigate(c.rel),
+      submenu: depth < 5 && c.has_children !== false ? () => this.folderItems(c.rel, depth + 1) : null,
+    }));
+    if (kids.length > MAX) items.push({ label: `${kids.length - MAX} more — open ${placeName(rel, this.app.rootLabel)} to see them`, disabled: true, run: null });
+    return items;
+  }
+
+  /** Right-click on a breadcrumb: go there, its history, its folders, pin it. */
+  crumbMenu(e, crumb) {
+    e.preventDefault();
+    e.stopPropagation();
+    const places = this.app.places;
+    const pinned = places?.isPinned(crumb.rel);
+    const visits = visitsUnder(places?.recent || [], crumb.rel);
+    const showTimes = this.app.settings.show_visit_times !== false;
+    this.app.openMenu(e.clientX, e.clientY, [
+      { label: `Open ${crumb.name || this.app.rootLabel}`, icon: 'folderOpen', run: () => this.navigate(crumb.rel) },
+      { label: 'Open in new tab', icon: 'plus', keys: 'Ctrl click', run: () => this.newTab(crumb.rel) },
+      {
+        label: 'History here',
+        icon: 'clock',
+        submenu: () =>
+          visits.length
+            ? visits.slice(0, 25).map((v) => ({
+                label: v.rel === crumb.rel ? `${placeName(v.rel, this.app.rootLabel)} (this folder)` : v.rel.slice(crumb.rel === '/' ? 1 : crumb.rel.length + 1),
+                hint: showTimes ? timeAgo(v.at) : '',
+                icon: 'clock',
+                run: () => this.navigate(v.rel),
+              }))
+            : [{ label: 'Nothing visited below it yet', disabled: true }],
+      },
+      { label: 'Folders in it', icon: 'tree', submenu: () => this.folderItems(crumb.rel, 0) },
+      { separator: true },
+      { label: pinned ? 'Unpin' : 'Pin to recent places', icon: 'pin', checked: pinned, run: () => places?.togglePin(crumb.rel) },
+      { label: 'Copy path', icon: 'copy', run: () => this.app.copyText(crumb.rel) },
+    ]);
   }
 
   updateTabColor(listing) {

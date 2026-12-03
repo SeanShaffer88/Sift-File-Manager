@@ -4,6 +4,8 @@ import { icons } from './icons.js';
 import { perf } from './perf.js';
 import { fmtSize, fmtDate } from './vlist.js';
 import { DENSE_LABEL, DENSE_TITLE, retrieverLabel, hitBadge } from './labels.js';
+import { FilterBar } from './filterbar.js';
+import { normaliseRecent, recordVisit, normalisePins, togglePin, timeAgo, placeName } from './places.js';
 
 export const COLORS = [
   { hex: '#7c8cff', name: 'Indigo' },
@@ -25,6 +27,9 @@ const COMMANDS = [
   { id: 'layout-columns', label: 'Layout: column view', keys: 'Ctrl 2', icon: 'columns' },
   { id: 'layout-dual', label: 'Layout: dual pane', keys: 'Ctrl 3', icon: 'panes' },
   { id: 'toggle-tree', label: 'Toggle folder tree', keys: 'Ctrl B', icon: 'tree' },
+  { id: 'filter-names', label: 'Filter names (text or regular expression)', keys: 'Ctrl E', icon: 'filter' },
+  { id: 'places-menu', label: 'Recent and pinned folders', keys: 'Alt ↓', icon: 'clock' },
+  { id: 'pin-folder', label: 'Pin / unpin this folder', keys: '', icon: 'pin' },
   { id: 'search-folder', label: 'Filter this folder', keys: 'Ctrl F', icon: 'filter' },
   { id: 'search-all', label: 'Search all indexed files', keys: 'Ctrl Shift F', icon: 'search' },
   { id: 'open-queue', label: 'Operation queue', keys: 'Ctrl J', icon: 'queue' },
@@ -96,7 +101,12 @@ class App {
 
     const root = document.getElementById('app');
     this.shell = new Shell(this);
+    this.places = new PlaceStore(this);
+    this.filterBar = new FilterBar(this, this.shell);
     this.shell.mount(root);
+    this.filterBar.mount(this.shell.el.toolbar);
+    // The drop-down opens on this click; the document's click would close it again.
+    this.shell.el.toolbar.querySelector('.omni-hist').addEventListener('click', (e) => e.stopPropagation());
     document.querySelector('[data-ver]').textContent = 'v' + this.bootstrap.version;
     this.applyTheme();
 
@@ -218,6 +228,16 @@ class App {
         break;
       case 'search-folder':
         this.openSearch('folder');
+        break;
+      case 'filter-names':
+        if (this.searchMode) this.closeSearch();
+        this.filterBar.show();
+        break;
+      case 'places-menu':
+        this.showPlacesMenu();
+        break;
+      case 'pin-folder':
+        if (tab?.rel) this.places.togglePin(tab.rel);
         break;
       case 'search-all':
         this.openSearch('all');
@@ -973,7 +993,14 @@ class App {
     const list = this.overlay?.querySelector('.pal-list');
     if (!list) return;
     const groups = [
-      { name: 'Recent folders', items: (this.shell.activeTab()?.listing?.breadcrumbs || []).slice().reverse().map((b) => ({ kind: 'path', label: b.name || '/', hint: b.rel, rel: b.rel, icon: 'folder' })) },
+      { name: 'Pinned', items: this.places.pins.map((rel) => ({ kind: 'path', label: placeName(rel, this.rootLabel), hint: rel, rel, icon: 'pin' })) },
+      {
+        name: 'Recent folders',
+        items: this.places.recent
+          .filter((v) => !this.places.isPinned(v.rel))
+          .slice(0, 8)
+          .map((v) => ({ kind: 'path', label: placeName(v.rel, this.rootLabel), hint: this.settings.show_visit_times !== false ? `${v.rel} · ${timeAgo(v.at)}` : v.rel, rel: v.rel, icon: 'clock' })),
+      },
       { name: 'Commands', items: COMMANDS.slice(0, 12).map((c) => ({ kind: 'command', label: c.label, hint: c.keys, id: c.id, icon: c.icon })) },
     ];
     this.paletteItems = [];
@@ -1229,11 +1256,13 @@ class App {
           continue;
         }
         const el = document.createElement('div');
-        el.style.cssText = `display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:7px;cursor:default;color:${it.danger ? 'var(--danger)' : 'var(--text-1)'};white-space:nowrap`;
+        el.style.cssText = `display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:7px;cursor:default;color:${it.disabled ? 'var(--text-3)' : it.danger ? 'var(--danger)' : 'var(--text-1)'};white-space:nowrap`;
+        el.setAttribute('role', 'menuitem');
+        if (it.disabled) el.setAttribute('aria-disabled', 'true');
         const dot = it.dot ? `<span style="width:9px;height:9px;border-radius:3px;background:${it.dot};flex:none"></span>` : `<span style="width:15px;height:15px;color:var(--text-3);flex:none">${icons[it.icon] || ''}</span>`;
-        el.innerHTML = `${dot}<span style="flex:1">${escapeHtml(it.label)}</span>${it.checked ? `<span style="color:var(--accent)">${icons.check}</span>` : ''}${it.keys ? `<span class="pi-key" style="font-family:var(--mono);font-size:10px;color:var(--text-3)">${escapeHtml(it.keys)}</span>` : ''}${it.submenu ? `<span style="color:var(--text-3)">${icons.chevronRight}</span>` : ''}`;
+        el.innerHTML = `${dot}<span style="flex:1">${escapeHtml(it.label)}</span>${it.checked ? `<span style="color:var(--accent)">${icons.check}</span>` : ''}${it.hint ? `<span style="font-family:var(--mono);font-size:10.5px;color:var(--text-3);max-width:180px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(it.hint)}</span>` : ''}${it.keys ? `<span class="pi-key" style="font-family:var(--mono);font-size:10px;color:var(--text-3)">${escapeHtml(it.keys)}</span>` : ''}${it.submenu ? `<span style="color:var(--text-3)">${icons.chevronRight}</span>` : ''}`;
         el.addEventListener('mouseenter', () => {
-          el.style.background = 'var(--surf-3)';
+          if (!it.disabled) el.style.background = 'var(--surf-3)';
           host.querySelectorAll(':scope > .submenu-host').forEach((s) => s.remove());
           if (it.submenu) {
             const sub = document.createElement('div');
@@ -1242,18 +1271,38 @@ class App {
             const r = el.getBoundingClientRect();
             sub.style.left = `${Math.min(window.innerWidth - 210, r.right + 2)}px`;
             sub.style.top = `${Math.min(window.innerHeight - 60, r.top - 5)}px`;
-            build(it.submenu(), sub);
+            const fit = () =>
+              requestAnimationFrame(() => {
+                const br = sub.getBoundingClientRect();
+                if (br.bottom > window.innerHeight - 8) sub.style.top = `${Math.max(8, window.innerHeight - br.height - 8)}px`;
+              });
+            // A submenu may be a list, or a promise of one (folders read from
+            // the disk): "Loading…" stands in until it arrives.
+            const got = it.submenu();
+            if (got && typeof got.then === 'function') {
+              build([{ label: 'Loading…', disabled: true }], sub);
+              got.then(
+                (list) => {
+                  if (!sub.isConnected) return;
+                  sub.innerHTML = '';
+                  build(list && list.length ? list : [{ label: 'Nothing here', disabled: true }], sub);
+                  fit();
+                },
+                (err) => {
+                  if (!sub.isConnected) return;
+                  sub.innerHTML = '';
+                  build([{ label: String(err?.message || err), disabled: true }], sub);
+                }
+              );
+            } else build(got || [], sub);
             host.appendChild(sub);
-            requestAnimationFrame(() => {
-              const br = sub.getBoundingClientRect();
-              if (br.bottom > window.innerHeight - 8) sub.style.top = `${window.innerHeight - br.height - 8}px`;
-            });
+            fit();
           }
         });
         el.addEventListener('mouseleave', () => (el.style.background = 'transparent'));
         el.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (it.submenu) return;
+          if (it.disabled || (it.submenu && !it.run)) return;
           this.closeMenus();
           it.run?.();
         });
@@ -1266,6 +1315,42 @@ class App {
     menu.style.left = `${Math.min(x, window.innerWidth - rect.width - 8)}px`;
     menu.style.top = `${Math.min(y, window.innerHeight - rect.height - 8)}px`;
     this.menu = menu;
+  }
+
+  /** After every folder change: remember the visit, and let the filter bar follow. */
+  onNavigate(listing, { moved = true } = {}) {
+    // A refresh of the folder on screen is not a visit.
+    if (moved && listing?.rel) this.places.visit(listing.rel);
+    this.filterBar?.syncToTab({ refreshed: !moved });
+  }
+
+  /** The address bar's drop-down: pinned folders, then the recent ones. */
+  showPlacesMenu(anchor) {
+    const btn = anchor || this.shell.el.toolbar.querySelector('.omni-hist');
+    const r = btn.getBoundingClientRect();
+    const tab = this.shell.activeTab();
+    const here = tab?.rel || '/';
+    const times = this.settings.show_visit_times !== false;
+    const go = (rel) => (e) => (e?.ctrlKey ? this.shell.newTab(rel) : this.shell.navigate(rel));
+    const pins = this.places.pins;
+    const recent = this.places.recent.filter((v) => v.rel !== here || pins.includes(v.rel));
+    const items = [
+      { label: this.places.isPinned(here) ? `Unpin ${placeName(here, this.rootLabel)}` : `Pin ${placeName(here, this.rootLabel)}`, icon: 'pin', checked: this.places.isPinned(here), run: () => this.places.togglePin(here) },
+      { separator: true },
+    ];
+    if (pins.length) {
+      items.push({ label: 'Pinned', disabled: true, icon: 'pin' });
+      for (const rel of pins) items.push({ label: placeName(rel, this.rootLabel), hint: rel, icon: 'folder', run: go(rel) });
+      items.push({ separator: true });
+    }
+    items.push({ label: 'Recent', disabled: true, icon: 'clock' });
+    const rec = recent.filter((v) => !pins.includes(v.rel)).slice(0, 15);
+    if (!rec.length) items.push({ label: 'Nowhere else yet', disabled: true });
+    for (const v of rec) items.push({ label: placeName(v.rel, this.rootLabel), hint: times ? `${timeAgo(v.at)} · ${v.rel}` : v.rel, icon: 'folder', run: go(v.rel) });
+    items.push({ separator: true });
+    items.push({ label: times ? 'Hide visit times' : 'Show visit times', icon: 'clock', run: () => this.saveSetting('show_visit_times', !times) });
+    if (this.places.recent.length) items.push({ label: 'Clear the recent list', icon: 'x', run: () => this.places.clearRecent() });
+    this.openMenu(Math.max(8, r.right - 320), r.bottom + 4, items);
   }
 
   closeMenus() {
@@ -1844,6 +1929,8 @@ class App {
         <div class="seg"><button class="pill toggle ${s.copy_verify ? 'on' : ''}" data-verify-set="1">On</button><button class="pill toggle ${!s.copy_verify ? 'on' : ''}" data-verify-set="">Off</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Copy speed cap (MB/s, 0 = no cap)</div><div class="rl-sub">Throttles copies between chunks, so a big copy need not saturate the disk.</div></div>
         <input id="set-speedcap" type="number" min="0" step="1" value="${Number(s.copy_speed_cap_mb || 0)}" style="width:80px" /></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Times next to recent folders</div><div class="rl-sub">When each recent folder was last opened, in the address bar's list (Alt+↓), the palette and a breadcrumb's history.</div></div>
+        <div class="seg"><button class="pill toggle ${s.show_visit_times !== false ? 'on' : ''}" data-visit-times-set="1">On</button><button class="pill toggle ${s.show_visit_times === false ? 'on' : ''}" data-visit-times-set="">Off</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Address-bar commands</div><div class="rl-sub">Typing a known program (cmd, code, wt…) in the palette starts it in the open folder, when no place matches first.</div></div>
         <div class="seg"><button class="pill toggle ${s.address_commands !== false ? 'on' : ''}" data-address-set="1">On</button><button class="pill toggle ${s.address_commands === false ? 'on' : ''}" data-address-set="">Off</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Worker isolation</div><div class="rl-sub">Directory enumeration, extraction and search all run off the UI thread.</div></div><span class="badge ok">${this.bootstrap?.capabilities?.workers ? 'active' : 'off'}</span></div>
@@ -1877,6 +1964,10 @@ class App {
         }));
         sheet.querySelectorAll('[data-address-set]').forEach((b) => b.addEventListener('click', () => {
           this.saveSetting('address_commands', b.dataset.addressSet === '1');
+          this.showSettings();
+        }));
+        sheet.querySelectorAll('[data-visit-times-set]').forEach((b) => b.addEventListener('click', () => {
+          this.saveSetting('show_visit_times', b.dataset.visitTimesSet === '1');
           this.showSettings();
         }));
         sheet.querySelector('#set-speedcap')?.addEventListener('change', (e) => {
@@ -2127,7 +2218,25 @@ class App {
       this.showShortcuts();
       return;
     }
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      return this.command('filter-names');
+    }
+    if (e.altKey && !mod && e.key === 'ArrowDown') {
+      e.preventDefault();
+      return this.command('places-menu');
+    }
     if (typing) return;
+    // Typing a letter or a digit over the list starts filtering it by name.
+    if (!mod && !e.altKey && e.key.length === 1 && /[\p{L}\p{N}._-]/u.test(e.key) && !this.overlay && !this.directLook && !this.searchMode && !this.menu) {
+      e.preventDefault();
+      this.filterBar.show();
+      this.filterBar.input.value = e.key;
+      this.filterBar.input.setSelectionRange(1, 1);
+      this.filterBar.validate();
+      this.filterBar.apply();
+      return;
+    }
 
     // DirectLook owns the arrows and Space while it is open.
     if (this.directLook) {
@@ -2307,7 +2416,10 @@ class App {
       ['Ctrl H', 'Show or hide hidden files'],
       ['Ctrl K or :', 'Command palette'],
       ['/', 'Omnibar'],
-      ['Ctrl F', 'Filter current folder'],
+      ['Ctrl E, or start typing', 'Filter names: text or regular expression'],
+      ['Alt R / Alt C', 'In the filter: regular expression / match case'],
+      ['Alt ↓', 'Recent and pinned folders'],
+      ['Ctrl F', 'Search inside files in this folder'],
       ['Ctrl Shift F', 'Search all indexed files'],
       ['Ctrl Z', 'Undo history (with guards)'],
       ['Ctrl J', 'Operation queue'],
@@ -2421,3 +2533,42 @@ document.addEventListener('drop', (e) => {
   else return;
   app.dragDrop(paths, destRel, e.altKey ? 'copy' : 'move');
 });
+
+// Recent and pinned folders, kept in Sift's settings. A visit is saved a moment
+// after it happens, so that walking through a dozen folders is one write.
+class PlaceStore {
+  constructor(app) {
+    this.app = app;
+    this.timer = null;
+  }
+
+  get recent() {
+    return normaliseRecent(this.app.settings.recent_folders);
+  }
+
+  get pins() {
+    return normalisePins(this.app.settings.pinned_paths);
+  }
+
+  isPinned(rel) {
+    return this.pins.includes(rel);
+  }
+
+  visit(rel) {
+    this.app.settings.recent_folders = recordVisit(this.app.settings.recent_folders, rel, Date.now());
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.app.api('/api/settings', { method: 'POST', body: { recent_folders: this.app.settings.recent_folders } }).catch(() => {});
+    }, 800);
+  }
+
+  togglePin(rel) {
+    const was = this.isPinned(rel);
+    this.app.saveSetting('pinned_paths', togglePin(this.app.settings.pinned_paths, rel));
+    this.app.toast('ok', was ? 'Unpinned' : 'Pinned', was ? rel : `${rel} — in the address bar's list (Alt+↓) and the palette`);
+  }
+
+  clearRecent() {
+    this.app.saveSetting('recent_folders', []);
+  }
+}

@@ -29,6 +29,7 @@ import { searchNames, updateNameIndex } from './lib/nameindex.mjs';
 import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
+import { findNames } from './lib/find.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -1074,6 +1075,40 @@ route('POST', '/api/frecency', async (q, req) => {
   return { ok: true };
 });
 route('GET', '/api/frecency', async (q) => ({ suggestions: suggestByFrecency(db, q.q || '') }));
+
+// --- find by name, below a folder ---------------------------------------------
+// The filter bar's "Subfolders" and "Whole root". "This folder" is filtered in
+// the page, from the listing it already has. Never the whole machine: Sift
+// answers for its root and nothing outside it.
+route('POST', '/api/find', async (q, req, res) => {
+  const body = await readBody(req);
+  // The page stops a find when the filter changes; the worker goes with it.
+  const stop = new AbortController();
+  res.once('close', () => {
+    if (!res.writableEnded) stop.abort();
+  });
+  const scope = body.scope === 'root' ? 'root' : 'subfolders';
+  const dir = scope === 'root' ? ROOT : safe(body.folder || '/');
+  const limit = Math.max(1, Math.min(5000, Number(body.limit) || 1000));
+  const out = await findNames({
+    dir,
+    spec: body.spec,
+    limit,
+    showHidden: getSetting(db, 'show_hidden', false) === true,
+    skip: tagSyncSkip(),
+    signal: stop.signal,
+  });
+  return {
+    scope,
+    folder: rel(dir),
+    hits: out.hits.map((h) => ({ name: h.name, is_dir: h.is_dir, rel: rel(h.path), parent: rel(path.dirname(h.path)) })),
+    truncated: out.truncated,
+    timed_out: out.timedOut,
+    stuck: !!out.stuck,
+    scanned: out.scanned,
+    took_ms: out.took_ms,
+  };
+});
 
 // --- name index ---------------------------------------------------------------
 route('GET', '/api/names', async (q) => ({
