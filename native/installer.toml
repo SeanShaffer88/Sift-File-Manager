@@ -47,3 +47,26 @@ min_windows_build = 10240
 
 # sift.exe is most of the payload and compresses to about half.
 compression = "deflate"
+
+# The PortableApps.com form of the same payload, for `crimsoninstall
+# paf-tree` (.github/scripts/build-paf.ps1). The tree it makes is built into
+# SiftPortable_<version>.paf.exe by the official PortableApps.com Installer,
+# the release pinned as portableapps_installer in native/crimsoninstall.json.
+# package_version is not written here on purpose: paf-tree derives it from
+# version by padding to four parts (1.9.0 -> 1.9.0.0), and
+# tools/set-version.mjs does not know a second place to write, so a written
+# one would be left behind at the next version. close_exe is not set either:
+# the executable it would name is sift.exe, which is the Start executable,
+# and the official installer already checks that one itself.
+[paf]
+name = "Sift Portable"
+appid = "SiftPortable"
+base_app_name = "Sift"
+category = "Utilities"
+description = "A file manager that never freezes"
+homepage = "https://github.com/SeanShaffer88/Sift-File-Manager"
+language = "Multilingual"
+shareable = true
+open_source = true
+freeware = true
+commercial_use = true

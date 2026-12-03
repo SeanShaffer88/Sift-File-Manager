@@ -1,5 +1,5 @@
 {
-  "about": "Two files this repository runs and does not build. 'crimsoninstall' is the release of CrimsonInstall that Sift's setup program is made from: .github/scripts/build-installer.ps1 downloads it and runs it only if its size and SHA-256 are the ones written here. 'known_defects' are faults of that release which check-installer.ps1 has seen on Windows: it expects each one, fails when one is gone, and publish-release.sh makes no release while one that blocks a release is listed. 'previous_setup' is the last setup program made the old way, which check-installer.ps1 installs first, to see what the new one does on a machine that already has Sift. test/installer.test.mjs holds this file to its shape.",
+  "about": "Three files this repository runs and does not build. 'crimsoninstall' is the release of CrimsonInstall that Sift's setup program is made from: .github/scripts/build-installer.ps1 downloads it and runs it only if its size and SHA-256 are the ones written here. 'portableapps_installer' is the PortableApps.com Installer that .github/scripts/build-paf.ps1 turns Sift's PortableApps tree into a .paf.exe with, held the same way. 'known_defects' are faults of that release which check-installer.ps1 has seen on Windows: it expects each one, fails when one is gone, and publish-release.sh makes no release while one that blocks a release is listed. 'previous_setup' is the last setup program made the old way, which check-installer.ps1 installs first, to see what the new one does on a machine that already has Sift. test/installer.test.mjs holds this file to its shape.",
   "crimsoninstall": {
     "version": "0.8.1",
     "tag": "v0.8.1",
@@ -18,6 +18,14 @@
         "seen": "check-installer.ps1, section 6, on windows-latest, 2026-12-03: with CrimsonInstall 0.8.0, and with 0.8.1, whose installing and removing code is the same"
       }
     ]
+  },
+  "portableapps_installer": {
+    "version": "3.9.24",
+    "asset": "PortableApps.comInstaller_3.9.24.paf.exe",
+    "url": "https://download2.portableapps.com/portableapps/PortableApps.comInstaller/PortableApps.comInstaller_3.9.24.paf.exe",
+    "size": 6442672,
+    "sha256": "7ef6e2758cb578843d767fb5fafdbde8bf872b84f0acd6e64f18afbb05c04f00",
+    "note": "The official mirror portableapps.com's own download redirect (portableapps.com/redir2) points at, for the file its PortableApps.com Installer page names. The bytes were downloaded from that URL on 2026-12-03 and hashed here; the same bytes, downloaded separately for AppWrap, are recorded with the same SHA-256 in that repository's third_party/portableapps/provenance.json. CrimsonInstall's paf-tree was tested with 3.9.22, which portableapps.com no longer serves (its mirrors answer 404), so the version pinned is 3.9.24: the same 3.9.x line, and the one AppWrap's packaging was built with. The file is an NSIS package; build-paf.ps1 takes PortableApps.comInstaller.exe out of it with 7-Zip and runs that, never the package itself."
   },
   "previous_setup": {
     "version": "1.7.0",
