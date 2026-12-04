@@ -36,6 +36,7 @@ import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs
 import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
 import { compareFolders, planSync } from './lib/foldercompare.mjs';
+import { checkPassword, decryptedName, ENC_EXT } from './lib/crypt.mjs';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -1280,6 +1281,34 @@ route('POST', '/api/sync', async (q, req) => {
   if (!plan.steps.length) return { accepted: false, note: 'nothing to do: the folders already agree, as far as what was chosen goes', skipped: plan.skipped };
   const op = await ops.submit({ kind: 'sync', sources: [left, right], dest: null, options: { left, right, direction, steps: plan.steps } });
   return { accepted: true, op, steps: plan.steps.length, skipped: plan.skipped };
+});
+
+// --- encryption ---------------------------------------------------------------
+// Group 4 of the plan to replace OneCommander offline (crypt.mjs). The
+// password is in the request's body only: never in an address, never stored,
+// never written to the log or to the operation's record.
+route('POST', '/api/encrypt', async (q, req) => {
+  const body = await readBody(req);
+  const src = safe(body.path);
+  const ok = checkPassword(body.password);
+  if (!ok.ok) throw Object.assign(new Error(ok.error), { status: 400 });
+  const name = body.name != null ? checkNewName(body.name) : { ok: true, name: `${path.basename(src)}${ENC_EXT}` };
+  if (!name.ok) throw Object.assign(new Error(name.error), { status: 400 });
+  const target = safe(path.join(path.dirname(src), name.name));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${name.name} already exists: choose another name`), { status: 409 });
+  const op = await ops.submit({ kind: 'encrypt', sources: [src], dest: null, options: { target }, secret: String(body.password) });
+  return { accepted: true, op, made: op.status === 'done' ? [rel(target)] : [] };
+});
+
+route('POST', '/api/decrypt', async (q, req) => {
+  const body = await readBody(req);
+  const src = safe(body.path);
+  const name = body.name != null ? checkNewName(body.name) : { ok: true, name: decryptedName(path.basename(src)) };
+  if (!name.ok) throw Object.assign(new Error(name.error), { status: 400 });
+  const target = safe(path.join(path.dirname(src), name.name));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${name.name} already exists: choose another name, or move it away first`), { status: 409 });
+  const op = await ops.submit({ kind: 'decrypt', sources: [src], dest: null, options: { target }, secret: String(body.password ?? '') });
+  return { accepted: true, op, made: op.status === 'done' ? [rel(target)] : [] };
 });
 
 // --- duplicate in place ------------------------------------------------------

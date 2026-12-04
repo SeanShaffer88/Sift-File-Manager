@@ -814,6 +814,65 @@ class App {
     else sheet.querySelector('#cf-r').focus();
   }
 
+  /**
+   * Encrypt into a new file with a password (AES-256-GCM), or decrypt one.
+   * The original is left as it is; the password goes in the request's body
+   * and is kept nowhere.
+   */
+  cryptDialog(path, mode) {
+    const name = path.split(/[\\/]/).pop();
+    const enc = mode === 'encrypt';
+    const out = enc ? `${name}.enc` : name.replace(/\.enc$/i, '') || `${name}.decrypted`;
+    const body = `
+      <div class="hint" style="margin-bottom:10px">${
+        enc
+          ? `A new file, <b>${escapeHtml(out)}</b>, is made beside it, encrypted with AES-256. ${escapeHtml(name)} itself is left as it is: remove it yourself once you have checked the new one opens. <b>Without the password, nothing can open it again</b> — not Sift, not anyone.`
+          : `A new file is made beside it. A wrong password, or a damaged file, leaves nothing.`
+      }</div>
+      <div class="field"><label>Password${enc ? ' (at least 8 characters)' : ''}</label><input class="input" type="password" id="cr-pw" autocomplete="${enc ? 'new-password' : 'current-password'}" /></div>
+      ${enc ? '<div class="field"><label>The same password again</label><input class="input" type="password" id="cr-pw2" autocomplete="new-password" /></div>' : ''}
+      <div class="field"><label>Name of the new file</label><input class="input" id="cr-name" value="${escapeHtml(out)}" spellcheck="false" /></div>
+      <div id="cr-msg" class="hint" style="color:var(--danger)" aria-live="polite"></div>`;
+    const sheet = this.sheet({
+      title: `${enc ? 'Encrypt' : 'Decrypt'} ${name}`,
+      body,
+      foot: [
+        { spacer: true },
+        { label: 'Cancel', ghost: true },
+        {
+          label: enc ? 'Encrypt' : 'Decrypt',
+          primary: true,
+          keepOpen: true,
+          action: async (h) => {
+            const pw = h.querySelector('#cr-pw').value;
+            const msg = h.querySelector('#cr-msg');
+            if (enc && pw.length < 8) return (msg.textContent = 'The password needs at least 8 characters.');
+            if (enc && pw !== h.querySelector('#cr-pw2').value) return (msg.textContent = 'The two passwords are not the same.');
+            msg.textContent = enc ? 'Encrypting…' : 'Decrypting…';
+            msg.style.color = 'var(--text-3)';
+            try {
+              const r = await this.api(`/api/${mode}`, { method: 'POST', body: { path, password: pw, name: h.querySelector('#cr-name').value } });
+              h.querySelectorAll('input[type=password]').forEach((i) => (i.value = ''));
+              if (r.op.status !== 'done') {
+                msg.style.color = 'var(--danger)';
+                msg.textContent = r.op.error || 'It did not finish.';
+                return;
+              }
+              this.closeOverlay();
+              this.toast('ok', enc ? 'Encrypted' : 'Decrypted', `${r.made[0]} — undo from Ctrl+Z.`);
+              await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+              this.shell.revealName?.(r.made[0].split('/').pop());
+            } catch (e) {
+              msg.style.color = 'var(--danger)';
+              msg.textContent = e.message;
+            }
+          },
+        },
+      ],
+    });
+    sheet.querySelector('#cr-pw').focus();
+  }
+
   /** SHA-256 at once, the others on asking, and a pasted sum checked. */
   checksumDialog(path) {
     const name = path.split(/[\\/]/).pop();
@@ -2376,6 +2435,9 @@ class App {
       ...(!row.dir && paths.length === 1
         ? [
             { label: 'Checksums…', icon: 'shield', run: () => this.checksumDialog(path) },
+            /\.enc$/i.test(row.name)
+              ? { label: 'Decrypt…', icon: 'lock', run: () => this.cryptDialog(path, 'decrypt') }
+              : { label: 'Encrypt with a password…', icon: 'lock', run: () => this.cryptDialog(path, 'encrypt') },
             /\.\d{3,}$/.test(row.name)
               ? { label: 'Join the parts', icon: 'archive', run: () => this.joinParts(path) }
               : { label: 'Split into parts…', icon: 'archive', run: () => this.splitDialog(path, row) },

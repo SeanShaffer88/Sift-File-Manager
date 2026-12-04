@@ -173,10 +173,17 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
      operation with undo.
    - A file against a folder is never synced, nor what is in that folder;
      two folders inside each other are refused.
-4. *Encryption.* A file encrypted with a password into a new file
-   (AES-256-GCM, with the key from scrypt, both in Node itself), and
-   decrypted the same way. The original stays until a person removes it. A
-   wrong password says so and writes nothing.
+4. *Encryption.* **Built, on a branch, not released.**
+   - *Encrypt with a password…* makes `name.ext.enc` beside the file
+     (AES-256-GCM, the key from scrypt at 32 MB of memory a guess, both in
+     Node itself); *Decrypt…* makes a new file again. The original stays
+     until a person removes it.
+   - A wrong password, or one changed byte anywhere in the file or its
+     header, is said and keeps nothing: the result is written under a
+     temporary name and kept only when GCM's check passes.
+   - The password is in the request's body only. It is not in the
+     operation's record, the history, the live list or the database, and a
+     test reads all four for it.
 5. *System and drives.* The machine's processor, memory and drives, and each
    drive's free space, from Node's own `os` and `statfs`; live use of
    processor and memory. Disk cleanup that finds what can go (temporary
