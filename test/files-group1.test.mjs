@@ -258,3 +258,26 @@ test('a name that claims a format the bytes do not start with is said too', () =
   assert.equal(detectType(Buffer.from('PK\x03\x04............'), 'bundle.zip').agrees, true);
   assert.equal(detectType(Buffer.from('PK\x03\x04....word/...'), 'x.docx').agrees, true);
 });
+
+test('a filter pattern that runs away is stopped, and the server answers meanwhile', async () => {
+  // Exponential on this name: (a+)+ tries every way of splitting the a's.
+  await fsp.writeFile(path.join(root, 'docs', `${'a'.repeat(40)}!`), '');
+  await post('/api/names/rebuild', {});
+  const t0 = Date.now();
+  const slow = post('/api/filter', { q: '^(a+)+$', mode: 'regex', scope: 'subfolders', folder: '/docs' });
+  // Asked while the pattern runs: before the fix this waited for it.
+  await new Promise((r) => setTimeout(r, 200));
+  const t1 = Date.now();
+  const health = await get('/api/health');
+  assert.equal(health.status, 200);
+  assert.ok(Date.now() - t1 < 1000, `another request was answered in ${Date.now() - t1} ms`);
+  const r = await slow;
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.ok, false);
+  assert.match(r.json.error, /was stopped/);
+  assert.ok(Date.now() - t0 < 5000, 'stopped at its deadline');
+  // An ordinary pattern still works through the worker.
+  const ok = await post('/api/filter', { q: 'lo.$', mode: 'regex', scope: 'subfolders', folder: '/docs' });
+  assert.equal(ok.json.ok, true);
+  assert.ok(ok.json.hits.some((h) => h.name === 'big.log'));
+});

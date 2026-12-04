@@ -2423,7 +2423,10 @@ class App {
     });
   }
 
-  confirmSheet({ title, sub, details = [], confirm = 'Confirm', danger = false, note = '', conflicts = 0 }) {
+  // One definition. There were two, and the second (which added `extra`)
+  // replaced the first, so the delete, copy and move confirmations lost
+  // their list of items and their warning about conflicts.
+  confirmSheet({ title, sub, details = [], confirm = 'Confirm', danger = false, note = '', conflicts = 0, extra = null }) {
     return new Promise((resolve) => {
       const body = `
         ${sub ? `<div class="hint" style="font-size:12.5px;color:var(--text-1);margin-bottom:10px">${escapeHtml(sub)}</div>` : ''}
@@ -2435,6 +2438,8 @@ class App {
         body,
         foot: [
           { label: 'Cancel', ghost: true, action: () => resolve(false) },
+          // A third choice between the two, as emptying the recycle area offers.
+          ...(extra ? [{ label: extra.label, action: () => resolve(extra.value) }] : []),
           { label: confirm, danger, primary: !danger, action: () => resolve(true) },
         ],
       });
@@ -2700,18 +2705,6 @@ class App {
     } catch (e) {
       this.toast('err', 'Tags could not be read back', e.message);
     }
-  }
-
-  confirmSheet({ title, sub, note, confirm = 'OK', danger = false, extra = null }) {
-    return new Promise((resolve) => {
-      const body = `
-        ${sub ? `<div class="hint" style="font-size:12.5px;color:var(--text-1);margin-bottom:10px">${escapeHtml(sub)}</div>` : ''}
-        ${note ? `<div class="hint" style="margin-top:10px">${escapeHtml(note)}</div>` : ''}`;
-      const foot = [{ label: 'Cancel', ghost: true, action: () => resolve(false) }];
-      if (extra) foot.push({ label: extra.label, action: () => resolve(extra.value) });
-      foot.push({ label: confirm, danger, primary: !danger, action: () => resolve(true) });
-      this.sheet({ title, body, foot });
-    });
   }
 
   /** What the recycle area holds, and a way to delete it for good. */

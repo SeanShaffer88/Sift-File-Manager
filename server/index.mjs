@@ -33,6 +33,7 @@ import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleE
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
 import { freeCopyName, checkNewName } from './lib/names.mjs';
 import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
+import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -764,8 +765,14 @@ route('GET', '/api/visit', async (q) => {
   const v = q.path ? visitFor(db, safe(q.path)) : null;
   return v ? { ...v, rel: rel(v.path) } : { visits: 0, last_ts: null };
 });
-route('POST', '/api/filter', async (q, req) => {
+route('POST', '/api/filter', async (q, req, res) => {
   const body = await readBody(req);
+  // The page asks again as a person types: a match still running for the
+  // last keystroke is stopped when its request goes away.
+  const stop = new AbortController();
+  res.once('close', () => {
+    if (!res.writableEnded) stop.abort();
+  });
   const resolved = resolveScope(body.scope, { folder: body.folder ? safe(body.folder) : null, root: ROOT });
   // Size and date words ("larger:10mb newer:7d") come out first; what is left
   // is the name pattern.
@@ -776,7 +783,21 @@ route('POST', '/api/filter', async (q, req) => {
   });
   const { rows, capped } = rowsUnder(db, resolved.scope === 'root' ? null : resolved.under, {});
   const inScope = namesInScope(rows, resolved.scope === 'root' ? { ...resolved, under: null } : resolved);
-  let named = inScope.filter((r) => compiled.test(r.name));
+  // A regular expression is tested in a worker with a deadline: one that
+  // backtracks without end used to stop this server for everyone. Plain
+  // text is matched here; it cannot run away. compiled.ok is false for a
+  // pattern that does not parse, and then nothing is tested at all.
+  const regexError = [];
+  let named;
+  if (compiled.ok && compiled.mode === 'regex' && parsed.name) {
+    const r = await regexMatches(inScope.map((x) => x.name), parsed.name, { caseSensitive: body.caseSensitive === true, signal: stop.signal });
+    if (r.aborted) throw Object.assign(new Error('the filter was asked again'), { status: 499 });
+    if (r.timedOut) regexError.push(`this pattern took longer than ${REGEX_DEADLINE_MS / 1000} s on ${inScope.length.toLocaleString()} names and was stopped — try a simpler one`);
+    if (r.error) regexError.push(r.error);
+    named = r.matches ? inScope.filter((_, i) => r.matches.has(i)) : [];
+  } else {
+    named = inScope.filter((r) => compiled.test(r.name));
+  }
   // Conditions need each candidate's size or date: read from the disk, a
   // batch at a time, and at most CONDITION_LIMIT of them.
   const CONDITION_LIMIT = 3000;
@@ -795,7 +816,7 @@ route('POST', '/api/filter', async (q, req) => {
     named = kept;
   }
   const hits = named.slice(0, 200);
-  const errors = [...parsed.errors, ...(compiled.ok ? [] : [compiled.error])];
+  const errors = [...parsed.errors, ...(compiled.ok ? [] : [compiled.error]), ...regexError];
   return {
     ok: errors.length === 0,
     error: errors.join('; ') || null,
