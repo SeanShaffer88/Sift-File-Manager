@@ -38,6 +38,7 @@ import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS 
 import { compareFolders, planSync } from './lib/foldercompare.mjs';
 import { checkPassword, decryptedName, ENC_EXT } from './lib/crypt.mjs';
 import { machine, drives, findCleanup } from './lib/system.mjs';
+import { loadToken, hasToken, sameToken, tokenCookie, signInPage, takeLock } from './lib/auth.mjs';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -61,6 +62,8 @@ const guard = makeGuard({ bind: HOST, extraHosts: parseAllowedHosts(process.env.
 
 fs.mkdirSync(DATA, { recursive: true });
 const DB_FILE = path.join(DATA, 'sift.db');
+// Whoever has this may use the API (server/lib/auth.mjs).
+const AUTH = loadToken(DATA);
 
 const db = openDb(DB_FILE);
 const ops = new OperationEngine({ db, root: ROOT, dataDir: DATA });
@@ -1661,6 +1664,27 @@ export async function startServer() {
       const refused = guard(req, url.pathname);
       if (refused) return json(res, refused.status, { error: refused.error });
       if (!ready) return json(res, 503, { error: 'Sift is still starting' });
+      // The token (auth.mjs). The link Sift prints carries it once; it is
+      // swapped for a cookie and taken out of the address. Without it the
+      // page says how to get in, and the API answers nothing.
+      const isPage = url.pathname === '/' || url.pathname === '/index.html';
+      if (isPage && url.searchParams.has('token')) {
+        if (sameToken(url.searchParams.get('token'), AUTH.token)) {
+          res.writeHead(302, { location: '/', 'set-cookie': tokenCookie(AUTH.token, boundPort), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+          return res.end();
+        }
+        res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+        return res.end(signInPage({ wrong: true, tokenFile: AUTH.from }));
+      }
+      if (!hasToken(req, AUTH.token, boundPort)) {
+        if (url.pathname.startsWith('/api/')) {
+          return json(res, 401, { error: 'Sift answers only whoever started it: open the link it printed, or send its token in the X-Sift-Token header' });
+        }
+        if (isPage) {
+          res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+          return res.end(signInPage({ tokenFile: AUTH.from }));
+        }
+      }
       if (url.pathname.startsWith('/api/')) {
         let matched = null;
         for (const r of routes) {
@@ -1698,6 +1722,10 @@ export async function startServer() {
     }
   });
   server.keepAliveTimeout = 65_000;
+  // One Sift to a data folder: a second is refused before it touches anything.
+  const releaseLock = takeLock(DATA, { port: PORT });
+  process.once('exit', releaseLock);
+  let boundPort = PORT;
   // The port is taken before anything is touched. A second Sift pointed at the
   // same data used to get as far as marking the first one's running operations
   // "interrupted by restart" before it found the port in use and died.
@@ -1705,8 +1733,14 @@ export async function startServer() {
     server.once('error', reject);
     server.listen(PORT, HOST, () => {
       server.off('error', reject);
+      boundPort = server.address().port;
+      // The lock says the port it is on, now that it is known.
+      takeLock(DATA, { port: boundPort });
       resolve();
     });
+  }).catch((e) => {
+    releaseLock();
+    throw e;
   });
   try {
     await ensureWorkspace();
@@ -1739,7 +1773,9 @@ export async function startServer() {
       /* never started */
     }
     await new Promise((resolve) => server.close(resolve));
+    releaseLock();
   };
+  server.token = AUTH.token;
   return server;
 }
 
@@ -1829,8 +1865,10 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
     .then((s) => {
       const shown = HOST === '127.0.0.1' ? 'localhost' : HOST.includes(':') ? `[${HOST}]` : HOST;
       console.log(`Sift ${pkg.version} listening on http://${shown}:${s.address().port}`);
+      console.log(`  open:  http://${shown}:${s.address().port}/?token=${AUTH.token}`);
+      console.log(`         (the token is also in ${AUTH.from}; only someone who has it can use Sift)`);
       if (isExposed(HOST)) {
-        console.log(`  HOST=${HOST}: other machines can reach this port, and the API has no password.`);
+        console.log(`  HOST=${HOST}: other machines can reach this port. Only someone with the token can use the API.`);
         console.log('  It answers only to the names in SIFT_ALLOWED_HOSTS. See docs/OPERATING.md.');
       }
       console.log(`  root:  ${ROOT}`);
@@ -1855,6 +1893,8 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
       if (e?.code === 'EADDRINUSE') {
         console.error(`Port ${PORT} is in use on ${HOST}. Is Sift already running? Nothing was started or changed.`);
         console.error('Set PORT to use another port. Two Sifts on one data folder are not supported: docs/OPERATING.md.');
+      } else if (e?.code === 'SIFT_LOCKED') {
+        console.error(`${e.message[0].toUpperCase()}${e.message.slice(1)} Nothing was started or changed.`);
       } else {
         console.error('failed to start:', e);
       }

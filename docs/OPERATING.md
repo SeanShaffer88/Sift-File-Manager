@@ -130,9 +130,20 @@ root. But it passes on the arguments it is given, and `powershell -Command …`
 is a command. It can be turned off in Settings (*address commands*), and the
 setting is itself an API call.
 
-**There is no password and no token.** What keeps the API private is three
-rules, in [`server/lib/guard.mjs`](../server/lib/guard.mjs), each with tests
-over a real socket in `test/api-guard.test.mjs`:
+**The API answers only whoever has its token.** Sift makes one the first time
+it starts, keeps it in the data folder as `token` (readable by its owner), and
+prints a link that carries it: `http://localhost:5173/?token=…`. Opening the
+link swaps the token for a cookie only this server's page can send (HttpOnly,
+SameSite=Strict) and takes it out of the address. A script sends it in the
+`X-Sift-Token` header. `SIFT_TOKEN` gives one instead of the file. Without
+it, `/api/` answers 401 and the page says how to get in. The page's own files
+(scripts, styles, icons) are served to anyone: they say nothing about yours.
+In [`server/lib/auth.mjs`](../server/lib/auth.mjs), tested in
+`test/auth.test.mjs`.
+
+Before the token, three rules keep other machines and other sites out, in
+[`server/lib/guard.mjs`](../server/lib/guard.mjs), each with tests over a real
+socket in `test/api-guard.test.mjs`:
 
 1. **It listens on `127.0.0.1`.** Another machine cannot connect.
 2. **A request must name this server in its `Host` header**: `localhost`,
@@ -181,30 +192,22 @@ you do not trust. This was found by reading the server to write this section.
 **Putting it on a network.** `HOST=0.0.0.0` listens on every interface, and it
 still answers only to this machine's own names until `SIFT_ALLOWED_HOSTS` adds
 some: names separated by commas, where `.example.com` means any name ending so
-and `*` means any name and any origin, which turns rules 2 and 3 off. There is
-still no password. `npm start` says so when it starts this way.
+and `*` means any name and any origin, which turns rules 2 and 3 off. The
+token is still asked for; over a network it travels in the clear unless
+something in front of Sift adds TLS. `npm start` says so when it starts this
+way.
 
 ## Running more than one
 
 **A second `npm start` on the same port** stops at once and says the port is in
 use. It has touched nothing by then: the port is taken first.
 
-**Two on different ports with the same data folder** is not supported, and
-nothing stops it. What is known about it:
-
-- The database allows it. It is SQLite in WAL mode: any number of readers and
-  one writer at a time. A writer that finds another writing waits up to eight
-  seconds (`busy_timeout = 8000`), and then fails with `database is locked`,
-  which reaches the page as a failed request.
-- When the second one starts, it marks every operation the first has queued or
-  running as *failed: interrupted by restart*. They go on running, and the
-  history is put right as each one ends.
-- Each has its own queue. Operations are one at a time within a Sift and not
-  between two, so both can be moving the same files at once.
-- Both compare the index with the disk and both write it.
-
-A lock file in the data folder would turn this into a refusal. It is on the
-[roadmap](../ROADMAP.md).
+**Two with the same data folder** are refused. The first takes a lock,
+`sift.lock` in the data folder, with its process and port; a second, on any
+port, stops at once and names the first, having touched nothing. A lock left
+by a Sift that is no longer running (a crash, a killed process) is taken over.
+Two on one data folder would share one database and one recycle area and each
+run its own queue, which is why it is refused.
 
 **Two with different data folders** on the same root share nothing but the
 files, and the copy of each file's tags that is written into the file.

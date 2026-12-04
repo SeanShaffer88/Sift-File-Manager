@@ -201,10 +201,9 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    panes and density kept with it.
 7. *Scripts and batches.* A command run over a selection, with `{path}` and
    `{name}` filled in; scripts saved by name; scripts run on a schedule.
-   **Not before item 1 of the engine list below** (a token for the API).
-   The terminal already lets the API run programs as the person, as 1.9.0's
-   notes say; a script runner, and above all a schedule, would make that
-   worse until the API answers only its owner.
+   It waited for item 1 of the engine list below, the token, which is now
+   built: until then the API answered any program and any user of the
+   machine, and a script runner would have let them run anything.
 
 **Not taken as written:** the list also named a command-line file explorer,
 which OneCommander is not; "file signature setting", which would rewrite a
@@ -411,9 +410,13 @@ file, hidden files are hidden, a link is shown as one and is no way out of
 the root, the recycle area can be emptied, and a copy that fails removes what
 it wrote. What they left undone is here with the rest.
 
-1. **Another user of the machine cannot use the API.** A token, or a socket
-   only its owner can open. And a lock file in the data folder, so that a
-   second Sift on the same data is refused instead of run.
+1. **Another user of the machine cannot use the API.** **Built, on a branch,
+   not released.** Every request to `/api/` needs Sift's token, kept in the
+   data folder as `token` and printed in the start-up link; the link swaps it
+   for an HttpOnly, SameSite=Strict cookie and leaves the address, and a script
+   sends it as `X-Sift-Token`. And a lock, `sift.lock`: a second Sift on the
+   same data is refused and names the first. A program running as the same
+   person can still read the token file, as it can read their files.
 2. **The engine run somewhere other than Linux.** On Windows, where tags go
    into NTFS streams and neither writing them nor reading them back has ever
    run; on macOS, where file names come back with their accents written the

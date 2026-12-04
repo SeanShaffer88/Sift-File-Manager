@@ -42,7 +42,7 @@ The two share nothing while they run
 ```
 git clone https://github.com/SeanShaffer88/Sift-File-Manager.git
 cd Sift-File-Manager
-npm start          # → http://localhost:5173, on the demo workspace that comes with the repository
+npm start          # prints a link to open: http://localhost:5173/?token=…, on the demo workspace that comes with the repository
 ```
 
 It needs Node 22.5 or later and nothing else: there is nothing to install.
@@ -60,8 +60,9 @@ npm run bench:check  # the numbers in this README, against the code and against 
   puts it back. Point Sift at a folder of your own with `SIFT_ROOT`.
 - **The port is 5173**, which is also Vite's. `PORT=5174 npm start` uses
   another.
-- **It listens on this machine only**, and there is no password:
-  [Local API security](#local-api-security).
+- **It listens on this machine only**, and answers only whoever has its
+  token: open the link `npm start` prints, which carries it once
+  ([Local API security](#local-api-security)).
 
 [Operating Sift](docs/OPERATING.md) has the rest: every setting, where the
 database is, how to reset the demo.
@@ -306,7 +307,7 @@ the pass does not forget a file that has gone, it has not been run on Windows,
 and on Linux it needs `python3`.
 
 ```console
-$ curl -s -XPOST localhost:5173/api/tags/assign -d '{"path":"/Clients/Acme/invoice-2026-11.md","tag_id":3}'
+$ curl -s -XPOST localhost:5173/api/tags/assign -H "X-Sift-Token: $(cat .siftdata/token)" -d '{"path":"/Clients/Acme/invoice-2026-11.md","tag_id":3}'
 {"path":"/Clients/Acme/invoice-2026-11.md","portable":true,"portable_via":"xattr", ...}
 $ getfattr -d workspace/Clients/Acme/invoice-2026-11.md
 user.sift.tags="{\"v\":1,\"app\":\"sift\",\"tags\":[\"Project/Acme/Invoice\"]}"
@@ -668,11 +669,14 @@ root, and start one of seven named programs with arguments.
   another site (`Sec-Fetch-Site`), or whose `Origin` is not this server, is
   refused. A request with neither header is a script, not a page, and is let
   in.
-- **No token.** There is no password of any kind.
-- **What a local process can do.** Everything. Any program on the machine can
-  use the API, as any user of it. For a program running as you that adds
-  nothing; for another person logged in to the same machine it means your
-  files. Do not run Sift on a shared machine.
+- **A token.** Every request to `/api/` must carry Sift's token, in the
+  `X-Sift-Token` header or in the cookie that opening the printed link sets
+  (HttpOnly, SameSite=Strict). The token is kept in the data folder, in
+  `token`, readable by its owner; `SIFT_TOKEN` sets one instead. Without it
+  the API answers 401, and the page says how to get in.
+- **What a local process can do.** What it could do anyway: a program running
+  as you can read the token file, as it can read your files. Another person
+  logged in to the same machine cannot read it, and so cannot use the API.
 - **The terminal widens it.** The terminal panel's endpoint runs commands
   through the same guard, and a command is not confined the way a file
   operation is: its working folder cannot leave the root, but the command
@@ -888,9 +892,9 @@ A build that claims everything works is not worth trusting, so:
   the file, tags follow only what Sift moves. Reading the copies back needs
   `python3` on Linux and has not been run on Windows
   ([what the tag in the file means](docs/OPERATING.md#what-the-tag-lives-in-the-file-means-exactly)).
-- **The API has no password.** It answers this machine only, and on this
-  machine it answers any program, as any user
-  ([Local API security](#local-api-security)).
+- **The API's token is a file.** It answers this machine only, and only
+  whoever has the token; a program running as the person who started Sift
+  can read that file ([Local API security](#local-api-security)).
 - **A symbolic link is listed as a file with a `link` chip**, and is not
   opened as a folder. What is behind it is not indexed, and a path through it
   is refused if it leads outside the root. The check is made when the request
