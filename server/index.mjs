@@ -31,6 +31,10 @@ import { recordVisit, recentVisits, visitFor, listPins, setPin, compileNameFilte
 import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
+import { freeCopyName, checkNewName } from './lib/names.mjs';
+import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
+import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
+import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
 import { THEME_VARS, BUILTIN_THEMES, parseThemeCss, varsToCss } from './lib/themes.mjs';
@@ -761,24 +765,67 @@ route('GET', '/api/visit', async (q) => {
   const v = q.path ? visitFor(db, safe(q.path)) : null;
   return v ? { ...v, rel: rel(v.path) } : { visits: 0, last_ts: null };
 });
-route('POST', '/api/filter', async (q, req) => {
+route('POST', '/api/filter', async (q, req, res) => {
   const body = await readBody(req);
+  // The page asks again as a person types: a match still running for the
+  // last keystroke is stopped when its request goes away.
+  const stop = new AbortController();
+  res.once('close', () => {
+    if (!res.writableEnded) stop.abort();
+  });
   const resolved = resolveScope(body.scope, { folder: body.folder ? safe(body.folder) : null, root: ROOT });
-  const compiled = compileNameFilter(body.q || '', {
+  // Size and date words ("larger:10mb newer:7d") come out first; what is left
+  // is the name pattern.
+  const parsed = parseConditions(body.q || '');
+  const compiled = compileNameFilter(parsed.name, {
     mode: body.mode === 'regex' ? 'regex' : 'plain',
     caseSensitive: body.caseSensitive === true,
   });
   const { rows, capped } = rowsUnder(db, resolved.scope === 'root' ? null : resolved.under, {});
   const inScope = namesInScope(rows, resolved.scope === 'root' ? { ...resolved, under: null } : resolved);
-  const hits = inScope.filter((r) => compiled.test(r.name)).slice(0, 200);
+  // A regular expression is tested in a worker with a deadline: one that
+  // backtracks without end used to stop this server for everyone. Plain
+  // text is matched here; it cannot run away. compiled.ok is false for a
+  // pattern that does not parse, and then nothing is tested at all.
+  const regexError = [];
+  let named;
+  if (compiled.ok && compiled.mode === 'regex' && parsed.name) {
+    const r = await regexMatches(inScope.map((x) => x.name), parsed.name, { caseSensitive: body.caseSensitive === true, signal: stop.signal });
+    if (r.aborted) throw Object.assign(new Error('the filter was asked again'), { status: 499 });
+    if (r.timedOut) regexError.push(`this pattern took longer than ${REGEX_DEADLINE_MS / 1000} s on ${inScope.length.toLocaleString()} names and was stopped — try a simpler one`);
+    if (r.error) regexError.push(r.error);
+    named = r.matches ? inScope.filter((_, i) => r.matches.has(i)) : [];
+  } else {
+    named = inScope.filter((r) => compiled.test(r.name));
+  }
+  // Conditions need each candidate's size or date: read from the disk, a
+  // batch at a time, and at most CONDITION_LIMIT of them.
+  const CONDITION_LIMIT = 3000;
+  const unchecked = parsed.conds.length && named.length > CONDITION_LIMIT;
+  if (parsed.conds.length) {
+    const candidates = named.slice(0, CONDITION_LIMIT);
+    const kept = [];
+    for (let i = 0; i < candidates.length && kept.length < 200; i += 64) {
+      const batch = candidates.slice(i, i + 64);
+      const stats = await Promise.all(batch.map((r) => fsp.stat(r.path).catch(() => null)));
+      batch.forEach((r, j) => {
+        const st = stats[j];
+        if (st && meets(parsed.conds, { size: st.isDirectory() ? null : st.size, mtime: st.mtimeMs })) kept.push({ ...r, size: st.isDirectory() ? null : st.size, mtime: Math.round(st.mtimeMs) });
+      });
+    }
+    named = kept;
+  }
+  const hits = named.slice(0, 200);
+  const errors = [...parsed.errors, ...(compiled.ok ? [] : [compiled.error]), ...regexError];
   return {
-    ok: compiled.ok,
-    error: compiled.error,
+    ok: errors.length === 0,
+    error: errors.join('; ') || null,
     scope: resolved.scope,
-    capped,
+    capped: capped || Boolean(unchecked),
     total: inScope.length,
+    conditions: parsed.conds.map((c) => c.text),
     hits: hits.map((h) => ({ ...h, rel: rel(h.path) })),
-    snippets: REGEX_SNIPPETS,
+    snippets: [...REGEX_SNIPPETS, ...CONDITION_SNIPPETS],
   };
 });
 
@@ -1090,9 +1137,93 @@ route('POST', '/api/archive/extract', async (q, req) => {
 route('POST', '/api/archive/create', async (q, req) => {
   const body = await readBody(req);
   const sources = (body.sources || []).map(safe);
-  const dest = safe(body.dest);
+  if (!sources.length) throw Object.assign(new Error('nothing to put in the archive'), { status: 400 });
+  // Either a folder and a name, or a full destination (the older form).
+  let dest;
+  if (body.name != null) {
+    const n = checkNewName(body.name);
+    if (!n.ok) throw Object.assign(new Error(n.error), { status: 400 });
+    const name = n.name.toLowerCase().endsWith('.zip') ? n.name : `${n.name}.zip`;
+    dest = safe(path.join(safe(body.folder || path.dirname(sources[0])), name));
+  } else dest = safe(body.dest);
+  // A new archive never takes the place of a file that is there: until now
+  // making a second one wrote over the first.
+  if (fs.existsSync(dest)) throw Object.assign(new Error(`${path.basename(dest)} already exists: choose another name`), { status: 409 });
   const op = await ops.submit({ kind: 'archive-create', sources, dest });
+  return { accepted: true, op, path: rel(dest) };
+});
+
+// --- duplicate in place ------------------------------------------------------
+// A copy beside each original, named "name (2).ext", then (3) and on: the
+// first name that is free. Undone like a copy; nothing is ever replaced.
+route('POST', '/api/duplicate', async (q, req) => {
+  const body = await readBody(req);
+  const sources = safeEntries(body.paths);
+  if (!sources.length) throw Object.assign(new Error('nothing to duplicate'), { status: 400 });
+  const reserved = new Map();
+  const targets = [];
+  for (const src of sources) {
+    const st = await fsp.lstat(src);
+    const dir = path.dirname(src);
+    if (!reserved.has(dir)) reserved.set(dir, new Set());
+    targets.push(safe(path.join(dir, freeCopyName(dir, path.basename(src), { isDir: st.isDirectory(), reserved: reserved.get(dir) }))));
+  }
+  const op = await ops.submit({ kind: 'duplicate', sources, dest: null, options: { targets } });
+  return { accepted: true, op, targets: targets.map(rel) };
+});
+
+// --- dates and the read-only flag ---------------------------------------------
+// Modified and accessed dates can be set; created cannot (Node has no call
+// for it), and is shown only. Each change is an operation with undo.
+const MIN_DATE = Date.UTC(1980, 0, 1); // what FAT and ZIP can hold
+const MAX_DATE = Date.UTC(2107, 11, 31);
+route('GET', '/api/attrs', async (q) => {
+  const p = safeEntry(q.path);
+  const st = await fsp.stat(p);
+  return {
+    path: rel(p),
+    is_dir: st.isDirectory(),
+    size: st.size,
+    mtime: Math.round(st.mtimeMs),
+    atime: Math.round(st.atimeMs),
+    birthtime: Math.round(st.birthtimeMs) || null,
+    readonly: !st.isDirectory() && (st.mode & 0o222) === 0,
+  };
+});
+route('POST', '/api/attrs', async (q, req) => {
+  const body = await readBody(req);
+  const sources = safeEntries(body.paths);
+  if (!sources.length) throw Object.assign(new Error('nothing chosen'), { status: 400 });
+  const options = {};
+  for (const k of ['mtime', 'atime']) {
+    if (body[k] == null || body[k] === '') continue;
+    const v = Number(body[k]);
+    if (!Number.isFinite(v) || v < MIN_DATE || v > MAX_DATE) {
+      throw Object.assign(new Error(`the ${k === 'mtime' ? 'modified' : 'accessed'} date must be between 1980 and 2107`), { status: 400 });
+    }
+    options[k] = Math.round(v);
+  }
+  if (typeof body.readonly === 'boolean') options.readonly = body.readonly;
+  if (!Object.keys(options).length) throw Object.assign(new Error('nothing to change'), { status: 400 });
+  const op = await ops.submit({ kind: 'attrs', sources, dest: null, options });
   return { accepted: true, op };
+});
+
+// --- what a file is, from its first bytes ------------------------------------
+route('GET', '/api/filetype', async (q) => {
+  const p = safe(q.path);
+  const st = await fsp.stat(p);
+  if (st.isDirectory()) return { id: 'folder', label: 'Folder', agrees: null };
+  const buf = Buffer.alloc(Math.min(SNIFF_BYTES, st.size));
+  if (buf.length) {
+    const fh = await fsp.open(p, 'r');
+    try {
+      await fh.read(buf, 0, buf.length, 0);
+    } finally {
+      await fh.close();
+    }
+  }
+  return detectType(buf, path.basename(p));
 });
 
 // --- bulk rename + redo ---------------------------------------------------------
