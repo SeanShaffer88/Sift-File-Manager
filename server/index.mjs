@@ -37,6 +37,7 @@ import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
 import { compareFolders, planSync } from './lib/foldercompare.mjs';
 import { checkPassword, decryptedName, ENC_EXT } from './lib/crypt.mjs';
+import { machine, drives, findCleanup } from './lib/system.mjs';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -1309,6 +1310,36 @@ route('POST', '/api/decrypt', async (q, req) => {
   if (fs.existsSync(target)) throw Object.assign(new Error(`${name.name} already exists: choose another name, or move it away first`), { status: 409 });
   const op = await ops.submit({ kind: 'decrypt', sources: [src], dest: null, options: { target }, secret: String(body.password ?? '') });
   return { accepted: true, op, made: op.status === 'done' ? [rel(target)] : [] };
+});
+
+// --- system, drives, cleanup ----------------------------------------------------
+// Group 5 of the plan to replace OneCommander offline (system.mjs).
+route('GET', '/api/system', async () => {
+  const [drv, trash] = await Promise.all([drives({ root: ROOT }), ops.trashInfo().catch(() => null)]);
+  return { machine: machine(), drives: drv, root: { path: ROOT, label: path.basename(ROOT) }, recycle: trash };
+});
+
+// Defragmenting and trimming are Windows' own job: Sift opens its tool for
+// it and does nothing to a drive itself.
+route('POST', '/api/system/optimize-drives', async () => {
+  if (process.platform !== 'win32') throw Object.assign(new Error('Optimize Drives is a Windows tool; this system looks after its drives itself'), { status: 400 });
+  const r = await launchProgram({ kind: 'program', program: 'dfrgui.exe', args: [], cwd: null });
+  return { launched: true, ...r };
+});
+
+// What could go, inside Sift's root only. Nothing is removed here: the page
+// sends what a person ticks to the ordinary delete, into the recycle area.
+route('GET', '/api/cleanup', async (q) => {
+  const largeMb = Math.max(1, Number(q.large_mb) || 100);
+  const days = Math.max(1, Number(q.older_days) || 365);
+  const t0 = performance.now();
+  const r = await findCleanup(ROOT, { largeBytes: largeMb * 1024 * 1024, olderThanMs: days * 86400e3, skip: tagSyncSkip() });
+  return {
+    items: r.items.map((i) => ({ ...i, path: undefined, rel: rel(i.path) })),
+    scanned: r.scanned,
+    truncated: r.truncated,
+    took_ms: round(performance.now() - t0),
+  };
 });
 
 // --- duplicate in place ------------------------------------------------------

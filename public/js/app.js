@@ -27,6 +27,8 @@ const COMMANDS = [
   { id: 'toggle-tree', label: 'Toggle folder tree', keys: 'Ctrl B', icon: 'tree' },
   { id: 'search-folder', label: 'Filter this folder', keys: 'Ctrl F', icon: 'filter' },
   { id: 'compare-folders', label: 'Compare and sync folders…', keys: '', icon: 'panes' },
+  { id: 'system-info', label: 'System and drives', keys: '', icon: 'cpu' },
+  { id: 'disk-cleanup', label: 'Disk cleanup…', keys: '', icon: 'trash' },
   { id: 'search-all', label: 'Search all indexed files', keys: 'Ctrl Shift F', icon: 'search' },
   { id: 'pin-folder', label: 'Pin / unpin current folder', keys: '', icon: 'pin' },
   { id: 'open-queue', label: 'Operation queue', keys: 'Ctrl J', icon: 'queue' },
@@ -306,6 +308,12 @@ class App {
       case 'toggle-tree':
         s.toggleTree();
         this.applyLayoutClasses();
+        break;
+      case 'system-info':
+        this.systemDialog();
+        break;
+      case 'disk-cleanup':
+        this.cleanupDialog();
         break;
       case 'compare-folders': {
         const right = s.layout === 'dual' && s.rightPane?.rel ? s.rightPane.rel : null;
@@ -871,6 +879,116 @@ class App {
       ],
     });
     sheet.querySelector('#cr-pw').focus();
+  }
+
+  /** The machine and its drives, read again every two seconds while open. */
+  async systemDialog() {
+    const bar = (part, whole, warn = 0.9) => {
+      const f = whole > 0 ? Math.max(0, Math.min(1, part / whole)) : 0;
+      return `<div style="height:8px;border-radius:4px;background:var(--surf-3);overflow:hidden"><div style="height:100%;width:${(f * 100).toFixed(1)}%;background:${f >= warn ? 'var(--danger)' : 'var(--accent)'}"></div></div>`;
+    };
+    const hours = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
+    const paint = (h, d) => {
+      const m = d.machine;
+      const used = m.memory.total - m.memory.free;
+      h.querySelector('#sys-body').innerHTML = `
+        <div class="pv-section">This machine</div>
+        <div class="hint" style="margin-bottom:8px">${escapeHtml(m.os)} · ${escapeHtml(m.arch)} · up ${hours(m.uptime_s)} · Node ${escapeHtml(m.node)}</div>
+        <div style="display:grid;grid-template-columns:120px 1fr 170px;gap:8px 12px;align-items:center">
+          <span>Processor</span>${bar(m.cpu.use ?? 0)}<span class="hint">${m.cpu.use == null ? 'measuring…' : `${Math.round(m.cpu.use * 100)}% in use`}</span>
+          <span></span><span class="hint" style="grid-column:2/4">${escapeHtml(m.cpu.model)} · ${m.cpu.count} threads</span>
+          <span>Memory</span>${bar(used, m.memory.total)}<span class="hint">${fmtSize(used)} of ${fmtSize(m.memory.total)}</span>
+          <span>Sift itself</span><span class="hint" style="grid-column:2/4">${fmtSize(m.sift.rss)} in memory · running ${hours(m.sift.uptime_s)}</span>
+        </div>
+        <div class="pv-section" style="margin-top:14px">Drives</div>
+        <div style="display:grid;grid-template-columns:120px 1fr 210px;gap:8px 12px;align-items:center">
+          ${d.drives.map((v) => `<span>${escapeHtml(v.name)}${v.holds_root ? ' <span class="hint">(Sift\'s root)</span>' : ''}</span>${bar(v.total - v.free, v.total)}<span class="hint">${fmtSize(v.free)} free of ${fmtSize(v.total)}</span>`).join('') || '<span class="hint">No drives answered.</span>'}
+        </div>
+        ${d.recycle ? `<div class="hint" style="margin-top:12px">Sift's recycle area holds ${fmtSize(d.recycle.bytes || 0)} in ${(d.recycle.files || 0).toLocaleString()} file(s).</div>` : ''}`;
+    };
+    const win = this.bootstrap?.platform === 'win32' || /win/i.test(navigator.platform || '');
+    const sheet = this.sheet({
+      title: 'System and drives',
+      sub: 'Read from this machine by Sift. Nothing is sent anywhere.',
+      body: '<div id="sys-body"><div class="hint">Reading…</div></div>',
+      wide: true,
+      foot: [
+        ...(win ? [{ label: 'Optimize Drives (Windows)', keepOpen: true, action: () => this.optimizeDrives() }] : []),
+        { label: 'Disk cleanup…', action: () => this.cleanupDialog() },
+        { spacer: true },
+        { label: 'Close', primary: true },
+      ],
+    });
+    const tick = async () => {
+      if (!sheet.isConnected) return;
+      try {
+        paint(sheet, await this.api('/api/system'));
+      } catch (e) {
+        sheet.querySelector('#sys-body').textContent = e.message;
+      }
+      if (sheet.isConnected) setTimeout(tick, 2000);
+    };
+    tick();
+  }
+
+  async optimizeDrives() {
+    try {
+      await this.api('/api/system/optimize-drives', { method: 'POST', body: {} });
+      this.toast('ok', 'Optimize Drives opened', "Windows' own tool. Sift does nothing to a drive itself.");
+    } catch (e) {
+      this.toast('err', 'Not opened', e.message);
+    }
+  }
+
+  /** What could go from Sift's root, ticked by a person, then to the recycle area. */
+  async cleanupDialog() {
+    const KIND = { leftover: 'Left behind by programs', 'empty-folder': 'Empty folders', 'large-old': 'Large, and not changed for a long time' };
+    const sheet = this.sheet({
+      title: 'Disk cleanup',
+      sub: 'Inside the folder Sift manages. Nothing is removed until you choose; what you choose goes to the recycle area and can be undone.',
+      body: `
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+          <label>Large means over <input class="input" id="cl-mb" type="number" min="1" value="100" style="width:80px;display:inline-block" /> MB</label>
+          <label>not changed for <input class="input" id="cl-days" type="number" min="1" value="365" style="width:80px;display:inline-block" /> days</label>
+          <button class="btn small" id="cl-go">Look again</button>
+          <span class="hint" id="cl-sum" aria-live="polite"></span>
+        </div>
+        <div id="cl-list" style="max-height:50vh;overflow:auto"></div>`,
+      wide: true,
+      foot: [{ spacer: true }, { label: 'Close', ghost: true }, { label: 'Send the ticked to the recycle area', primary: true, keepOpen: true, action: (h) => send(h) }],
+    });
+    let found = [];
+    const look = async () => {
+      const sum = sheet.querySelector('#cl-sum');
+      sum.textContent = 'looking…';
+      try {
+        const r = await this.api(`/api/cleanup?large_mb=${encodeURIComponent(sheet.querySelector('#cl-mb').value)}&older_days=${encodeURIComponent(sheet.querySelector('#cl-days').value)}`);
+        found = r.items;
+        const bytes = found.reduce((a, i) => a + (i.size || 0), 0);
+        sum.textContent = `${found.length} found, ${fmtSize(bytes)} · ${r.scanned.toLocaleString()} looked at in ${r.took_ms} ms${r.truncated ? ' · stopped early' : ''}`;
+      } catch (e) {
+        sum.textContent = e.message;
+        found = [];
+      }
+      const groups = Object.keys(KIND).map((k) => [k, found.filter((i) => i.kind === k)]).filter(([, l]) => l.length);
+      sheet.querySelector('#cl-list').innerHTML = groups.length
+        ? groups
+            .map(([k, list]) => `<div class="pv-section">${KIND[k]} (${list.length})</div>${list
+              .map((i) => `<label style="display:grid;grid-template-columns:22px 1fr 90px;gap:8px;padding:3px 4px;align-items:center;font-size:12px">
+                <input type="checkbox" class="cl-tick" data-rel="${escapeHtml(i.rel)}" ${k === 'large-old' ? '' : 'checked'} />
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(i.why)}">${escapeHtml(i.rel)} <span class="hint">— ${escapeHtml(i.why)}</span></span>
+                <span class="hint" style="text-align:right">${i.size ? fmtSize(i.size) : ''}</span></label>`)
+              .join('')}`)
+            .join('')
+        : '<div class="hint" style="padding:12px">Nothing to clear.</div>';
+    };
+    const send = async (h) => {
+      const paths = [...h.querySelectorAll('.cl-tick:checked')].map((x) => x.dataset.rel);
+      if (!paths.length) return this.toast('info', 'Nothing ticked', 'Tick what should go first.');
+      await this.deletePaths(paths);
+    };
+    sheet.querySelector('#cl-go').addEventListener('click', look);
+    look();
   }
 
   /** SHA-256 at once, the others on asking, and a pasted sum checked. */
@@ -2238,6 +2356,16 @@ class App {
       const idx = items.push({ kind: 'path', rel: r.path, is_dir: r.is_dir, label: r.path, hint: r.is_dir ? 'folder' : 'file' }) - 1;
       groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--accent)">${r.is_dir ? icons.folder : icons.file}</span><div class="pi-main"><div class="pi-label">Open ${escapeHtml(r.path)}</div><div class="pi-hint">${r.is_dir ? 'folder' : 'file'}</div></div></div>`);
     }
+    // The server knows a few commands; the page knows them all. Every word
+    // typed must be in the label, so "sync folders" finds "Compare and sync
+    // folders…".
+    const words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const local = words.length
+      ? COMMANDS.filter((c) => words.every((w) => c.label.toLowerCase().includes(w))).map((c) => ({ id: c.id, label: c.label, hint: c.keys, icon: c.icon }))
+      : [];
+    const actions = [...(r.actions || [])];
+    for (const c of local) if (!actions.some((a) => a.id === c.id)) actions.push(c);
+    r = { ...r, actions: actions.slice(0, 8) };
     if (r.actions?.length) {
       groupsHtml.push(`<div class="pal-group">Commands</div>`);
       for (const a of r.actions) {
@@ -2739,7 +2867,9 @@ class App {
         if (f.keepOpen) await f.action?.(sheet);
         else {
           const r = await f.action?.(sheet);
-          if (r !== false) this.closeOverlay();
+          // Only this sheet: an action that opened another (Disk cleanup…
+          // from System and drives) must not have it closed under it.
+          if (r !== false && this.overlay === ov) this.closeOverlay();
         }
       });
       footEl?.appendChild(b);

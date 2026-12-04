@@ -142,6 +142,8 @@ test('a sync replaces through the recycle area, and undo puts both sides back', 
   assert.equal(fs.readFileSync(path.join(R, 'changed.txt'), 'utf8'), 'new words');
   assert.ok(fs.existsSync(path.join(R, 'dir/deep/a.txt')));
   assert.ok(!fs.existsSync(path.join(R, 'only-right.txt')), 'the extra went to the recycle area');
+  const trash = await call('GET', '/api/trash');
+  assert.equal(trash.json.files, 2, 'the recycle area counts what the sync sent it: the extra, and the replaced file');
   const again = await post('/api/compare-folders', { left: '/L', right: '/R' });
   assert.deepEqual([again.json.counts.left, again.json.counts.right, again.json.counts.different], [0, 0, 0], 'the folders agree');
   const undo = await post(`/api/undo/${run.json.op.id}`);

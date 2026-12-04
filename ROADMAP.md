@@ -184,12 +184,19 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - The password is in the request's body only. It is not in the
      operation's record, the history, the live list or the database, and a
      test reads all four for it.
-5. *System and drives.* The machine's processor, memory and drives, and each
-   drive's free space, from Node's own `os` and `statfs`; live use of
-   processor and memory. Disk cleanup that finds what can go (temporary
-   files, the recycle area, large old files) and sends it to the recycle
-   area after showing it. Defragmenting is the system's own job: Sift opens
-   Windows' *Optimize Drives* and does not do it itself.
+5. *System and drives.* **Built, on a branch, not released.**
+   - *System and drives* (palette): the processor and its use, memory, how
+     long the machine has been up, what Sift itself takes, and every drive
+     with its free space, read again every two seconds while open, from
+     Node's own `os` and `statfs`.
+   - *Disk cleanup…*: what programs leave behind (`.tmp`, Office and
+     LibreOffice lock files, `Thumbs.db`, `.DS_Store`, unfinished
+     downloads), empty folders, and large files not changed for a long time,
+     with the size and age chosen. Inside Sift's root only. Nothing goes
+     until it is ticked, and then to the recycle area, with undo.
+   - Defragmenting is the system's own job: on Windows the panel opens
+     *Optimize Drives*, and Sift does nothing to a drive itself. Not pressed
+     in a test: it opens a window on the desktop.
 6. *Themes and layout, further.* A theme saved and shared as a file, and the
    panes and density kept with it.
 7. *Scripts and batches.* A command run over a selection, with `{path}` and
