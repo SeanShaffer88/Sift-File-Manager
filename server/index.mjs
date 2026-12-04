@@ -39,6 +39,8 @@ import { compareFolders, planSync } from './lib/foldercompare.mjs';
 import { checkPassword, decryptedName, ENC_EXT } from './lib/crypt.mjs';
 import { machine, drives, findCleanup } from './lib/system.mjs';
 import { loadToken, hasToken, sameToken, tokenCookie, signInPage, takeLock } from './lib/auth.mjs';
+import { ScriptRunner, PLACEHOLDERS, expandTemplate, checkSchedule, nextDue } from './lib/scripts.mjs';
+import { randomUUID } from 'node:crypto';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -1345,6 +1347,152 @@ route('GET', '/api/cleanup', async (q) => {
   };
 });
 
+// --- scripts, batches, schedules -------------------------------------------------
+// Group 7 of the plan to replace OneCommander offline (scripts.mjs). Behind
+// the token, like every route: until the API answered only its owner, this
+// would have let any program on the machine run anything.
+const scriptRunner = new ScriptRunner({ root: ROOT });
+
+const savedScripts = () => (Array.isArray(getSetting(db, 'scripts', [])) ? getSetting(db, 'scripts', []) : []);
+const savedSchedules = () => (Array.isArray(getSetting(db, 'schedules', [])) ? getSetting(db, 'schedules', []) : []);
+
+function publicRun(r) {
+  return r && {
+    id: r.id,
+    label: r.label,
+    source: r.source,
+    started: r.started,
+    ended: r.ended,
+    status: r.status,
+    total: r.total,
+    done: r.results.length,
+    results: r.results.map((x) => ({ rel: x.rel, code: x.code, out: x.out, err: x.err, ms: x.ms, timed_out: x.timedOut, cut: x.cut })),
+  };
+}
+
+route('GET', '/api/scripts', async () => ({
+  scripts: savedScripts(),
+  schedules: savedSchedules(),
+  runs: scriptRunner.runs.map((r) => ({ ...publicRun(r), results: undefined })),
+  placeholders: Object.fromEntries(Object.entries(PLACEHOLDERS).map(([k, v]) => [k, v.says])),
+  busy: scriptRunner.busy,
+}));
+
+route('POST', '/api/scripts', async (q, req) => {
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) throw Object.assign(new Error('a script needs a name'), { status: 400 });
+  expandTemplate(body.command); // refuses an empty command or an unknown {placeholder}
+  const list = savedScripts();
+  const id = body.id && list.some((s) => s.id === body.id) ? body.id : randomUUID();
+  const next = [...list.filter((s) => s.id !== id), { id, name, command: String(body.command) }].sort((a, b) => a.name.localeCompare(b.name));
+  setSetting(db, 'scripts', next);
+  return { scripts: next, id };
+});
+
+route('DELETE', '/api/scripts/:id', async (q) => {
+  const next = savedScripts().filter((s) => s.id !== q.id);
+  setSetting(db, 'scripts', next);
+  // A schedule of a script that is gone has nothing to run.
+  setSetting(db, 'schedules', savedSchedules().filter((s) => s.script_id !== q.id));
+  return { scripts: next };
+});
+
+route('POST', '/api/scripts/run', async (q, req) => {
+  const body = await readBody(req);
+  const script = body.script_id ? savedScripts().find((s) => s.id === body.script_id) : null;
+  if (body.script_id && !script) throw Object.assign(new Error('no such script'), { status: 404 });
+  const template = script ? script.command : String(body.command || '');
+  const paths = Array.isArray(body.paths) ? body.paths.map(safe) : [];
+  for (const p of paths) {
+    if (!(await fsp.stat(p).catch(() => null))) throw Object.assign(new Error(`${rel(p)} is not there`), { status: 400 });
+  }
+  const cwd = body.folder ? safe(body.folder) : null;
+  const run = scriptRunner.start({ template, paths, cwd, label: script?.name || null, source: 'manual' });
+  return publicRun(run);
+});
+
+route('GET', '/api/scripts/runs/:id', async (q) => {
+  const r = scriptRunner.get(q.id);
+  if (!r) throw Object.assign(new Error('no such run (only the last 20 are kept, while Sift runs)'), { status: 404 });
+  return publicRun(r);
+});
+
+route('POST', '/api/scripts/stop', async () => ({ stopped: scriptRunner.stop() }));
+
+route('POST', '/api/schedules', async (q, req) => {
+  const body = await readBody(req);
+  const script = savedScripts().find((s) => s.id === body.script_id);
+  if (!script) throw Object.assign(new Error('choose a saved script to schedule'), { status: 400 });
+  const when = checkSchedule(body);
+  if (!when.ok) throw Object.assign(new Error(when.error), { status: 400 });
+  // Run once in a folder: only {dir} means anything there.
+  const { used } = expandTemplate(script.command);
+  if (used.some((k) => k !== 'dir')) throw Object.assign(new Error(`a scheduled script runs once in its folder, so it can use {dir} only; "${script.name}" uses ${used.map((k) => `{${k}}`).join(' ')}`), { status: 400 });
+  const folder = safe(body.folder || '/');
+  const list = savedSchedules();
+  const id = body.id && list.some((s) => s.id === body.id) ? body.id : randomUUID();
+  const old = list.find((s) => s.id === id);
+  const entry = { id, script_id: script.id, folder: rel(folder), every_minutes: when.every_minutes, daily_at: when.daily_at, enabled: body.enabled !== false, last_run: old?.last_run ?? null, last_status: old?.last_status ?? null };
+  setSetting(db, 'schedules', [...list.filter((s) => s.id !== id), entry]);
+  return { schedules: savedSchedules() };
+});
+
+route('DELETE', '/api/schedules/:id', async (q) => {
+  setSetting(db, 'schedules', savedSchedules().filter((s) => s.id !== q.id));
+  return { schedules: savedSchedules() };
+});
+
+// Twice a minute, while Sift runs: a schedule that is due runs, when no other
+// batch is running; one that waited runs at the next look. Nothing runs while
+// Sift is not running, and the page says so.
+let scheduleTimer = null;
+const scheduleRuns = new Map(); // schedule id -> run id
+function scheduleTick(now = Date.now()) {
+  const list = savedSchedules();
+  let changed = false;
+  for (const s of list) {
+    const runId = scheduleRuns.get(s.id);
+    const done = runId && scriptRunner.get(runId);
+    if (done && done.status !== 'running') {
+      s.last_status = done.status;
+      scheduleRuns.delete(s.id);
+      changed = true;
+    }
+    if (!s.enabled || scriptRunner.busy || scheduleRuns.has(s.id)) continue;
+    if (now < nextDue(s, s.last_run, now)) continue;
+    const script = savedScripts().find((x) => x.id === s.script_id);
+    if (!script) continue;
+    try {
+      const run = scriptRunner.start({ template: script.command, cwd: safe(s.folder), label: `${script.name} (scheduled)`, source: 'schedule' });
+      scheduleRuns.set(s.id, run.id);
+      s.last_run = now;
+      s.last_status = 'running';
+    } catch (e) {
+      s.last_run = now;
+      s.last_status = `not run: ${e.message}`;
+    }
+    changed = true;
+  }
+  if (changed) setSetting(db, 'schedules', list);
+}
+function startScheduler() {
+  if (scheduleTimer) return;
+  scheduleTimer = setInterval(() => {
+    try {
+      scheduleTick();
+    } catch (e) {
+      pushLog(`schedules: ${e.message}`);
+    }
+  }, 30_000);
+  scheduleTimer.unref?.();
+}
+function stopScheduler() {
+  clearInterval(scheduleTimer);
+  scheduleTimer = null;
+  scriptRunner.stop();
+}
+
 // --- duplicate in place ------------------------------------------------------
 // A copy beside each original, named "name (2).ext", then (3) and on: the
 // first name that is free. Undone like a copy; nothing is ever replaced.
@@ -1747,6 +1895,7 @@ export async function startServer() {
     await ops.init();
     watcher.start();
     startTagSync();
+    startScheduler();
   } catch (e) {
     server.close();
     throw e;
@@ -1759,6 +1908,7 @@ export async function startServer() {
   // up as a test run that passes and then never exits.
   server.shutdown = async () => {
     term.kill();
+    stopScheduler();
     try {
       watcher.stopAll();
     } catch {
@@ -1902,4 +2052,4 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
     });
 }
 
-export { ops, db, scanPool, searchPool };
+export { ops, db, scanPool, searchPool, scheduleTick, scriptRunner };

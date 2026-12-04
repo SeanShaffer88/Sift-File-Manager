@@ -28,6 +28,7 @@ const COMMANDS = [
   { id: 'search-folder', label: 'Filter this folder', keys: 'Ctrl F', icon: 'filter' },
   { id: 'compare-folders', label: 'Compare and sync folders…', keys: '', icon: 'panes' },
   { id: 'system-info', label: 'System and drives', keys: '', icon: 'cpu' },
+  { id: 'scripts', label: 'Scripts, batches and schedules…', keys: '', icon: 'code' },
   { id: 'disk-cleanup', label: 'Disk cleanup…', keys: '', icon: 'trash' },
   { id: 'search-all', label: 'Search all indexed files', keys: 'Ctrl Shift F', icon: 'search' },
   { id: 'pin-folder', label: 'Pin / unpin current folder', keys: '', icon: 'pin' },
@@ -308,6 +309,9 @@ class App {
       case 'toggle-tree':
         s.toggleTree();
         this.applyLayoutClasses();
+        break;
+      case 'scripts':
+        this.scriptsDialog(this.selectedPaths());
         break;
       case 'system-info':
         this.systemDialog();
@@ -879,6 +883,139 @@ class App {
       ],
     });
     sheet.querySelector('#cr-pw').focus();
+  }
+
+  /**
+   * A command over the selection, or once in this folder; scripts saved by
+   * name; and schedules. A file's name reaches the command as a quoted
+   * variable, never as text the shell reads.
+   */
+  async scriptsDialog(paths = []) {
+    const tab = this.shell.activeTab();
+    const here = tab?.rel || '/';
+    let data;
+    try {
+      data = await this.api('/api/scripts');
+    } catch (e) {
+      return this.toast('err', 'Scripts', e.message);
+    }
+    const names = paths.map((p) => p.split(/[\\/]/).pop());
+    const ph = Object.entries(data.placeholders).map(([k, v]) => `<code>{${k}}</code> ${escapeHtml(v)}`).join(' · ');
+    const when = (s) => (s.every_minutes ? `every ${s.every_minutes} min` : `daily at ${s.daily_at}`);
+    const body = `
+      <div class="field"><label>Command — run by this machine's shell, as you</label>
+        <input class="input" id="sc-cmd" spellcheck="false" style="font-family:var(--mono)" placeholder='e.g.  copy {path} "{dir}\\backup"' /></div>
+      <div class="hint" style="margin:-4px 0 8px;font-size:11.5px">${ph}. Each becomes a quoted variable, so no file name can become part of the command.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        ${paths.length ? `<button class="btn small primary" id="sc-run-sel">Run on ${paths.length === 1 ? escapeHtml(names[0]) : `the ${paths.length} selected`}</button>` : ''}
+        <button class="btn small" id="sc-run-here">Run once in ${escapeHtml(here)}</button>
+        <button class="btn small ghost" id="sc-save">Save as a script…</button>
+        <span class="hint" id="sc-msg" aria-live="polite"></span>
+      </div>
+      <div class="pv-section">Saved scripts</div>
+      <div id="sc-list" style="margin-bottom:12px">${
+        data.scripts.length
+          ? data.scripts.map((s) => `<div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:3px 0">
+              <div><b>${escapeHtml(s.name)}</b> <code style="font-size:11px">${escapeHtml(s.command)}</code></div>
+              <div style="display:flex;gap:6px"><button class="btn small ghost" data-use="${s.id}">Use</button><button class="btn small ghost" data-del="${s.id}">Delete</button></div></div>`).join('')
+          : '<div class="hint">None yet. Type a command above and save it.</div>'
+      }</div>
+      <div class="pv-section">Schedules — they run only while Sift is running</div>
+      <div id="sc-sched">${
+        data.schedules.length
+          ? data.schedules.map((s) => {
+              const sc = data.scripts.find((x) => x.id === s.script_id);
+              return `<div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:3px 0">
+                <div><b>${escapeHtml(sc?.name || '?')}</b> in ${escapeHtml(s.folder)}, ${escapeHtml(when(s))}${s.enabled ? '' : ' (off)'}<span class="hint"> · ${s.last_run ? `last ${fmtDate(s.last_run)}: ${escapeHtml(s.last_status || '')}` : 'not run yet'}</span></div>
+                <button class="btn small ghost" data-unsched="${s.id}">Remove</button></div>`;
+            }).join('')
+          : '<div class="hint">None.</div>'
+      }</div>
+      ${data.scripts.length
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+            <select class="input" id="sc-s-script" style="width:auto">${data.scripts.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select>
+            <span>in ${escapeHtml(here)},</span>
+            <select class="input" id="sc-s-kind" style="width:auto"><option value="every">every</option><option value="daily">daily at</option></select>
+            <input class="input" id="sc-s-val" style="width:90px" value="60" aria-label="Minutes, or a time like 07:30" />
+            <span class="hint" id="sc-s-unit">minutes</span>
+            <button class="btn small" id="sc-s-add">Schedule it</button></div>`
+        : ''}
+      <div class="pv-section" style="margin-top:12px">Output</div>
+      <div id="sc-out" class="mono" style="font-size:11.5px;max-height:30vh;overflow:auto;white-space:pre-wrap;background:var(--surf-1);border:1px solid var(--stroke-soft);border-radius:8px;padding:8px">${data.busy ? 'A batch is running.' : 'Nothing run yet.'}</div>`;
+    const sheet = this.sheet({
+      title: 'Scripts and batches',
+      sub: 'Commands run on this machine, in folders inside the root, one batch at a time, five minutes at most for each file.',
+      body,
+      wide: true,
+      foot: [{ label: 'Stop the batch', danger: true, keepOpen: true, action: () => this.api('/api/scripts/stop', { method: 'POST', body: {} }) }, { spacer: true }, { label: 'Close', primary: true }],
+    });
+    const msg = sheet.querySelector('#sc-msg');
+    const cmd = sheet.querySelector('#sc-cmd');
+    const show = async (run) => {
+      const out = sheet.querySelector('#sc-out');
+      for (;;) {
+        if (!sheet.isConnected) return;
+        out.textContent = `${run.label} — ${run.status}, ${run.done} of ${run.total}\n\n${run.results
+          .map((r) => `${r.rel ? `▸ ${r.rel}` : '▸ in the folder'}  (exit ${r.code}${r.timed_out ? ', stopped after five minutes' : ''}, ${r.ms} ms)\n${r.out}${r.err ? `\n${r.err}` : ''}${r.cut ? '\n… (more output was cut)' : ''}`)
+          .join('\n')}`;
+        if (run.status !== 'running') break;
+        await new Promise((res) => setTimeout(res, 400));
+        run = await this.api(`/api/scripts/runs/${run.id}`).catch(() => ({ ...run, status: 'unknown' }));
+      }
+      if (run.status === 'done' || run.status === 'failed') this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+    };
+    const start = async (body) => {
+      msg.textContent = '';
+      try {
+        show(await this.api('/api/scripts/run', { method: 'POST', body }));
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.style.color = 'var(--danger)';
+      }
+    };
+    sheet.querySelector('#sc-run-sel')?.addEventListener('click', () => start({ command: cmd.value, paths }));
+    sheet.querySelector('#sc-run-here').addEventListener('click', () => start({ command: cmd.value, folder: here }));
+    sheet.querySelector('#sc-save').addEventListener('click', async () => {
+      const name = await this.prompt({ title: 'Save the command as a script', label: 'Name', value: '', confirm: 'Save' });
+      if (!name) return this.scriptsDialog(paths);
+      try {
+        await this.api('/api/scripts', { method: 'POST', body: { name, command: cmd.value } });
+        this.toast('ok', 'Script saved', name);
+      } catch (e) {
+        this.toast('err', 'Not saved', e.message);
+      }
+      this.scriptsDialog(paths);
+    });
+    sheet.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => {
+      cmd.value = data.scripts.find((s) => s.id === b.dataset.use)?.command || '';
+      cmd.focus();
+    }));
+    sheet.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      await this.api(`/api/scripts/${b.dataset.del}`, { method: 'DELETE' }).catch((e) => this.toast('err', 'Not deleted', e.message));
+      this.scriptsDialog(paths);
+    }));
+    sheet.querySelectorAll('[data-unsched]').forEach((b) => b.addEventListener('click', async () => {
+      await this.api(`/api/schedules/${b.dataset.unsched}`, { method: 'DELETE' }).catch((e) => this.toast('err', 'Not removed', e.message));
+      this.scriptsDialog(paths);
+    }));
+    const kind = sheet.querySelector('#sc-s-kind');
+    kind?.addEventListener('change', () => {
+      sheet.querySelector('#sc-s-unit').textContent = kind.value === 'every' ? 'minutes' : '';
+      sheet.querySelector('#sc-s-val').value = kind.value === 'every' ? '60' : '07:30';
+    });
+    sheet.querySelector('#sc-s-add')?.addEventListener('click', async () => {
+      const v = sheet.querySelector('#sc-s-val').value.trim();
+      const body = { script_id: sheet.querySelector('#sc-s-script').value, folder: here, ...(kind.value === 'every' ? { every_minutes: Number(v) } : { daily_at: v }) };
+      try {
+        await this.api('/api/schedules', { method: 'POST', body });
+        this.toast('ok', 'Scheduled', 'It runs while Sift is running.');
+        this.scriptsDialog(paths);
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.style.color = 'var(--danger)';
+      }
+    });
+    cmd.focus();
   }
 
   /** The machine and its drives, read again every two seconds while open. */
@@ -2560,6 +2697,7 @@ class App {
       { label: 'Copy path', icon: 'copy', run: () => this.copyText(path) },
       { label: paths.length > 1 ? `Duplicate ${paths.length} items` : 'Duplicate', icon: 'copy', keys: 'Ctrl D', run: () => this.duplicatePaths(paths) },
       { label: 'Dates and read-only…', icon: 'clock', run: () => this.attrsDialog(paths) },
+      { label: paths.length > 1 ? `Run a command on ${paths.length} items…` : 'Run a command on it…', icon: 'code', run: () => this.scriptsDialog(paths) },
       ...(!row.dir && paths.length === 1
         ? [
             { label: 'Checksums…', icon: 'shield', run: () => this.checksumDialog(path) },
