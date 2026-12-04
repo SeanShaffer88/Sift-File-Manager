@@ -115,33 +115,49 @@ test('all of it or none of it, and a change inside another is a part of that one
 // of its own, another commit. The moment matters. A writer that never lets go
 // starves everything else, which is a different fault from the one here, and
 // not one the indexer has.
+// Commits until told to stop, and counts its commits where the test can see
+// them while it runs: shared[0] is "stop", shared[1] the number of commits.
 const WRITER = `
 const { workerData, parentPort } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync(workerData.file);
 db.exec('PRAGMA busy_timeout = 8000');
 const put = db.prepare("INSERT INTO setting(key, value) VALUES('indexer', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+const shared = new Int32Array(workerData.shared);
 const nap = new Int32Array(new SharedArrayBuffer(4));
-let commits = 0;
 parentPort.postMessage('writing');
-const until = Date.now() + workerData.ms;
-while (Date.now() < until) {
+// The deadline is a backstop, far past what the test waits for.
+while (Atomics.load(shared, 0) === 0 && Date.now() < workerData.until) {
   db.exec('BEGIN IMMEDIATE');
-  put.run(String(commits));
+  put.run(String(Atomics.load(shared, 1)));
   db.exec('COMMIT');
-  commits++;
+  Atomics.add(shared, 1, 1);
   Atomics.wait(nap, 0, 0, 1);
 }
 db.close();
-parentPort.postMessage(commits);
 `;
 
 test('a change that reads and then writes goes through while another connection keeps committing', async (t) => {
+  // The writer is told to stop however the test ends, and before the scratch
+  // folder is removed: a test that failed used to leave it committing, and
+  // the folder it held open could not be removed on Windows.
+  const shared = new Int32Array(new SharedArrayBuffer(8));
+  const stop = () => Atomics.store(shared, 0, 1);
+  let stopped = Promise.resolve();
+  t.after(async () => {
+    stop();
+    await stopped;
+  });
   const { file, open } = scratch(t);
   const db = open();
   setSetting(db, 'count', 0);
-  const writer = new Worker(WRITER, { eval: true, workerData: { file, ms: 1500 } });
-  t.after(() => writer.terminate());
+  // Until 1.8.0 this ran for a fixed time and then asked for 20 commits from
+  // the other connection. On a busy machine it made 19, and the test failed
+  // while the code was right. It now goes on until both sides have done
+  // enough, which is what it needs to prove anything, up to a ceiling.
+  const ENOUGH = 20;
+  const writer = new Worker(WRITER, { eval: true, workerData: { file, shared: shared.buffer, until: Date.now() + 60000 } });
+  stopped = once(writer, 'exit');
   const [first] = await once(writer, 'message');
   assert.equal(first, 'writing');
 
@@ -149,7 +165,10 @@ test('a change that reads and then writes goes through while another connection 
   // it. Begun with a savepoint, one of these in every few dozen was refused.
   let changes = 0;
   const t0 = Date.now();
-  while (Date.now() - t0 < 1200) {
+  // At least as long as before (the old fault showed in one change in a few
+  // dozen), and then on, while either side has not done enough yet.
+  const busy = () => Date.now() - t0 < 1200 || changes < ENOUGH || Atomics.load(shared, 1) < ENOUGH;
+  while (busy() && Date.now() - t0 < 30000) {
     atomically(db, 'sift_test', () => {
       const seen = getSetting(db, 'count');
       setSetting(db, 'count', seen + 1);
@@ -158,9 +177,13 @@ test('a change that reads and then writes goes through while another connection 
     rekeyPaths(db, changes % 2 ? '/b' : '/a', changes % 2 ? '/a' : '/b');
     changes++;
   }
-  const [commits] = await once(writer, 'message');
+  // Counted before the writer is stopped: these are commits made while this
+  // connection was making its changes.
+  const commits = Atomics.load(shared, 1);
+  stop();
+  await stopped;
   assert.equal(getSetting(db, 'count'), changes, 'every one of them was made, once');
   // Both really were writing at the same time, or this proved nothing.
-  assert.ok(changes >= 20, `${changes} changes were made`);
-  assert.ok(commits >= 20, `the other connection committed ${commits} times`);
+  assert.ok(changes >= ENOUGH, `${changes} changes were made`);
+  assert.ok(commits >= ENOUGH, `the other connection committed ${commits} times`);
 });

@@ -14,6 +14,11 @@ import { activeEncoder, encoderFloor } from './embed.mjs';
 import { normKey } from './db.mjs';
 import path from 'node:path';
 
+// The folder separator as a LIKE pattern spells it (ESCAPE '\'). Keys are
+// normalised paths, so on Windows the separator is a backslash, which must
+// be escaped; a pattern spelt with '/' matched nothing below a folder there.
+const SEP_LIKE = path.sep.replace(/[%_\\]/g, '\\$&');
+
 const RRF_K = 60;
 // The cosine treated as a confident semantic match comes from the encoder, not
 // from here: it is a property of the encoder, not of the corpus (see
@@ -175,7 +180,7 @@ export class SearchEngine {
       if (match) {
         const esc = folder ? folder.replace(/[%_\\]/g, '\\$&') : null;
         // directOnly: the file's key sits under the folder with no further
-        // slash — it is in the folder, not in one of its subfolders.
+        // separator — it is in the folder, not in one of its subfolders.
         const direct = folder && o.directOnly ? ` AND i.path_key LIKE ? ESCAPE '\\' AND i.path_key NOT LIKE ? ESCAPE '\\'` : '';
         const sql = folder
           ? `SELECT f.rowid AS id, bm25(chunk_fts) AS s
@@ -184,7 +189,7 @@ export class SearchEngine {
               ORDER BY s LIMIT ?`
           : `SELECT rowid AS id, bm25(chunk_fts) AS s FROM chunk_fts WHERE chunk_fts MATCH ? ORDER BY s LIMIT ?`;
         const args = folder
-          ? [match, folder, esc + '/%', ...(o.directOnly ? [esc + '/%', esc + '/%/%'] : []), CANDIDATES]
+          ? [match, folder, esc + SEP_LIKE + '%', ...(o.directOnly ? [esc + SEP_LIKE + '%', esc + SEP_LIKE + '%' + SEP_LIKE + '%'] : []), CANDIDATES]
           : [match, CANDIDATES];
         try {
           const rows = this.db.prepare(sql).all(...args);
@@ -326,7 +331,7 @@ export class SearchEngine {
       let rows;
       try {
         rows = folder
-          ? stmt.all(folder, esc + '/%', ...(directOnly ? [esc + '/%', esc + '/%/%'] : []), SCAN_BATCH, offset)
+          ? stmt.all(folder, esc + SEP_LIKE + '%', ...(directOnly ? [esc + SEP_LIKE + '%', esc + SEP_LIKE + '%' + SEP_LIKE + '%'] : []), SCAN_BATCH, offset)
           : stmt.all(SCAN_BATCH, offset);
       } catch {
         break;

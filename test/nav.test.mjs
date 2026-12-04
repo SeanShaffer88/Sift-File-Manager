@@ -174,5 +174,6 @@ test('content search honours the folder scope directly, not just the subtree', a
   const direct = await engine.search('quarterly ledger', { rootFolder: folder, directOnly: true });
   assert.ok(direct.hits.length > 0, 'the file in the folder itself is still found');
   assert.ok(!direct.hits.some((h) => h.name === 'deep.md'), 'directOnly keeps the subfolder file out');
+  idx.close(); // its own connection: Windows cannot delete the database while it is open
   await box.cleanup();
 });

@@ -191,7 +191,9 @@ export function rowsUnder(db, under, { limit = 5000 } = {}) {
   const rows = under
     ? db
         .prepare(`${sql} WHERE e.path_key = ? OR e.path_key LIKE ? ESCAPE '\\' ORDER BY e.path LIMIT ?`)
-        .all(normKey(under), `${escapeLike(normKey(under))}${path.sep}%`, lim)
+        // The separator is escaped too: on Windows it is a backslash, the
+        // LIKE escape character, and unescaped it swallowed the '%'.
+        .all(normKey(under), `${escapeLike(normKey(under) + path.sep)}%`, lim)
     : db.prepare(`${sql} ORDER BY e.path LIMIT ?`).all(lim);
   return {
     rows: rows.map((r) => ({ path: r.path, name: r.name, is_dir: Boolean(r.is_dir) })),

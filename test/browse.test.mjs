@@ -42,12 +42,20 @@ test('git status reports changed entries and ignores non-repos', async () => {
   execFileSync('git', ['config', 'user.email', 't@t'], { cwd: dir });
   execFileSync('git', ['config', 'user.name', 't'], { cwd: dir });
   fs.writeFileSync(path.join(dir, 'tracked.txt'), 'one');
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'inner.txt'), 'one');
   execFileSync('git', ['add', '.'], { cwd: dir });
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: dir });
   fs.writeFileSync(path.join(dir, 'tracked.txt'), 'two');
+  fs.writeFileSync(path.join(dir, 'sub', 'inner.txt'), 'two');
+  // os.tmpdir() is a short 8.3 name on many Windows machines, and git answers
+  // with the long one: the folder is found in the repository all the same.
   const out = await gitStatusForFolder(dir, { ttlMs: 0 });
   assert.ok(out.repo);
   assert.equal(out.entries['tracked.txt'], ' M');
+  assert.equal(out.entries.sub, ' M', 'a folder with a change inside is dirty');
+  const inner = await gitStatusForFolder(path.join(dir, 'sub'), { ttlMs: 0 });
+  assert.equal(inner.entries['inner.txt'], ' M', 'and so is a file in a folder below the top');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
