@@ -160,10 +160,19 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
      break, a blank line, a header with each name, or nothing between them.
      A file of bytes is refused: that is what Join is for.
    - Each is an operation with undo that removes what it made.
-3. *Folder compare and sync.* Two folders side by side: only in one, only
-   in the other, different, the same. Sync copies what is chosen, one way or
-   both. What it would remove goes to the recycle area, and nothing is
-   overwritten without a copy. Every step is shown first, as the rules do.
+3. *Folder compare and sync.* **Built, on a branch, not released.**
+   - *Compare and sync folders…*, from the palette (the two panes of dual
+     pane) or a folder's menu: only left, only right, different (and which
+     side is newer), a file against a folder, and the same if asked; by size
+     and date, or by contents.
+   - Sync one way or both, with each row ticked or not; both ways, the newer
+     wins, and two that differ with neither newer are left to a person.
+   - A file that would be replaced, and what is only on the target when
+     asked, go to the recycle area first; nothing is overwritten or deleted.
+     The steps are shown before anything runs, and the whole sync is one
+     operation with undo.
+   - A file against a folder is never synced, nor what is in that folder;
+     two folders inside each other are refused.
 4. *Encryption.* A file encrypted with a password into a new file
    (AES-256-GCM, with the key from scrypt, both in Node itself), and
    decrypted the same way. The original stays until a person removes it. A

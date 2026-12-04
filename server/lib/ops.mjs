@@ -229,7 +229,7 @@ export class OperationEngine extends EventEmitter {
           spec.dest || null,
           spec.sources?.length || 1,
           JSON.stringify({ options: spec.options || {} }),
-          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs', 'split', 'join', 'merge'].includes(spec.kind) ? 1 : 0
+          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs', 'split', 'join', 'merge', 'sync'].includes(spec.kind) ? 1 : 0
         ).lastInsertRowid
     );
     const op = { id, ...spec, cancelRequested: false };
@@ -319,6 +319,7 @@ export class OperationEngine extends EventEmitter {
       if (op.kind === 'copy' || op.kind === 'duplicate') result = await this._copyMany(op);
       else if (op.kind === 'attrs') result = await this._attrs(op);
       else if (op.kind === 'split' || op.kind === 'join' || op.kind === 'merge') result = await this._pieces(op);
+      else if (op.kind === 'sync') result = await this._sync(op);
       else if (op.kind === 'move') result = await this._moveMany(op);
       else if (op.kind === 'rename') result = await this._rename(op);
       else if (op.kind === 'delete') result = await this._deleteMany(op);
@@ -432,6 +433,71 @@ export class OperationEngine extends EventEmitter {
     // What the page shows when it is done: the files made.
     this.db.prepare('UPDATE op SET detail=? WHERE id=?').run(JSON.stringify({ options: o, made }), op.id);
     return { bytes, items: made.length };
+  }
+
+  /**
+   * A folder sync (foldercompare.mjs planned it): options { left, right,
+   * steps }. A copy makes a new file; a replace sends the old one to the
+   * recycle area first and then copies; a recycle sends one there. Each is a
+   * step of undo, so the whole sync can be taken back.
+   */
+  async _sync(op) {
+    const o = op.options || {};
+    const roots = { left: o.left, right: o.right };
+    let seq = 0;
+    let bytes = 0;
+    let items = 0;
+    let batchDir = null;
+    const manifest = { id: `${Date.now().toString(36)}-${op.id}`, created_at: Date.now(), items: [] };
+    const recycle = async (p) => {
+      if (!batchDir) {
+        batchDir = path.join(this.trashDir, manifest.id);
+        await fsp.mkdir(batchDir, { recursive: true });
+      }
+      const kept = path.join(batchDir, `${seq}-${path.basename(p)}`);
+      let crossed = false;
+      try {
+        await this._renamePath(p, kept);
+      } catch (e) {
+        if (e.code !== 'EXDEV') throw e;
+        crossed = true;
+        await this._copyOne(op, p, kept, () => {}, op.id, () => false);
+        await fsp.rm(p, { recursive: true, force: true });
+      }
+      await this._moved(p, kept, crossed);
+      manifest.items.push({ original: p, kept, expect: await fingerprint(kept) });
+      this._addStep(op, seq++, 'restore', { from: kept, to: p, batch_id: manifest.id }, { from: kept, expect: await fingerprint(kept), to: p, expectTo: { exists: false } });
+    };
+    const copy = async (from, to) => {
+      if ((await fingerprint(to)).exists) throw new Error(`${path.basename(to)} appeared on the other side during the sync: nothing was replaced`);
+      await fsp.mkdir(path.dirname(to), { recursive: true });
+      const r = await this._copyOne(op, from, to, (n) => {
+        bytes += n;
+        this._progress(op, { done_bytes: bytes, done_items: items, current: path.basename(from) });
+      }, op.id, () => this._isCancelled(op));
+      if (r.cancelled) return false;
+      await this._copied(from, to);
+      this._addStep(op, seq++, 'remove', { path: to }, { path: to, expect: await fingerprint(to) });
+      return true;
+    };
+    try {
+      for (const s of o.steps || []) {
+        if (this._isCancelled(op)) return { cancelled: true, bytes, items };
+        const parts = s.rel.split('/');
+        const src = path.join(roots[s.from], ...parts);
+        const dst = path.join(roots[s.to], ...parts);
+        if (s.action === 'recycle') await recycle(src);
+        else if (s.action === 'replace') {
+          await recycle(dst);
+          if (!(await copy(src, dst))) return { cancelled: true, bytes, items };
+        } else if (!(await copy(src, dst))) return { cancelled: true, bytes, items };
+        items++;
+        this._progress(op, { done_bytes: bytes, done_items: items, current: s.rel });
+      }
+    } finally {
+      if (batchDir) await fsp.writeFile(path.join(batchDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    }
+    return { bytes, items };
   }
 
   _addStep(op, seq, kind, payload, guard = null) {

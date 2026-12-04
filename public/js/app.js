@@ -26,6 +26,7 @@ const COMMANDS = [
   { id: 'layout-dual', label: 'Layout: dual pane', keys: 'Ctrl 3', icon: 'panes' },
   { id: 'toggle-tree', label: 'Toggle folder tree', keys: 'Ctrl B', icon: 'tree' },
   { id: 'search-folder', label: 'Filter this folder', keys: 'Ctrl F', icon: 'filter' },
+  { id: 'compare-folders', label: 'Compare and sync folders…', keys: '', icon: 'panes' },
   { id: 'search-all', label: 'Search all indexed files', keys: 'Ctrl Shift F', icon: 'search' },
   { id: 'pin-folder', label: 'Pin / unpin current folder', keys: '', icon: 'pin' },
   { id: 'open-queue', label: 'Operation queue', keys: 'Ctrl J', icon: 'queue' },
@@ -306,6 +307,11 @@ class App {
         s.toggleTree();
         this.applyLayoutClasses();
         break;
+      case 'compare-folders': {
+        const right = s.layout === 'dual' && s.rightPane?.rel ? s.rightPane.rel : null;
+        this.compareFoldersDialog(tab?.rel || '/', right);
+        break;
+      }
       case 'search-folder':
         this.openSearch('folder');
         break;
@@ -681,6 +687,133 @@ class App {
   }
 
   // ------------------------------------------------------------- operations
+  /**
+   * Two folders side by side: what is only on one side, what differs, and a
+   * sync that is shown step by step before it runs. Through the queue, so
+   * the whole sync can be undone; nothing is overwritten or deleted, only
+   * sent to the recycle area first.
+   */
+  compareFoldersDialog(left, right) {
+    const relOf = (p) => {
+      if (!p) return '';
+      const root = this.shell.activeTab()?.listing?.breadcrumbs?.[0]?.path;
+      return root && p.startsWith(root) ? `/${p.slice(root.length).replace(/^[\\/]+/, '').split(/[\\/]/).join('/')}`.replace(/\/$/, '') || '/' : p;
+    };
+    const STATUS = { left: ['Only left', 'var(--accent)'], right: ['Only right', 'var(--accent-2)'], different: ['Different', 'var(--warn)'], type: ['File vs folder', 'var(--danger)'], same: ['Same', 'var(--text-3)'] };
+    const body = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>Left folder</label><input class="input" id="cf-l" value="${escapeHtml(relOf(left))}" spellcheck="false" /></div>
+        <div class="field"><label>Right folder</label><input class="input" id="cf-r" value="${escapeHtml(relOf(right) || '')}" placeholder="/Clients/Acme backup" spellcheck="false" /></div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:4px 0 8px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cf-hash" /> Compare contents (slower: reads every file of the same size)</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cf-same" /> Show what is the same</label>
+        <button class="btn small" id="cf-go">Compare</button>
+        <span class="hint" id="cf-sum" aria-live="polite"></span>
+      </div>
+      <div id="cf-rows" class="mono" style="font-size:11.5px;max-height:44vh;overflow:auto;border:1px solid var(--stroke-soft);border-radius:8px"></div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px">
+        <label>Sync <select class="input" id="cf-dir" style="display:inline-block;width:auto">
+          <option value="to-right">left → right (the right becomes like the left)</option>
+          <option value="to-left">right → left (the left becomes like the right)</option>
+          <option value="both">both ways (each gets what it lacks; the newer wins)</option></select></label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cf-extra" /> Send what is only on the other side to the recycle area</label>
+      </div>
+      <div id="cf-plan" class="hint" style="margin-top:8px"></div>`;
+    let cmp = null;
+    const sheet = this.sheet({
+      title: 'Compare and sync folders',
+      body,
+      wide: true,
+      foot: [
+        { label: 'Show the steps', keepOpen: true, action: (h) => plan(h) },
+        { spacer: true },
+        { label: 'Close', ghost: true },
+        { label: 'Sync', primary: true, keepOpen: true, action: (h) => run(h) },
+      ],
+    });
+    const args = (h) => ({ left: h.querySelector('#cf-l').value.trim(), right: h.querySelector('#cf-r').value.trim(), content: h.querySelector('#cf-hash').checked ? 'hash' : 'quick' });
+    const ticked = (h) => [...h.querySelectorAll('.cf-tick:checked')].map((x) => x.dataset.rel);
+    const paint = (h) => {
+      const host = h.querySelector('#cf-rows');
+      if (!cmp) return;
+      const showSame = h.querySelector('#cf-same').checked;
+      const rows = cmp.rows.filter((r) => showSame || r.status !== 'same');
+      const side = (e) => (e ? (e.dir ? 'folder' : `${fmtSize(e.size)} · ${fmtDate(e.mtime)}`) : '—');
+      host.innerHTML = rows.length
+        ? rows
+            .map((r) => {
+              const [label, color] = STATUS[r.status];
+              const can = r.status !== 'same' && r.status !== 'type';
+              return `<div style="display:grid;grid-template-columns:22px 1fr 110px 190px 190px;gap:8px;padding:3px 8px;border-bottom:1px solid var(--stroke-soft);align-items:center">
+                <input type="checkbox" class="cf-tick" data-rel="${escapeHtml(r.rel)}" ${can ? 'checked' : 'disabled'} aria-label="Include ${escapeHtml(r.rel)}" />
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(r.rel)}">${escapeHtml(r.rel)}</span>
+                <span style="color:${color}">${label}${r.newer ? ` · ${r.newer} newer` : ''}</span>
+                <span class="hint">${side(r.left)}</span><span class="hint">${side(r.right)}</span></div>`;
+            })
+            .join('')
+        : `<div class="hint" style="padding:12px">${cmp.counts.same ? 'The two folders agree.' : 'Both folders are empty.'}</div>`;
+    };
+    const compare = async (h) => {
+      const sum = h.querySelector('#cf-sum');
+      sum.textContent = 'comparing…';
+      h.querySelector('#cf-plan').textContent = '';
+      try {
+        cmp = await this.api('/api/compare-folders', { method: 'POST', body: args(h) });
+        const c = cmp.counts;
+        sum.textContent = `${c.left} only left · ${c.right} only right · ${c.different} different · ${c.type} file vs folder · ${c.same} the same · ${cmp.took_ms} ms${cmp.truncated ? ' · stopped at 50,000 entries' : ''}${cmp.rows_cut ? ' · first 10,000 rows shown' : ''}`;
+      } catch (e) {
+        cmp = null;
+        sum.textContent = e.message;
+        h.querySelector('#cf-rows').innerHTML = '';
+        return;
+      }
+      paint(h);
+    };
+    const planBody = (h) => ({ ...args(h), direction: h.querySelector('#cf-dir').value, remove_extra: h.querySelector('#cf-extra').checked, only: ticked(h) });
+    const plan = async (h) => {
+      if (!cmp) return compare(h);
+      const out = h.querySelector('#cf-plan');
+      try {
+        const p = await this.api('/api/sync/plan', { method: 'POST', body: planBody(h) });
+        const verb = { copy: 'copy', replace: 'replace (the old one to the recycle area first)', recycle: 'to the recycle area' };
+        out.innerHTML = p.steps.length
+          ? `<b>${p.steps.length} step(s):</b><div class="mono" style="max-height:120px;overflow:auto">${p.steps.map((st) => `<div>${escapeHtml(st.rel)} — ${escapeHtml(verb[st.action])}${st.action === 'recycle' ? ` (${st.from})` : `, ${st.from} → ${st.to}`}</div>`).join('')}</div>${p.skipped.length ? `<div>${p.skipped.length} left alone: ${escapeHtml(p.skipped.slice(0, 3).map((x) => `${x.rel} (${x.reason})`).join('; '))}${p.skipped.length > 3 ? '…' : ''}</div>` : ''}`
+          : 'Nothing to do with what is ticked.';
+      } catch (e) {
+        out.textContent = e.message;
+      }
+    };
+    const run = async (h) => {
+      if (!cmp) return compare(h);
+      const body = planBody(h);
+      const p = await this.api('/api/sync/plan', { method: 'POST', body }).catch((e) => ({ error: e.message }));
+      if (p.error) return this.toast('err', 'Not synced', p.error);
+      if (!p.steps.length) return this.toast('info', 'Nothing to do', 'The folders already agree, as far as what is ticked goes.');
+      const recycled = p.steps.filter((st) => st.action !== 'copy').length;
+      const ok = await this.confirmSheet({
+        title: `Sync ${p.steps.length} item(s)?`,
+        details: p.steps.map((st) => `${st.action === 'recycle' ? '→ recycle' : st.action}  ${st.rel}`),
+        note: `${recycled ? `${recycled} file(s) on the target side go to the recycle area first. ` : ''}The whole sync can be undone from Ctrl+Z.`,
+        confirm: 'Sync',
+      });
+      if (!ok) return this.compareFoldersDialog(body.left, body.right);
+      try {
+        const r = await this.api('/api/sync', { method: 'POST', body });
+        if (!r.accepted) return this.toast('info', 'Nothing to do', r.note || '');
+        if (r.op.status !== 'done') return this.toast('err', 'Sync stopped', r.op.error || 'it did not finish');
+        this.toast('ok', `Synced ${r.steps} item(s)`, 'Undo from Ctrl+Z.');
+        this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+      } catch (e) {
+        this.toast('err', 'Not synced', e.message);
+      }
+    };
+    sheet.querySelector('#cf-go').addEventListener('click', () => compare(sheet));
+    sheet.querySelector('#cf-same').addEventListener('change', () => paint(sheet));
+    if (right) compare(sheet);
+    else sheet.querySelector('#cf-r').focus();
+  }
+
   /** SHA-256 at once, the others on asking, and a pasted sum checked. */
   checksumDialog(path) {
     const name = path.split(/[\\/]/).pop();
@@ -2171,6 +2304,7 @@ class App {
     const items = [
       { label: row.dir ? 'Open' : 'Preview', icon: row.dir ? 'folderOpen' : 'eye', run: () => (row.dir ? (side === 'right' ? this.shell.navigateRight(path) : this.shell.navigate(path)) : this.openFile(path)) },
       ...(row.dir ? [{ label: 'Open in new tab', icon: 'plus', run: () => this.shell.newTab(path) }] : []),
+      ...(row.dir ? [{ label: 'Compare and sync with…', icon: 'panes', run: () => this.compareFoldersDialog(path, this.shell.layout === 'dual' && this.shell.rightPane?.rel ? this.shell.rightPane.rel : null) }] : []),
       ...(row.dir
         ? [
             {

@@ -35,6 +35,7 @@ import { freeCopyName, checkNewName } from './lib/names.mjs';
 import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
 import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
+import { compareFolders, planSync } from './lib/foldercompare.mjs';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -1219,6 +1220,66 @@ route('POST', '/api/merge', async (q, req) => {
   const separator = Object.hasOwn(SEPARATORS, body.separator) ? body.separator : 'newline';
   const op = await ops.submit({ kind: 'merge', sources, dest: null, options: { target, separator } });
   return { accepted: true, op, made: madeBy(op) };
+});
+
+// --- folder compare and sync -------------------------------------------------
+// Group 3 of the plan to replace OneCommander offline (foldercompare.mjs).
+// The plan is always made here, from the folders as they are now: the page
+// says which folders, which way, and which rows were ticked, never the steps.
+async function syncPair(body) {
+  const left = safe(body.left);
+  const right = safe(body.right);
+  for (const [p, side] of [[left, 'left'], [right, 'right']]) {
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st?.isDirectory()) throw Object.assign(new Error(`the ${side} side is not a folder`), { status: 400 });
+  }
+  if (isInside(left, right) || isInside(right, left)) {
+    throw Object.assign(new Error('one folder is inside the other: they cannot be compared or synced with each other'), { status: 400 });
+  }
+  return { left, right, content: body.content === 'hash' ? 'hash' : 'quick' };
+}
+
+const COMPARE_ROWS_SENT = 10_000;
+
+route('POST', '/api/compare-folders', async (q, req) => {
+  const body = await readBody(req);
+  const { left, right, content } = await syncPair(body);
+  const t0 = performance.now();
+  const cmp = await compareFolders(left, right, { content, skip: tagSyncSkip() });
+  const slim = (e) => (e ? { size: e.size, mtime: e.mtime, dir: e.dir } : null);
+  return {
+    left: rel(left),
+    right: rel(right),
+    content,
+    counts: cmp.counts,
+    truncated: cmp.truncated,
+    rows_cut: cmp.rows.length > COMPARE_ROWS_SENT,
+    rows: cmp.rows.slice(0, COMPARE_ROWS_SENT).map((r) => ({ rel: r.rel, status: r.status, newer: r.newer, left: slim(r.left), right: slim(r.right) })),
+    took_ms: round(performance.now() - t0),
+  };
+});
+
+async function syncPlan(body) {
+  const pair = await syncPair(body);
+  const cmp = await compareFolders(pair.left, pair.right, { content: pair.content, skip: tagSyncSkip() });
+  const direction = ['to-right', 'to-left', 'both'].includes(body.direction) ? body.direction : 'to-right';
+  const plan = planSync(cmp, { direction, removeExtra: body.remove_extra === true && direction !== 'both', only: Array.isArray(body.only) ? body.only : null });
+  return { ...pair, direction, plan, truncated: cmp.truncated };
+}
+
+route('POST', '/api/sync/plan', async (q, req) => {
+  const body = await readBody(req);
+  const { direction, plan, truncated } = await syncPlan(body);
+  return { direction, steps: plan.steps, skipped: plan.skipped, truncated };
+});
+
+route('POST', '/api/sync', async (q, req) => {
+  const body = await readBody(req);
+  const { left, right, direction, plan, truncated } = await syncPlan(body);
+  if (truncated) throw Object.assign(new Error('one side has more entries than a compare reads: sync a smaller folder'), { status: 400 });
+  if (!plan.steps.length) return { accepted: false, note: 'nothing to do: the folders already agree, as far as what was chosen goes', skipped: plan.skipped };
+  const op = await ops.submit({ kind: 'sync', sources: [left, right], dest: null, options: { left, right, direction, steps: plan.steps } });
+  return { accepted: true, op, steps: plan.steps.length, skipped: plan.skipped };
 });
 
 // --- duplicate in place ------------------------------------------------------
