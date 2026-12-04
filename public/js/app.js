@@ -241,8 +241,55 @@ class App {
     this.applyTheme();
   }
 
+  /** The look on screen now, as a theme: every theme variable's value, and the layout around it. */
+  currentLook(name) {
+    const cs = getComputedStyle(document.documentElement);
+    const vars = {};
+    for (const v of this.themeData?.vars || []) {
+      const value = cs.getPropertyValue(v.name).trim();
+      if (value) vars[v.name] = value;
+    }
+    return {
+      name,
+      base: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+      vars,
+      density: this.settings.density || 'comfortable',
+      layout: this.shell?.layout || 'list',
+      preview: this.settings.preview !== false,
+    };
+  }
+
+  /** Use a saved theme: its colours as the custom theme, and its layout. */
+  async applySavedTheme(t) {
+    const css = Object.entries(t.vars).map(([k, v]) => `${k}: ${v};`).join('\n');
+    const patch = { theme: 'custom', custom_theme_css: css, custom_theme_base: t.base };
+    if (t.density) patch.density = t.density;
+    if (t.preview != null) patch.preview = t.preview;
+    Object.assign(this.settings, patch);
+    this.customThemeVars = t.vars;
+    await this.api('/api/settings', { method: 'POST', body: patch }).catch(() => {});
+    if (t.layout && this.shell && this.shell.layout !== t.layout) this.shell.setLayout(t.layout);
+    this.applyTheme();
+  }
+
+  /** A theme file in a folder: checked, kept, and used. */
+  async useThemeFile(path) {
+    try {
+      const d = await this.api(`/api/file?path=${encodeURIComponent(path)}`);
+      const r = await this.api('/api/themes/saved', { method: 'POST', body: { text: d.text } });
+      if (this.themeData) this.themeData.saved = r.themes;
+      await this.applySavedTheme(r.theme);
+      this.toast('ok', 'Theme in use', `${r.theme.name} — kept in Settings, under Saved themes.`);
+    } catch (e) {
+      this.toast('err', 'Not a theme Sift can use', e.message);
+    }
+  }
+
   themeVarsCss(vars) {
-    return `:root { ${Object.entries(vars).map(([k, v]) => `${k}: ${v};`).join(' ')} }`;
+    // More particular than the stylesheet's own :root[data-theme='light'],
+    // which until now won over a theme's values: Sepia, and every theme built
+    // on the light, showed the plain light colours.
+    return `:root:root[data-theme] { ${Object.entries(vars).map(([k, v]) => `${k}: ${v};`).join(' ')} }`;
   }
 
   applyTheme() {
@@ -250,7 +297,8 @@ class App {
     let base = t;
     let vars = null;
     if (t === 'custom') {
-      base = 'dark';
+      // A saved theme says whether it starts from the dark or the light.
+      base = this.settings.custom_theme_base === 'light' ? 'light' : 'dark';
       vars = this.customThemeVars || null;
     } else if (this.themeData) {
       const b = this.themeData.builtin.find((x) => x.id === t);
@@ -2697,6 +2745,7 @@ class App {
       { label: 'Copy path', icon: 'copy', run: () => this.copyText(path) },
       { label: paths.length > 1 ? `Duplicate ${paths.length} items` : 'Duplicate', icon: 'copy', keys: 'Ctrl D', run: () => this.duplicatePaths(paths) },
       { label: 'Dates and read-only…', icon: 'clock', run: () => this.attrsDialog(paths) },
+      ...(/\.sift-theme\.json$/i.test(row.name) ? [{ label: 'Use this theme', icon: 'palette', run: () => this.useThemeFile(path) }] : []),
       { label: paths.length > 1 ? `Run a command on ${paths.length} items…` : 'Run a command on it…', icon: 'code', run: () => this.scriptsDialog(paths) },
       ...(!row.dir && paths.length === 1
         ? [
@@ -3369,6 +3418,9 @@ class App {
       <div class="pv-section" style="margin-top:0">Appearance</div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Theme</div><div class="rl-sub">Mica-style layered surfaces. Midnight and Sepia are variable sets over the dark and light, and a custom theme is a variable set of your own: the same mechanism, proved by the built-in two.</div></div>
         <div class="seg"><button class="pill toggle ${s.theme === 'dark' ? 'on' : ''}" data-theme-set="dark">Dark</button><button class="pill toggle ${s.theme === 'light' ? 'on' : ''}" data-theme-set="light">Light</button>${(this.themeData?.builtin || []).map((b) => `<button class="pill toggle ${s.theme === b.id ? 'on' : ''}" data-theme-set="${b.id}">${escapeHtml(b.name)}</button>`).join('')}<button class="pill toggle ${s.theme === 'custom' ? 'on' : ''}" data-theme-set="custom">Custom</button></div></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Saved themes</div><div class="rl-sub">A theme keeps its colours, whether it starts from the dark or the light, and the density, layout and preview pane. Share one as a file: it is written into the folder on screen as <span class="mono">name.sift-theme.json</span>, and a file like it is used from its menu or imported here.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${(this.themeData?.saved || []).map((t) => `<span class="pill" style="display:inline-flex;gap:6px;align-items:center"><button class="pill toggle" data-saved-theme="${escapeHtml(t.name)}">${escapeHtml(t.name)}</button><button class="iconbtn" title="Share as a file in this folder" data-export-theme="${escapeHtml(t.name)}">${icons.copy}</button><button class="iconbtn" title="Forget it" data-forget-theme="${escapeHtml(t.name)}">${icons.x}</button></span>`).join('') || '<span class="hint">None yet.</span>'}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="theme-save">Save the look as a theme…</button><label class="btn ghost" style="cursor:default">Import a theme file…<input type="file" id="theme-import" accept=".json,application/json" hidden /></label></div></div>
       <div class="rowline" style="align-items:start"><div class="rl-main"><div class="rl-title">Custom theme</div><div class="rl-sub">One variable per line, as <span class="mono">--accent: #7c8cff;</span>. Only the documented variables, and only plain colours: anything else refuses the whole paste and the theme you have is kept. What is applied is rebuilt from the values — the paste itself never reaches the page.</div>
         <div class="hint" style="margin-top:6px">${(this.themeData?.vars || []).map((v) => `<span class="mono">${v.name}</span> — ${escapeHtml(v.label)}`).join('<br/>') || 'The variable list did not load.'}</div></div>
         <div style="flex:1;min-width:260px">
@@ -3422,6 +3474,50 @@ class App {
           this.saveSetting('theme', b.dataset.themeSet);
           this.showSettings();
         }));
+        sheet.querySelectorAll('[data-saved-theme]').forEach((b) => b.addEventListener('click', () => {
+          const t = (this.themeData?.saved || []).find((x) => x.name === b.dataset.savedTheme);
+          if (t) this.applySavedTheme(t).then(() => this.showSettings());
+        }));
+        sheet.querySelectorAll('[data-forget-theme]').forEach((b) => b.addEventListener('click', async () => {
+          const r = await this.api(`/api/themes/saved/${encodeURIComponent(b.dataset.forgetTheme)}`, { method: 'DELETE' }).catch((e) => this.toast('err', 'Not forgotten', e.message));
+          if (r && this.themeData) this.themeData.saved = r.themes;
+          this.showSettings();
+        }));
+        sheet.querySelectorAll('[data-export-theme]').forEach((b) => b.addEventListener('click', async () => {
+          const folder = this.shell.activeTab()?.rel || '/';
+          try {
+            const r = await this.api('/api/themes/export', { method: 'POST', body: { name: b.dataset.exportTheme, folder } });
+            this.toast('ok', 'Theme shared as a file', r.path);
+            this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+          } catch (e) {
+            this.toast('err', 'Not written', e.message);
+          }
+        }));
+        sheet.querySelector('#theme-save')?.addEventListener('click', async () => {
+          const name = await this.prompt({ title: 'Save the look as a theme', label: 'Name', value: '', confirm: 'Save' });
+          if (!name) return this.showSettings();
+          try {
+            const r = await this.api('/api/themes/saved', { method: 'POST', body: { theme: this.currentLook(name) } });
+            if (this.themeData) this.themeData.saved = r.themes;
+            this.toast('ok', 'Theme saved', name);
+          } catch (e) {
+            this.toast('err', 'Not saved', e.message);
+          }
+          this.showSettings();
+        });
+        sheet.querySelector('#theme-import')?.addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const r = await this.api('/api/themes/saved', { method: 'POST', body: { text: await file.text() } });
+            if (this.themeData) this.themeData.saved = r.themes;
+            await this.applySavedTheme(r.theme);
+            this.toast('ok', 'Theme imported', r.theme.name);
+          } catch (err) {
+            this.toast('err', 'Not imported', err.message);
+          }
+          this.showSettings();
+        });
         sheet.querySelector('#theme-apply')?.addEventListener('click', async () => {
           const css = sheet.querySelector('#theme-css').value;
           const msgEl = sheet.querySelector('#theme-msg');

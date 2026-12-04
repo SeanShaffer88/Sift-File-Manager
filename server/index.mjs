@@ -44,7 +44,7 @@ import { randomUUID } from 'node:crypto';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
-import { THEME_VARS, BUILTIN_THEMES, parseThemeCss, varsToCss } from './lib/themes.mjs';
+import { THEME_VARS, BUILTIN_THEMES, parseThemeCss, varsToCss, parseThemeFile, themeFileText, themeFileName } from './lib/themes.mjs';
 import { maskEnv } from './lib/env.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1725,7 +1725,43 @@ route('POST', '/api/textlab/save', async (q, req) => {
   return { ok: true, path: rel(target) };
 });
 
-route('GET', '/api/themes', async () => ({ vars: THEME_VARS, builtin: BUILTIN_THEMES }));
+route('GET', '/api/themes', async () => ({ vars: THEME_VARS, builtin: BUILTIN_THEMES, saved: savedThemes() }));
+
+// --- saved themes, and theme files ---------------------------------------------
+// Group 6 of the plan to replace OneCommander offline (themes.mjs).
+const savedThemes = () => (Array.isArray(getSetting(db, 'saved_themes', [])) ? getSetting(db, 'saved_themes', []) : []);
+
+route('GET', '/api/themes/saved', async () => ({ themes: savedThemes() }));
+
+// A theme to keep: the text of a theme file (imported), or one made here.
+route('POST', '/api/themes/saved', async (q, req) => {
+  const body = await readBody(req);
+  const text = body.text != null ? String(body.text) : themeFileText({ ...body.theme, vars: body.theme?.vars || {} });
+  const r = parseThemeFile(text);
+  if (!r.ok) throw Object.assign(new Error(r.error), { status: 400 });
+  const next = [...savedThemes().filter((t) => t.name.toLowerCase() !== r.theme.name.toLowerCase()), r.theme].sort((a, b) => a.name.localeCompare(b.name));
+  setSetting(db, 'saved_themes', next);
+  return { theme: r.theme, themes: next };
+});
+
+route('DELETE', '/api/themes/saved/:name', async (q) => {
+  const next = savedThemes().filter((t) => t.name !== q.name);
+  setSetting(db, 'saved_themes', next);
+  return { themes: next };
+});
+
+// Shared as a file: written into a folder under the root, as a new file.
+route('POST', '/api/themes/export', async (q, req) => {
+  const body = await readBody(req);
+  const theme = savedThemes().find((t) => t.name === body.name);
+  if (!theme) throw Object.assign(new Error('no saved theme by that name'), { status: 404 });
+  const target = safe(path.join(safe(body.folder || '/'), themeFileName(theme.name)));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${path.basename(target)} already exists in that folder`), { status: 409 });
+  await fsp.writeFile(target, themeFileText(theme), { flag: 'wx' });
+  return { path: rel(target) };
+});
+
+
 
 route('POST', '/api/themes/validate', async (q, req) => {
   const body = await readBody(req);

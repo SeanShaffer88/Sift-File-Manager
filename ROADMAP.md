@@ -197,8 +197,18 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - Defragmenting is the system's own job: on Windows the panel opens
      *Optimize Drives*, and Sift does nothing to a drive itself. Not pressed
      in a test: it opens a window on the desktop.
-6. *Themes and layout, further.* A theme saved and shared as a file, and the
-   panes and density kept with it.
+6. *Themes and layout, further.* **Built, on a branch, not released.**
+   - *Save the look as a theme…* (Settings) keeps every colour on screen,
+     whether it starts from the dark or the light, and the density, layout
+     and preview pane, by name.
+   - Shared as a file: `name.sift-theme.json`, written into the folder on
+     screen, never over another file; used from its own menu (*Use this
+     theme*) or imported in Settings. A file is checked as a pasted theme is:
+     known variables, plain colours, and what the page applies is rebuilt
+     from the checked values.
+   - Fixed on the way: a theme's colours lost to the light theme's own, so
+     Sepia, and any theme built on the light, showed the plain light
+     colours. Seen in a browser, before and after.
 7. *Scripts and batches.* **Built, on a branch, not released.**
    - *Run a command on it…* (a file's menu) and *Scripts, batches and
      schedules…* (palette): a command over the selection, once per file in
