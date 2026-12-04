@@ -66,6 +66,29 @@ async function fingerprint(p) {
   }
 }
 
+/**
+ * Set a path's dates and read-only flag. `before` is its stat. A field that
+ * is null is left as it was; `mode` (from a stat) restores the mode whole and
+ * wins over `readonly`.
+ */
+async function setAttrs(p, { atime, mtime, readonly, mode }, before) {
+  const isDir = before.isDirectory();
+  const wasReadonly = !isDir && (before.mode & 0o222) === 0;
+  // Windows refuses to set the dates of a read-only file.
+  if (wasReadonly && (atime != null || mtime != null)) await fsp.chmod(p, before.mode | 0o200);
+  if (atime != null || mtime != null) {
+    const a = atime != null ? atime : before.atimeMs;
+    const m = mtime != null ? mtime : before.mtimeMs;
+    await fsp.utimes(p, a / 1000, m / 1000);
+  }
+  if (!isDir) {
+    if (mode != null) await fsp.chmod(p, mode & 0o7777);
+    else if (readonly === true) await fsp.chmod(p, before.mode & ~0o222 & 0o7777);
+    else if (readonly === false) await fsp.chmod(p, (before.mode | 0o200) & 0o7777);
+    else if (wasReadonly && (atime != null || mtime != null)) await fsp.chmod(p, before.mode & 0o7777);
+  }
+}
+
 function sameFingerprint(a, b) {
   if (!a || !b) return false;
   if (a.exists !== b.exists) return false;
@@ -205,7 +228,7 @@ export class OperationEngine extends EventEmitter {
           spec.dest || null,
           spec.sources?.length || 1,
           JSON.stringify({ options: spec.options || {} }),
-          spec.kind === 'delete' || spec.kind === 'copy' || spec.kind === 'move' || spec.kind === 'mkdir' || spec.kind === 'rename' || spec.kind === 'extract' || spec.kind === 'archive-create' ? 1 : 0
+          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs'].includes(spec.kind) ? 1 : 0
         ).lastInsertRowid
     );
     const op = { id, ...spec, cancelRequested: false };
@@ -292,7 +315,8 @@ export class OperationEngine extends EventEmitter {
     this._progress(op, { done_bytes: 0, total_bytes: op.total_bytes || 0, done_items: 0 });
     try {
       let result;
-      if (op.kind === 'copy') result = await this._copyMany(op);
+      if (op.kind === 'copy' || op.kind === 'duplicate') result = await this._copyMany(op);
+      else if (op.kind === 'attrs') result = await this._attrs(op);
       else if (op.kind === 'move') result = await this._moveMany(op);
       else if (op.kind === 'rename') result = await this._rename(op);
       else if (op.kind === 'delete') result = await this._deleteMany(op);
@@ -358,6 +382,33 @@ export class OperationEngine extends EventEmitter {
     }
   }
 
+  /**
+   * Dates and the read-only flag, for each source: options { mtime, atime,
+   * readonly } (an omitted one is left as it is). What each was before is an
+   * undo step. On Windows a read-only file's dates cannot be set, so a file
+   * is made writable first and given its final read-only state last.
+   */
+  async _attrs(op) {
+    const o = op.options || {};
+    let items = 0;
+    let seq = 0;
+    for (const p of op.sources) {
+      if (this._isCancelled(op)) return { cancelled: true, items };
+      const before = await fsp.stat(p);
+      const was = { path: p, atime: before.atimeMs, mtime: before.mtimeMs, mode: before.mode };
+      await setAttrs(p, {
+        atime: o.atime != null ? Number(o.atime) : null,
+        mtime: o.mtime != null ? Number(o.mtime) : null,
+        readonly: before.isDirectory() ? null : o.readonly ?? null,
+        mode: null,
+      }, before);
+      this._addStep(op, seq++, 'attrs-back', was, { path: p, expect: await fingerprint(p) });
+      items++;
+      this._progress(op, { done_items: items, current: path.basename(p) });
+    }
+    return { items };
+  }
+
   _addStep(op, seq, kind, payload, guard = null) {
     this.db
       .prepare(
@@ -372,10 +423,14 @@ export class OperationEngine extends EventEmitter {
     let bytes = 0;
     let items = 0;
     let seq = 0;
-    for (const src of op.sources) {
+    const targets = op.options?.targets;
+    for (const [i, src] of op.sources.entries()) {
       if (this._isCancelled(op)) return { cancelled: true, bytes, items };
-      const target = op.dest ? path.join(op.dest, path.basename(src)) : null;
+      // A duplicate names each copy itself, beside its original; a copy keeps
+      // the name and goes into the destination folder.
+      const target = targets?.[i] || (op.dest ? path.join(op.dest, path.basename(src)) : null);
       if (!target) throw new Error('copy requires a destination folder');
+      if (targets && (await fingerprint(target)).exists) throw new Error(`${path.basename(target)} appeared while the duplicate waited: nothing was replaced`);
       // What a copy leaves when it stops part-way is in the undo history too.
       // A file that did not arrive whole is removed where it stops (_copyOne).
       // A folder is left with the files that did arrive, and until 1.7.0 that
@@ -972,6 +1027,9 @@ export class OperationEngine extends EventEmitter {
     } else if (kind === 'rmdir') {
       await fsp.rmdir(p.path); // throws ENOTEMPTY if someone added files: correct behaviour
       this._dropped(p.path);
+    } else if (kind === 'attrs-back') {
+      const now = await fsp.stat(p.path);
+      await setAttrs(p.path, { atime: p.atime, mtime: p.mtime, readonly: null, mode: p.mode }, now);
     } else {
       throw new Error(`cannot reverse step ${kind}`);
     }
@@ -1040,7 +1098,13 @@ export class OperationEngine extends EventEmitter {
       }
     };
 
-    if (kind === 'copy' || kind === 'move') {
+    if (kind === 'duplicate') {
+      const targets = options?.targets || [];
+      for (const [i, src] of sources.entries()) {
+        await requireSource(src);
+        if (targets[i]) await requireFree(targets[i]);
+      }
+    } else if (kind === 'copy' || kind === 'move') {
       if (!dest) throw new Error(`cannot redo ${kind}: the original operation had no destination folder`);
       for (const src of sources) {
         // Undo of a copy removed the copy (source was never consumed, but it

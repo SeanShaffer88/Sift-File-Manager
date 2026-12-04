@@ -113,6 +113,71 @@ The dialog beside them stays: `sift.exe` uses it. So does the one registry
 read the Recycle Bin's size check needs, which was never one of the
 writers. This too is on the branch, unreleased.
 
+## To replace OneCommander, offline
+
+Asked for on 2026-12-03: everything a OneCommander user would look for,
+with nothing that needs the internet. The list it came with was checked
+against Sift and against the rules at the end of this file. Anything that
+changes files goes through the operation queue and undo, like every other
+change, and makes new files rather than replacing old ones.
+
+**Already in Sift:** list, column and dual-pane layouts; tabs; a folder
+tree; sorting; the name filter and content search with three scopes; the
+previewer (highlighting, find, edit, hex, compare, picture editing); bulk
+rename with numbering, which also changes extensions; copy, move, delete to
+a recycle area, undo and redo; ZIP made and opened, tar opened; a disk-usage
+treemap; organizing rules; pinned and recent folders; themes as variable
+sets; the Text Lab; a one-command-at-a-time terminal; the environment.
+
+**In groups.** Each group is its own piece of work.
+
+1. *Files, deeper.* **Built, on a branch, not released.**
+   - Duplicate in place (`Ctrl`+`D`): "name (2).ext" beside the original,
+     then (3), whatever is free; undone like a copy.
+   - A ZIP named by the person, and a name that is taken is refused. Until
+     now a second ZIP wrote over the first, always called `sift-archive.zip`.
+   - What a file is, from its first bytes, shown in the preview, with a
+     warning when its name disagrees: a JPEG called `.png`, a program called
+     `invoice.pdf`, or text called `.pdf`.
+   - Modified and accessed dates, and read-only, shown and changed, with the
+     old values kept for undo. The created date is shown and not changed:
+     Node has no call for it.
+   - The name filter takes size and date words: `larger:10mb`,
+     `smaller:500kb`, `newer:7d`, `older:1y`, `after:2026-11-01`,
+     `before:2026-12-01`, alone or with a name.
+   - Not yet: making a tar, which only ZIP is so far.
+2. *Split, merge, checksums.* Split a large file into numbered parts and
+   join them again, with a checksum to prove the join; merge text files
+   into one; SHA-256 and other hashes of a file, compared with a sum a
+   person pastes.
+3. *Folder compare and sync.* Two folders side by side: only in one, only
+   in the other, different, the same. Sync copies what is chosen, one way or
+   both. What it would remove goes to the recycle area, and nothing is
+   overwritten without a copy. Every step is shown first, as the rules do.
+4. *Encryption.* A file encrypted with a password into a new file
+   (AES-256-GCM, with the key from scrypt, both in Node itself), and
+   decrypted the same way. The original stays until a person removes it. A
+   wrong password says so and writes nothing.
+5. *System and drives.* The machine's processor, memory and drives, and each
+   drive's free space, from Node's own `os` and `statfs`; live use of
+   processor and memory. Disk cleanup that finds what can go (temporary
+   files, the recycle area, large old files) and sends it to the recycle
+   area after showing it. Defragmenting is the system's own job: Sift opens
+   Windows' *Optimize Drives* and does not do it itself.
+6. *Themes and layout, further.* A theme saved and shared as a file, and the
+   panes and density kept with it.
+7. *Scripts and batches.* A command run over a selection, with `{path}` and
+   `{name}` filled in; scripts saved by name; scripts run on a schedule.
+   **Not before item 1 of the engine list below** (a token for the API).
+   The terminal already lets the API run programs as the person, as 1.9.0's
+   notes say; a script runner, and above all a schedule, would make that
+   worse until the API answers only its owner.
+
+**Not taken as written:** the list also named a command-line file explorer,
+which OneCommander is not; "file signature setting", which would rewrite a
+file's first bytes and would damage it; and defragmenting, which is the
+operating system's job (see group 5).
+
 ## A fault 1.8.0 was released with
 
 **CrimsonInstall does not remove all of what it installed.** Its

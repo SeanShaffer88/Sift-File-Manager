@@ -464,6 +464,21 @@ export class Shell {
     this.renderMain();
   }
 
+  /** Select the row with this name in the folder on screen, and scroll to it. */
+  revealName(name) {
+    const tab = this.activeTab();
+    const list = this._list;
+    if (!tab?.listing || !list) return;
+    const order = tab.filtered || tab.order || [];
+    for (let k = 0; k < order.length; k++) {
+      if (tab.listing.names[order[k]] === name) {
+        list.select(k);
+        list.ensureVisible(k);
+        return;
+      }
+    }
+  }
+
   setLayout(layout, { silent = false } = {}) {
     if (!LAYOUTS.includes(layout)) return;
     if (this.layout === 'columns' && layout !== 'columns') {

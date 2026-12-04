@@ -681,6 +681,105 @@ class App {
   }
 
   // ------------------------------------------------------------- operations
+  /** A copy of each beside it, "name (2).ext": through the queue, undoable. */
+  async duplicatePaths(paths) {
+    if (!paths?.length) return this.toast('warn', 'Nothing selected', 'Select what to duplicate first.');
+    try {
+      const r = await this.api('/api/duplicate', { method: 'POST', body: { paths } });
+      if (r.op.status !== 'done') return this.toast('err', 'Duplicate failed', r.op.error || 'it did not finish');
+      const names = r.targets.map((t) => t.split('/').pop());
+      this.toast('ok', paths.length > 1 ? `${paths.length} duplicated` : 'Duplicated', `${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''} — undo from Ctrl+Z.`);
+      await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+      if (names.length === 1) this.shell.revealName?.(names[0]);
+    } catch (e) {
+      this.toast('err', 'Duplicate failed', e.message);
+    }
+  }
+
+  /** A ZIP of the selection, named by the person; a name that is taken is refused. */
+  async createArchiveDialog(paths) {
+    const tab = this.shell.activeTab();
+    const first = paths[0].split(/[\\/]/).pop();
+    const suggested = paths.length === 1 ? first.replace(/\.[^.]+$/, '') || first : (tab?.rel && tab.rel !== '/' ? tab.rel.split('/').pop() : 'archive');
+    const name = await this.prompt({
+      title: `Create a ZIP of ${paths.length === 1 ? first : `${paths.length} items`}`,
+      label: 'Name of the archive (made in this folder)',
+      value: `${suggested}.zip`,
+      confirm: 'Create',
+    });
+    if (!name) return;
+    try {
+      const r = await this.api('/api/archive/create', { method: 'POST', body: { sources: paths, folder: tab?.cwd || '/', name } });
+      if (r.op.status !== 'done') return this.toast('err', 'ZIP failed', r.op.error || 'it did not finish');
+      this.toast('ok', 'ZIP created', `${r.path} — undo from Ctrl+Z.`);
+      await this.shell.navigate(tab.cwd, { fromTab: true });
+      this.shell.revealName?.(r.path.split('/').pop());
+    } catch (e) {
+      this.toast(e.status === 409 ? 'warn' : 'err', e.status === 409 ? 'That name is taken' : 'ZIP failed', e.message);
+    }
+  }
+
+  /** Modified and accessed dates, and read-only: shown, changed, undoable. */
+  async attrsDialog(paths) {
+    if (!paths?.length) return;
+    let cur;
+    try {
+      cur = await Promise.all(paths.slice(0, 200).map((p) => this.api(`/api/attrs?path=${encodeURIComponent(p)}`)));
+    } catch (e) {
+      return this.toast('err', 'Cannot read it', e.message);
+    }
+    // A datetime-local input speaks local time without a zone.
+    const local = (ms) => {
+      const d = new Date(ms);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    };
+    const one = cur.length === 1 ? cur[0] : null;
+    const files = cur.filter((c) => !c.is_dir);
+    const ro = files.length && files.every((c) => c.readonly) ? 'all' : files.some((c) => c.readonly) ? 'some' : 'none';
+    const body = `
+      ${one ? '' : `<div class="hint" style="margin-bottom:10px">${cur.length} items. A field left empty is left as each item has it.</div>`}
+      <div class="field"><label>Modified</label><input class="input" type="datetime-local" step="1" id="at-m" value="${one ? local(one.mtime) : ''}" /></div>
+      <div class="field"><label>Accessed</label><input class="input" type="datetime-local" step="1" id="at-a" value="${one ? local(one.atime) : ''}" /></div>
+      ${one?.birthtime ? `<div class="field"><label>Created</label><div class="hint" style="padding:6px 0">${escapeHtml(new Date(one.birthtime).toLocaleString())} — shown only: the created date cannot be changed from here.</div></div>` : ''}
+      ${files.length
+        ? `<label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="at-ro" ${ro === 'all' ? 'checked' : ''} /><span>Read-only${ro === 'some' ? ' (some are; tick or untick to set all)' : ''}</span></label>`
+        : '<div class="hint">Read-only applies to files, not folders.</div>'}
+      <div class="hint" style="margin-top:8px">Each change goes through the operation queue and can be undone from Ctrl+Z.</div>`;
+    let roTouched = false;
+    this.sheet({
+      title: one ? `Dates and read-only — ${one.path.split('/').pop() || '/'}` : `Dates and read-only — ${cur.length} items`,
+      body,
+      foot: [
+        { spacer: true },
+        { label: 'Cancel', ghost: true },
+        {
+          label: 'Apply',
+          primary: true,
+          action: async (h) => {
+            const m = h.querySelector('#at-m').value;
+            const a = h.querySelector('#at-a').value;
+            const roBox = h.querySelector('#at-ro');
+            const body = { paths };
+            if (m && (!one || m !== local(one.mtime))) body.mtime = new Date(m).getTime();
+            if (a && (!one || a !== local(one.atime))) body.atime = new Date(a).getTime();
+            if (roBox && (roTouched || (one && roBox.checked !== one.readonly))) body.readonly = roBox.checked;
+            if (body.mtime == null && body.atime == null && body.readonly == null) return this.toast('info', 'Nothing changed', 'No field was changed.');
+            try {
+              const r = await this.api('/api/attrs', { method: 'POST', body });
+              if (r.op.status !== 'done') return this.toast('err', 'Not changed', r.op.error || 'it did not finish');
+              this.toast('ok', 'Changed', `${paths.length > 1 ? `${paths.length} items` : one.path} — undo from Ctrl+Z.`);
+              this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+            } catch (e) {
+              this.toast('err', 'Not changed', e.message);
+            }
+          },
+        },
+      ],
+      onMount: (h) => h.querySelector('#at-ro')?.addEventListener('change', () => (roTouched = true)),
+    });
+  }
+
   selectedPaths() {
     const s = this.shell;
     const tab = s.activeTab();
@@ -868,6 +967,27 @@ class App {
         if (slot) slot.innerHTML = (d.tags || []).map((t) => tagChip({ ...t, path: t.path })).join('') || '<span class="hint">No tags</span>';
       })
       .catch(() => {});
+    // What the file is by its first bytes, and a warning when its name says
+    // otherwise: a program called invoice.pdf is the case this is for.
+    if (!info.is_dir) {
+      this.api(`/api/filetype?path=${encodeURIComponent(path)}`)
+        .then((t) => {
+          if (this.pv !== pv) return;
+          const sub = host.querySelector('.pv-sub');
+          if (!sub || !t?.label) return;
+          const span = document.createElement('span');
+          if (t.agrees === false) {
+            span.className = 'badge warn';
+            span.textContent = `Its bytes say: ${t.label}${t.expected ? `, not ${t.expected}` : ''}`;
+            span.title = `Named .${t.ext || '(none)'}, but the start of the file is a ${t.label}.${t.suggest ? ` Files of this kind usually end in .${t.suggest}.` : ''}`;
+          } else {
+            span.textContent = t.label;
+            span.title = t.agrees ? 'Its first bytes agree with its name' : 'Read from the first bytes of the file';
+          }
+          sub.appendChild(span);
+        })
+        .catch(() => {});
+    }
     const body = host.querySelector('.pv-body');
     if (info.kind === 'image') {
       body.innerHTML = `<img src="/api/raw?path=${encodeURIComponent(path)}" alt="" style="max-width:100%;display:block" />`;
@@ -1478,7 +1598,7 @@ class App {
     const r = this.filterResult;
     const err = document.querySelector('.ferr');
     if (err) {
-      err.textContent = r && r.ok === false ? `That pattern does not parse: ${r.error}. The list is unchanged.` : '';
+      err.textContent = r && r.ok === false ? `That does not read: ${r.error}. The list is unchanged.` : '';
       err.style.display = r && r.ok === false ? '' : 'none';
     }
     if (!r || !this.filterSpec.q.trim() || r.ok === false) {
@@ -1526,7 +1646,7 @@ class App {
           <button class="pill toggle" data-close-search="1" title="Close search">${icons.x}</button>
         </div>
         <div class="searchbar filterbar">
-          <div class="grow"><input class="finput" placeholder="Filter by name — plain text, or a regular expression…" value="${escapeHtml(this.filterSpec.q || '')}" spellcheck="false" aria-label="Filter by name" /></div>
+          <div class="grow"><input class="finput" placeholder="Filter by name, plain or .* pattern — add larger:10mb, newer:7d, before:2026-01-01…" value="${escapeHtml(this.filterSpec.q || '')}" spellcheck="false" aria-label="Filter by name" /></div>
           <button class="pill toggle ${this.filterSpec.mode === 'regex' ? 'on' : ''}" data-fmode="1" title="Regular expression mode. Off: plain substring, as before.">.*</button>
           <button class="pill toggle ${this.filterSpec.caseSensitive ? 'on' : ''}" data-fcase="1" title="Case-sensitive matching">Aa</button>
           <button class="pill toggle" data-finsert="1" title="Insert a common pattern">Insert pattern</button>
@@ -1594,7 +1714,8 @@ class App {
           const at = el.selectionStart ?? el.value.length;
           el.value = el.value.slice(0, at) + s.pattern + el.value.slice(el.selectionEnd ?? at);
           this.filterSpec.q = el.value;
-          this.filterSpec.mode = 'regex';
+          // A size or date word works in either mode; a pattern piece needs regex.
+          if (!s.condition) this.filterSpec.mode = 'regex';
           el.focus();
           this.runFilter();
           this.renderSearch();
@@ -1926,16 +2047,7 @@ class App {
         : []),
       ...(paths.length
         ? [
-            {
-              label: 'Create ZIP from selection',
-              icon: 'archive',
-              run: async () => {
-                const dest = `${this.shell.activeTab().cwd === '/' ? '' : this.shell.activeTab().cwd}/sift-archive.zip`;
-                const r = await this.api('/api/archive/create', { method: 'POST', body: { sources: paths, dest } });
-                this.toast(r.op.status === 'done' ? 'ok' : 'err', r.op.status === 'done' ? 'ZIP created' : 'ZIP failed', r.op.error || dest);
-                this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
-              },
-            },
+            { label: 'Create ZIP…', icon: 'archive', run: () => this.createArchiveDialog(paths) },
           ]
         : []),
       { separator: true },
@@ -1969,6 +2081,8 @@ class App {
       { label: 'Copy to…', icon: 'copy', keys: 'Ctrl C', run: () => this.copyPathsTo(paths, 'copy') },
       { label: 'Move to…', icon: 'move', keys: 'Ctrl X', run: () => this.copyPathsTo(paths, 'move') },
       { label: 'Copy path', icon: 'copy', run: () => this.copyText(path) },
+      { label: paths.length > 1 ? `Duplicate ${paths.length} items` : 'Duplicate', icon: 'copy', keys: 'Ctrl D', run: () => this.duplicatePaths(paths) },
+      { label: 'Dates and read-only…', icon: 'clock', run: () => this.attrsDialog(paths) },
       { separator: true },
       { label: `Delete ${paths.length > 1 ? `${paths.length} items` : 'item'}`, icon: 'trash', danger: true, keys: 'Del', run: () => this.deletePaths(paths) },
     ];
@@ -3376,6 +3490,10 @@ class App {
     if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
       e.preventDefault();
       return this.command('reopen-tab');
+    }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      return this.duplicatePaths(this.selectedPaths());
     }
     if (mod && e.key.toLowerCase() === 'y') {
       e.preventDefault();
