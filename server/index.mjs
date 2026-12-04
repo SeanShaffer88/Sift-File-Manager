@@ -34,6 +34,7 @@ import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
 import { freeCopyName, checkNewName } from './lib/names.mjs';
 import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
 import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
+import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -1151,6 +1152,73 @@ route('POST', '/api/archive/create', async (q, req) => {
   if (fs.existsSync(dest)) throw Object.assign(new Error(`${path.basename(dest)} already exists: choose another name`), { status: 409 });
   const op = await ops.submit({ kind: 'archive-create', sources, dest });
   return { accepted: true, op, path: rel(dest) };
+});
+
+// --- checksums, split, join, merge ------------------------------------------
+// Group 2 of the plan to replace OneCommander offline (server/lib/pieces.mjs).
+// Split, join and merge make new files only, through the queue, with undo.
+
+/** The files an operation made, as the page names them. */
+function madeBy(op) {
+  try {
+    return (JSON.parse(op?.detail || '{}').made || []).map(rel);
+  } catch {
+    return [];
+  }
+}
+
+route('GET', '/api/hash', async (q) => {
+  const p = safe(q.path);
+  const st = await fsp.stat(p);
+  if (!st.isFile()) throw Object.assign(new Error('only a file has a checksum'), { status: 400 });
+  const algo = String(q.algo || 'sha256').toLowerCase();
+  const t0 = performance.now();
+  const hex = await hashFile(p, algo);
+  return { path: rel(p), algo, hex, size: st.size, ms: round(performance.now() - t0) };
+});
+
+route('POST', '/api/hash/check', async (q, req) => {
+  const body = await readBody(req);
+  const p = safe(body.path);
+  const want = readExpectedSum(body.expected, path.basename(p));
+  if (want.error) throw Object.assign(new Error(want.error), { status: 400 });
+  if (!want.algo) throw Object.assign(new Error('that sum is not the length of MD5, SHA-1, SHA-256 or SHA-512'), { status: 400 });
+  const hex = await hashFile(p, want.algo);
+  return { path: rel(p), algo: want.algo, hex, expected: want.hex, match: hex === want.hex };
+});
+
+route('POST', '/api/split', async (q, req) => {
+  const body = await readBody(req);
+  const src = safe(body.path);
+  const partSize = Math.floor(Number(body.part_size));
+  if (!(partSize >= 1024)) throw Object.assign(new Error('a part is at least 1 KB'), { status: 400 });
+  const st = await fsp.stat(src);
+  const count = partCount(st.size, partSize);
+  if (count > MAX_PARTS) throw Object.assign(new Error(`that would make ${count.toLocaleString()} parts; the most is ${MAX_PARTS}`), { status: 400 });
+  const dest = body.folder ? safe(body.folder) : null;
+  const op = await ops.submit({ kind: 'split', sources: [src], dest, options: { partSize } });
+  return { accepted: true, op, made: madeBy(op), parts: count };
+});
+
+route('POST', '/api/join', async (q, req) => {
+  const body = await readBody(req);
+  const part = safe(body.path);
+  const found = await findParts(part);
+  const op = await ops.submit({ kind: 'join', sources: [part], dest: null, options: {} });
+  return { accepted: true, op, made: madeBy(op), parts: found.parts.map(rel) };
+});
+
+route('POST', '/api/merge', async (q, req) => {
+  const body = await readBody(req);
+  const sources = (body.paths || []).map(safe);
+  if (sources.length < 2) throw Object.assign(new Error('merging needs two files or more'), { status: 400 });
+  const n = checkNewName(body.name);
+  if (!n.ok) throw Object.assign(new Error(n.error), { status: 400 });
+  const target = safe(path.join(body.folder ? safe(body.folder) : path.dirname(sources[0]), n.name));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${n.name} already exists: choose another name`), { status: 409 });
+  const separator = Object.hasOwn(SEPARATORS, body.separator) ? body.separator : 'newline';
+  const op = await ops.submit({ kind: 'merge', sources, dest: null, options: { target, separator } });
+  return { accepted: true, op, made: madeBy(op) };
 });
 
 // --- duplicate in place ------------------------------------------------------
