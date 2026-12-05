@@ -101,7 +101,7 @@ a clock — quiet for a quarter of a second, never longer than two — and too
 many changes at once are answered with a full re-read, which is all a
 re-read ever is. A watch that cannot be opened, or that fails, is written
 in the log and nothing more: `F5` works as it always did, and nothing
-polls. It is built on a branch, unreleased, and what the Windows watch
+polls. It is released in 1.10.0, and what the Windows watch
 does in a real window is Unverified, as everything here has been until a
 person sees it.
 
@@ -131,7 +131,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
 
 **In groups.** Each group is its own piece of work.
 
-1. *Files, deeper.* **Built, on a branch, not released.**
+1. *Files, deeper.* **Released in 1.11.0.**
    - Duplicate in place (`Ctrl`+`D`): "name (2).ext" beside the original,
      then (3), whatever is free; undone like a copy.
    - A ZIP named by the person, and a name that is taken is refused. Until
@@ -148,7 +148,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - Making a tar, plain or gzipped, as well as a ZIP: the name chosen says
      which (`.zip`, `.tar`, `.tar.gz`, `.tgz`). Long names go in pax headers;
      Windows' own `tar.exe` reads and unpacks what Sift writes, in a test.
-2. *Split, merge, checksums.* **Built, on a branch, not released.**
+2. *Split, merge, checksums.* **Released in 1.11.0.**
    - Checksums: SHA-256 at once, SHA-1, MD5 and SHA-512 on asking, each
      copied with a click; a pasted sum is checked, bare, as a line or a
      whole SHA256SUMS list, or BSD style.
@@ -162,7 +162,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
      break, a blank line, a header with each name, or nothing between them.
      A file of bytes is refused: that is what Join is for.
    - Each is an operation with undo that removes what it made.
-3. *Folder compare and sync.* **Built, on a branch, not released.**
+3. *Folder compare and sync.* **Released in 1.11.0.**
    - *Compare and sync folders…*, from the palette (the two panes of dual
      pane) or a folder's menu: only left, only right, different (and which
      side is newer), a file against a folder, and the same if asked; by size
@@ -175,7 +175,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
      operation with undo.
    - A file against a folder is never synced, nor what is in that folder;
      two folders inside each other are refused.
-4. *Encryption.* **Built, on a branch, not released.**
+4. *Encryption.* **Released in 1.11.0.**
    - *Encrypt with a password…* makes `name.ext.enc` beside the file
      (AES-256-GCM, the key from scrypt at 32 MB of memory a guess, both in
      Node itself); *Decrypt…* makes a new file again. The original stays
@@ -186,7 +186,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - The password is in the request's body only. It is not in the
      operation's record, the history, the live list or the database, and a
      test reads all four for it.
-5. *System and drives.* **Built, on a branch, not released.**
+5. *System and drives.* **Released in 1.11.0.**
    - *System and drives* (palette): the processor and its use, memory, how
      long the machine has been up, what Sift itself takes, and every drive
      with its free space, read again every two seconds while open, from
@@ -199,7 +199,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - Defragmenting is the system's own job: on Windows the panel opens
      *Optimize Drives*, and Sift does nothing to a drive itself. Not pressed
      in a test: it opens a window on the desktop.
-6. *Themes and layout, further.* **Built, on a branch, not released.**
+6. *Themes and layout, further.* **Released in 1.11.0.**
    - *Save the look as a theme…* (Settings) keeps every colour on screen,
      whether it starts from the dark or the light, and the density, layout
      and preview pane, by name.
@@ -211,7 +211,7 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - Fixed on the way: a theme's colours lost to the light theme's own, so
      Sepia, and any theme built on the light, showed the plain light
      colours. Seen in a browser, before and after.
-7. *Scripts and batches.* **Built, on a branch, not released.**
+7. *Scripts and batches.* **Released in 1.11.0.**
    - *Run a command on it…* (a file's menu) and *Scripts, batches and
      schedules…* (palette): a command over the selection, once per file in
      its own folder, or once in the folder on screen; the output of each,
@@ -248,8 +248,8 @@ name in its plan and uses another.
 
 It was to stop the release. Its author, told of it, asked for the release, and
 1.8.0 has it, written into its notes. 1.9.0 is packed with the same
-CrimsonInstall and has it too, written into its notes the same way, and so is
-1.10.0. CI expects it for as long as
+CrimsonInstall and has it too, written into its notes the same way, and so are
+1.10.0 and 1.11.0. CI expects it for as long as
 `native/crimsoninstall.json` lists it. When there is a CrimsonInstall without
 the fault, the pin moves to that, the fault comes off the list in the same
 change, CI will have checked that it is gone, and that is a release of its
@@ -259,27 +259,28 @@ own.
 
 | | |
 |---|---|
-| Latest release | **1.10.0.** The native shell watches the folder on screen: when another program changes it, Sift reads it again by itself, the way `F5` reads it, so the filter, the selection and the scroll are kept. A burst of changes is one re-read. The web app is 1.9.0's, unchanged. The platform code the old setup program left behind is gone — the registry writers, the shortcut maker and the user-folder finder, with their tests; the dialog stays. Removing Sift leaves it in the list of installed apps (above). Its release is handed out two ways — the setup program, and a PortableApps portable installer of the same program, built in the same workflow run. The Windows watch ran in CI, and nobody has seen a live refresh happen in a real window. |
-| The release before | **1.9.0.** The web app, in three slices: the address bar remembers where you have been and folders can be pinned, a step of it has a right-click menu with that folder's child folders under it, the filter takes regular expressions, and one scope — this folder, subfolders, whole root — is shared by the filter and the search. The previewer loads text a piece at a time, colours code, edits under guards, finds within itself, edits pictures only into new files, compares two files, and shows any file as hex. And a Text Lab of 84 transforms that chain, a terminal that is not an interactive one and cannot leave the folder Sift manages, themes as variable sets (Midnight and Sepia beyond dark and light, and your own, checked before it is trusted), and the environment with its secrets masked. The native shell is 1.8.0's, unchanged, and removing it leaves Sift in the list of installed apps (above). Its release is handed out two ways — the setup program, and a PortableApps portable installer of the same program, built in the same workflow run — where every release before it had the setup program alone. None of the new page work had been run in a browser when it was released. |
-| Before that | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. In the web app, what turns text into vectors for search can be chosen, and an adapter for a real model is written and has not been run with one. Removing it leaves Sift in the list of installed apps (above). Nobody had run its setup program by hand, or chosen either of the menu's new entries in a real window, when it was released. |
-| Earlier | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
-| Earlier still | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
-| The engine and the browser shell | Changed in 1.5.0 for the first time since 1.1.0, and again in 1.7.0, 1.8.0 and 1.9.0. They run from source with Node 22. |
+| Latest release | **1.11.0.** The web app takes most of what a OneCommander user looks for, offline: duplicate, named ZIPs and tar archives, a file's real type, dates and read-only changed, size and date words in the filter; checksums, split and join, text files merged; two folders compared and synced with undo; a file encrypted with a password; system and drives, and disk cleanup; commands run over a selection, saved scripts and schedules; themes saved by name and shared as files; a limit for the recycle area. The API asks for a token, and one Sift runs to a data folder. Search can use BAAI/bge-small-en-v1.5 on the CPU, with sqlite-vec, as optional add-ons, and file and folder names count as a third list. The native shell is 1.10.0's, unchanged, and removing it leaves Sift in the list of installed apps (above). Most of the new page work was run in a browser on Windows before release; the sentence model has not run with its real weights. |
+| The release before | **1.10.0.** The native shell watches the folder on screen: when another program changes it, Sift reads it again by itself, the way `F5` reads it, so the filter, the selection and the scroll are kept. A burst of changes is one re-read. The web app is 1.9.0's, unchanged. The platform code the old setup program left behind is gone — the registry writers, the shortcut maker and the user-folder finder, with their tests; the dialog stays. Removing Sift leaves it in the list of installed apps (above). Its release is handed out two ways — the setup program, and a PortableApps portable installer of the same program, built in the same workflow run. The Windows watch ran in CI, and nobody has seen a live refresh happen in a real window. |
+| Before that | **1.9.0.** The web app, in three slices: the address bar remembers where you have been and folders can be pinned, a step of it has a right-click menu with that folder's child folders under it, the filter takes regular expressions, and one scope — this folder, subfolders, whole root — is shared by the filter and the search. The previewer loads text a piece at a time, colours code, edits under guards, finds within itself, edits pictures only into new files, compares two files, and shows any file as hex. And a Text Lab of 84 transforms that chain, a terminal that is not an interactive one and cannot leave the folder Sift manages, themes as variable sets (Midnight and Sepia beyond dark and light, and your own, checked before it is trusted), and the environment with its secrets masked. The native shell is 1.8.0's, unchanged, and removing it leaves Sift in the list of installed apps (above). Its release is handed out two ways — the setup program, and a PortableApps portable installer of the same program, built in the same workflow run — where every release before it had the setup program alone. None of the new page work had been run in a browser when it was released. |
+| Earlier | **1.8.0.** The setup program is made by CrimsonInstall, where it was a program built here: a window with choices in it, a check and a repair of what is installed, and a download half the size. The right-click menu has *Open with…* and *Properties*, which are Windows' own, and `Alt`+`Enter` opens the second. In the web app, what turns text into vectors for search can be chosen, and an adapter for a real model is written and has not been run with one. Removing it leaves Sift in the list of installed apps (above). Nobody had run its setup program by hand, or chosen either of the menu's new entries in a real window, when it was released. |
+| Earlier still | **1.7.0.** In the web app: the server answers this machine and its own page and nobody else, where it used to answer anyone; a file keeps its tags when it is renamed or moved, by Sift or by anything else, and a lost database is rebuilt from the files; a rename leaves the file in its folder, where it used to move it to the top one; a link is no way out of the root; hidden files are hidden; the recycle area can be emptied; a cancelled or failed copy leaves no part of a file; the search badge says *fuzzy*; the database's schema number is acted on; `npm run seed` deletes nothing. CI runs the engine's tests, which it never had. And the documents say how to run it, back it up, and where it stops. In the native shell, an unused module is deleted and nothing a person can see is changed: the window it installs is 1.6.0's. Nothing it added to the page had been run in a browser when it was released, and the web app had been run on Linux only. |
+| Before those | **1.6.0.** Dragging inside the window: onto a folder in the list, a place in the sidebar, a step of the address bar. Files dragged in from Explorer are copied into the folder on screen. *New folder* and *Paste* in the menu of every row. A setup program installs it. Nobody had dragged anything in a real window when it was released, and nothing can be dragged out of it. |
+| The engine and the browser shell | Changed in 1.5.0 for the first time since 1.1.0, and again in 1.7.0, 1.8.0, 1.9.0 and 1.11.0. They run from source with Node 22. |
 
-## What 1.10.0 has not had
+## What 1.11.0 has not had
 
 A person running its setup program, or choosing *Open with…* or *Properties*
 in a real window. The setup program is 1.8.0's, unchanged; CI has installed
 with it and opened the dialog of the other, and nobody has done either by
 hand.
 
-Its web app: a browser. Everything 1.9.0 adds to the page — the dropdown,
-the crumb menu, the filter bar, the previewer's panels, the Text Lab, the
-terminal, the themes — was written and read and not run, and the web app has
-been run on Linux only
-([the 1.7.0 release notes](docs/releases/1.7.0.md) have the list of what
-that meant then). What 1.8.0 adds to search, an adapter for a real model,
-has not been run with one. The terminal has not been run on Windows.
+Its web app: a person. Before 1.11.0 the web app was run on Windows, and
+most of what 1.9.0 and 1.11.0 add to the page was driven in a browser there
+by Claude, against a test folder; no person has used it yet, and the
+browser checks are not committed (item 11 below). What 1.8.0 and 1.11.0 add
+to search, a real sentence model, has not been run with its real weights,
+and its threshold is a first guess until measured. *Optimize Drives* has not
+been pressed in a test.
 
 In its native shell, what 1.6.0 had not had: a person dragging anything. Of
 the other file operations, one person has used copy, paste and delete, and
@@ -437,8 +438,8 @@ file, hidden files are hidden, a link is shown as one and is no way out of
 the root, the recycle area can be emptied, and a copy that fails removes what
 it wrote. What they left undone is here with the rest.
 
-1. **Another user of the machine cannot use the API.** **Built, on a branch,
-   not released.** Every request to `/api/` needs Sift's token, kept in the
+1. **Another user of the machine cannot use the API.** **Released in
+   1.11.0.** Every request to `/api/` needs Sift's token, kept in the
    data folder as `token` and printed in the start-up link; the link swaps it
    for an HttpOnly, SameSite=Strict cookie and leaves the address, and a script
    sends it as `X-Sift-Token`. And a lock, `sift.lock`: a second Sift on the
@@ -462,7 +463,7 @@ it wrote. What they left undone is here with the rest.
    and the position announced, and then tried with one. Contrast checked in
    both themes, and a style for Windows' high-contrast mode.
 6. **The recycle area has a limit**, of size or of age, kept without being
-   asked. **Built, on a branch, not released**, and off unless set in
+   asked. **Released in 1.11.0**, and off unless set in
    Settings: what goes is gone for good. When set it is kept after every
    operation and every six hours, oldest deletions first, and written in the
    log; the deletions that went can no longer be undone, and undo says so.
@@ -471,8 +472,8 @@ it wrote. What they left undone is here with the rest.
    a folder opened as a folder, where it leads inside the root.
 8. **The root held against a link put in place during a request.** The check
    is made when the request arrives and the file is opened after.
-9. **A real embedding model** in place of the feature-hashed one. **Built, on
-   a branch, not released:** BAAI/bge-small-en-v1.5, quantized ONNX, on the
+9. **A real embedding model** in place of the feature-hashed one. **Released in
+   1.11.0:** BAAI/bge-small-en-v1.5, quantized ONNX, on the
    CPU in the workers, from a model folder beside Sift that `npm run
    fetch-model` fills once, checked against pinned sums; onnxruntime-node and
    sqlite-vec as optional add-ons; a trigram index over names and paths fused

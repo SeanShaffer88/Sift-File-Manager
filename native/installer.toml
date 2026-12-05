@@ -18,7 +18,7 @@
 program_name = "Sift"
 # Kept in step with package.json by tools/set-version.mjs, and held to it by
 # test/version.test.mjs. The build passes --version as well, from the same place.
-version = "1.10.0"
+version = "1.11.0"
 tagline = "A file manager that never freezes"
 # What the shortcuts start, and what "Launch" starts. At the root of the payload.
 exe_name = "sift.exe"

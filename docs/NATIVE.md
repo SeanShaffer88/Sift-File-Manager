@@ -1,6 +1,6 @@
 # The native shell
 
-**Version:** 1.10.0, the latest release. The native shell in it is 1.9.0's, changed: the folder on screen is watched and read again by itself (item 31). Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
+**Version:** 1.11.0, the latest release. The native shell in it is 1.10.0's, unchanged; 1.10.0 watched the folder on screen and read it again by itself (item 31). Inside release 1.1.0 the native shell called itself 0.2.0; since 1.2.0
 everything in the repository carries one number.
 **Scope:** a second front end for Sift — a Windows file manager window in Rust —
 that browses the real file system, changes it (rename, new folder, delete to
@@ -90,11 +90,14 @@ navigation, the previewer, the Text Lab, the terminal, themes and the
 environment inspector — and nothing here: the window it installs, and the
 setup program that installs it, are 1.8.0's.
 
-1.10.0 is the release after that, and the latest. It changes the native
+1.10.0 is the release after that. It changes the native
 shell and nothing else: the folder on screen is watched and read again
 when another program changes it (item 31), and `sift-platform` no longer
 carries the registry writers, the shortcut maker and the user-folder finder
 that only the old setup program called.
+
+1.11.0 is the release after that, and the latest. It changes the web app
+and nothing here: the window it installs is 1.10.0's.
 
 ## The rules it is built on
 
