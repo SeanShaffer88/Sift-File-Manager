@@ -681,6 +681,162 @@ class App {
   }
 
   // ------------------------------------------------------------- operations
+  /** SHA-256 at once, the others on asking, and a pasted sum checked. */
+  checksumDialog(path) {
+    const name = path.split(/[\\/]/).pop();
+    const algos = [['sha256', 'SHA-256'], ['sha1', 'SHA-1'], ['md5', 'MD5'], ['sha512', 'SHA-512']];
+    const body = `
+      <div class="mono" style="display:grid;gap:8px">
+        ${algos.map(([id, label]) => `<div class="ck-row" data-algo="${id}" style="display:grid;grid-template-columns:70px 1fr auto;gap:8px;align-items:center">
+          <span class="hint">${label}</span><span class="ck-hex" style="word-break:break-all;font-size:11.5px">${id === 'sha256' ? 'working…' : ''}</span>
+          <button class="btn small ghost" data-ck="${id}">${id === 'sha256' ? 'Copy' : 'Work out'}</button></div>`).join('')}
+      </div>
+      <div class="field" style="margin-top:14px"><label>Compare with a sum: paste the sum, or a line or whole list from a SHA256SUMS file</label>
+        <textarea class="input" id="ck-paste" rows="3" spellcheck="false" style="font-family:var(--mono);font-size:11.5px"></textarea></div>
+      <div id="ck-result" class="hint" aria-live="polite"></div>`;
+    const sheet = this.sheet({
+      title: `Checksums — ${name}`,
+      body,
+      wide: true,
+      foot: [{ spacer: true }, { label: 'Check', primary: true, keepOpen: true, action: (h) => check(h) }, { label: 'Close', ghost: true }],
+    });
+    const hexes = {};
+    const work = async (algo) => {
+      const rowEl = sheet.querySelector(`[data-algo="${algo}"]`);
+      const out = rowEl.querySelector('.ck-hex');
+      const btn = rowEl.querySelector('button');
+      out.textContent = 'working…';
+      btn.disabled = true;
+      try {
+        const r = await this.api(`/api/hash?path=${encodeURIComponent(path)}&algo=${algo}`);
+        hexes[algo] = r.hex;
+        out.textContent = r.hex;
+        btn.textContent = 'Copy';
+      } catch (e) {
+        out.textContent = e.message;
+      }
+      btn.disabled = false;
+    };
+    sheet.querySelectorAll('[data-ck]').forEach((b) =>
+      b.addEventListener('click', () => (hexes[b.dataset.ck] ? this.copyText(hexes[b.dataset.ck]) : work(b.dataset.ck)))
+    );
+    const check = async (h) => {
+      const res = h.querySelector('#ck-result');
+      res.textContent = 'checking…';
+      res.style.color = '';
+      try {
+        const r = await this.api('/api/hash/check', { method: 'POST', body: { path, expected: h.querySelector('#ck-paste').value } });
+        const label = { sha256: 'SHA-256', sha1: 'SHA-1', md5: 'MD5', sha512: 'SHA-512' }[r.algo] || r.algo;
+        res.textContent = r.match ? `Matches. The ${label} of ${name} is the sum pasted.` : `Does not match. The ${label} of ${name} is ${r.hex}; the sum pasted is ${r.expected}.`;
+        res.style.color = r.match ? 'var(--ok)' : 'var(--danger)';
+      } catch (e) {
+        res.textContent = e.message;
+        res.style.color = 'var(--danger)';
+      }
+    };
+    work('sha256');
+  }
+
+  /** Parts of a chosen size, named name.ext.001 and on, with a sum to join them by. */
+  async splitDialog(path, row) {
+    const name = path.split(/[\\/]/).pop();
+    let size = row?.size;
+    if (!(size >= 0)) size = (await this.api(`/api/attrs?path=${encodeURIComponent(path)}`).catch(() => ({}))).size;
+    const MB = 1024 * 1024;
+    const presets = [[1, '1 MB'], [10, '10 MB'], [25, '25 MB (most email)'], [100, '100 MB'], [650, '650 MB (a CD)'], [4095, '4 GB less 1 MB (FAT32 drives)']];
+    const body = `
+      <div class="hint" style="margin-bottom:10px">${escapeHtml(name)} is ${fmtSize(size || 0)}. The parts are named ${escapeHtml(name)}.001, .002 and on, which 7-Zip and Total Commander can also join, and ${escapeHtml(name)}.sha256 holds a sum that proves the join. The original stays as it is.</div>
+      <div class="field"><label>Size of each part</label>
+        <select class="input" id="sp-preset">${presets.map(([mb, label]) => `<option value="${mb}">${label}</option>`).join('')}<option value="custom">Another size, in MB…</option></select></div>
+      <div class="field" id="sp-custom-wrap" hidden><label>Megabytes per part</label><input class="input" id="sp-custom" type="number" min="0.01" step="any" value="50" /></div>
+      <div class="hint" id="sp-count"></div>`;
+    const partBytes = (h) => {
+      const v = h.querySelector('#sp-preset').value;
+      return Math.floor((v === 'custom' ? Number(h.querySelector('#sp-custom').value) : Number(v)) * MB);
+    };
+    const paint = (h) => {
+      h.querySelector('#sp-custom-wrap').hidden = h.querySelector('#sp-preset').value !== 'custom';
+      const b = partBytes(h);
+      h.querySelector('#sp-count').textContent = b > 0 ? `${Math.max(1, Math.ceil((size || 0) / b)).toLocaleString()} part(s).` : 'Give a size.';
+    };
+    this.sheet({
+      title: `Split ${name}`,
+      body,
+      foot: [
+        { spacer: true },
+        { label: 'Cancel', ghost: true },
+        {
+          label: 'Split',
+          primary: true,
+          action: async (h) => {
+            try {
+              const r = await this.api('/api/split', { method: 'POST', body: { path, part_size: partBytes(h) } });
+              if (r.op.status !== 'done') return this.toast('err', 'Not split', r.op.error || 'it did not finish');
+              this.toast('ok', `Split into ${r.parts} part(s)`, `${r.made.slice(-1)[0]} holds the sum — undo from Ctrl+Z.`);
+              this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+            } catch (e) {
+              this.toast('err', 'Not split', e.message);
+            }
+          },
+        },
+      ],
+      onMount: (h) => {
+        h.querySelector('#sp-preset').value = String(size > 100 * MB ? 100 : size > 10 * MB ? 10 : 1);
+        h.querySelector('#sp-preset').addEventListener('change', () => paint(h));
+        h.querySelector('#sp-custom').addEventListener('input', () => paint(h));
+        paint(h);
+      },
+    });
+  }
+
+  /** Join name.ext.001, .002 … back into name.ext, checked against its sum. */
+  async joinParts(path) {
+    try {
+      const r = await this.api('/api/join', { method: 'POST', body: { path } });
+      if (r.op.status !== 'done') return this.toast('err', 'Not joined', r.op.error || 'it did not finish');
+      this.toast('ok', `Joined ${r.parts.length} part(s)`, `${r.made[0]} — undo from Ctrl+Z.`);
+      await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+      this.shell.revealName?.(r.made[0].split('/').pop());
+    } catch (e) {
+      this.toast('err', 'Not joined', e.message);
+    }
+  }
+
+  /** Text files into one new file, in the order they are listed. */
+  mergeDialog(paths) {
+    const names = paths.map((p) => p.split(/[\\/]/).pop());
+    const ext = (names[0].match(/\.[^.]+$/) || [''])[0];
+    const body = `
+      <div class="hint" style="margin-bottom:8px">In the order they are listed. Text files only: files of bytes are joined with Split's parts instead. The files themselves are not changed.</div>
+      <div class="mono" style="font-size:11.5px;max-height:140px;overflow:auto;margin-bottom:10px">${names.map((n, i) => `<div>${i + 1}. ${escapeHtml(n)}</div>`).join('')}</div>
+      <div class="field"><label>Name of the new file</label><input class="input" id="mg-name" value="${escapeHtml(`merged${ext}`)}" spellcheck="false" /></div>
+      <div class="field"><label>Between each file</label><select class="input" id="mg-sep">
+        <option value="newline">A line break</option><option value="blank">A blank line</option><option value="header">A header with each file's name</option><option value="none">Nothing</option></select></div>`;
+    this.sheet({
+      title: `Merge ${paths.length} files`,
+      body,
+      foot: [
+        { spacer: true },
+        { label: 'Cancel', ghost: true },
+        {
+          label: 'Merge',
+          primary: true,
+          action: async (h) => {
+            try {
+              const r = await this.api('/api/merge', { method: 'POST', body: { paths, name: h.querySelector('#mg-name').value, separator: h.querySelector('#mg-sep').value } });
+              if (r.op.status !== 'done') return this.toast('err', 'Not merged', r.op.error || 'it did not finish');
+              this.toast('ok', 'Merged', `${r.made[0]} — undo from Ctrl+Z.`);
+              await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+              this.shell.revealName?.(r.made[0].split('/').pop());
+            } catch (e) {
+              this.toast(e.status === 409 ? 'warn' : 'err', e.status === 409 ? 'That name is taken' : 'Not merged', e.message);
+            }
+          },
+        },
+      ],
+    });
+  }
+
   /** A copy of each beside it, "name (2).ext": through the queue, undoable. */
   async duplicatePaths(paths) {
     if (!paths?.length) return this.toast('warn', 'Nothing selected', 'Select what to duplicate first.');
@@ -2083,6 +2239,15 @@ class App {
       { label: 'Copy path', icon: 'copy', run: () => this.copyText(path) },
       { label: paths.length > 1 ? `Duplicate ${paths.length} items` : 'Duplicate', icon: 'copy', keys: 'Ctrl D', run: () => this.duplicatePaths(paths) },
       { label: 'Dates and read-only…', icon: 'clock', run: () => this.attrsDialog(paths) },
+      ...(!row.dir && paths.length === 1
+        ? [
+            { label: 'Checksums…', icon: 'shield', run: () => this.checksumDialog(path) },
+            /\.\d{3,}$/.test(row.name)
+              ? { label: 'Join the parts', icon: 'archive', run: () => this.joinParts(path) }
+              : { label: 'Split into parts…', icon: 'archive', run: () => this.splitDialog(path, row) },
+          ]
+        : []),
+      ...(paths.length >= 2 && !row.dir ? [{ label: `Merge ${paths.length} text files into one…`, icon: 'doc', run: () => this.mergeDialog(paths) }] : []),
       { separator: true },
       { label: `Delete ${paths.length > 1 ? `${paths.length} items` : 'item'}`, icon: 'trash', danger: true, keys: 'Del', run: () => this.deletePaths(paths) },
     ];

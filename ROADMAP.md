@@ -146,10 +146,20 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
      `smaller:500kb`, `newer:7d`, `older:1y`, `after:2026-11-01`,
      `before:2026-12-01`, alone or with a name.
    - Not yet: making a tar, which only ZIP is so far.
-2. *Split, merge, checksums.* Split a large file into numbered parts and
-   join them again, with a checksum to prove the join; merge text files
-   into one; SHA-256 and other hashes of a file, compared with a sum a
-   person pastes.
+2. *Split, merge, checksums.* **Built, on a branch, not released.**
+   - Checksums: SHA-256 at once, SHA-1, MD5 and SHA-512 on asking, each
+     copied with a click; a pasted sum is checked, bare, as a line or a
+     whole SHA256SUMS list, or BSD style.
+   - Split a file into parts of a chosen size, named `name.ext.001` and on,
+     as 7-Zip and Total Commander read them, with `name.ext.sha256` beside
+     them. The original stays.
+   - Join, from any part: written under a temporary name, checked against
+     the sum, and kept only when it matches; a name that is taken is
+     refused.
+   - Merge text files into a new one, in the order listed, with a line
+     break, a blank line, a header with each name, or nothing between them.
+     A file of bytes is refused: that is what Join is for.
+   - Each is an operation with undo that removes what it made.
 3. *Folder compare and sync.* Two folders side by side: only in one, only
    in the other, different, the same. Sync copies what is chosen, one way or
    both. What it would remove goes to the recycle area, and nothing is

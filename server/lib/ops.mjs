@@ -19,6 +19,7 @@ import { pipeline } from 'node:stream/promises';
 import { normKey } from './db.mjs';
 import { rekeyPaths, copyPaths, dropPaths, restream } from './tagsync.mjs';
 import { extractEntry, listArchive, createZip } from './archive.mjs';
+import { splitFile, joinParts, mergeFiles } from './pieces.mjs';
 
 const TRASH_DIR = '.sift-trash';
 
@@ -228,7 +229,7 @@ export class OperationEngine extends EventEmitter {
           spec.dest || null,
           spec.sources?.length || 1,
           JSON.stringify({ options: spec.options || {} }),
-          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs'].includes(spec.kind) ? 1 : 0
+          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs', 'split', 'join', 'merge'].includes(spec.kind) ? 1 : 0
         ).lastInsertRowid
     );
     const op = { id, ...spec, cancelRequested: false };
@@ -317,6 +318,7 @@ export class OperationEngine extends EventEmitter {
       let result;
       if (op.kind === 'copy' || op.kind === 'duplicate') result = await this._copyMany(op);
       else if (op.kind === 'attrs') result = await this._attrs(op);
+      else if (op.kind === 'split' || op.kind === 'join' || op.kind === 'merge') result = await this._pieces(op);
       else if (op.kind === 'move') result = await this._moveMany(op);
       else if (op.kind === 'rename') result = await this._rename(op);
       else if (op.kind === 'delete') result = await this._deleteMany(op);
@@ -407,6 +409,29 @@ export class OperationEngine extends EventEmitter {
       this._progress(op, { done_items: items, current: path.basename(p) });
     }
     return { items };
+  }
+
+  /**
+   * Split, join and merge (pieces.mjs). Each makes new files only; undoing it
+   * removes what it made, while nothing has changed them since.
+   */
+  async _pieces(op) {
+    const o = op.options || {};
+    let bytes = 0;
+    const onBytes = (n) => {
+      bytes = n;
+      this._progress(op, { done_bytes: n, current: path.basename(op.sources[0]) });
+    };
+    const cancelled = () => this._isCancelled(op);
+    let made;
+    if (op.kind === 'split') made = (await splitFile(op.sources[0], Number(o.partSize), { destDir: op.dest || undefined, onBytes, cancelled })).made;
+    else if (op.kind === 'join') made = [(await joinParts(op.sources[0], { destDir: op.dest || null, onBytes, cancelled })).target];
+    else made = [(await mergeFiles(op.sources, o.target, { separator: o.separator, onBytes, cancelled })).target];
+    let seq = 0;
+    for (const p of made) this._addStep(op, seq++, 'remove', { path: p }, { path: p, expect: await fingerprint(p) });
+    // What the page shows when it is done: the files made.
+    this.db.prepare('UPDATE op SET detail=? WHERE id=?').run(JSON.stringify({ options: o, made }), op.id);
+    return { bytes, items: made.length };
   }
 
   _addStep(op, seq, kind, payload, guard = null) {
