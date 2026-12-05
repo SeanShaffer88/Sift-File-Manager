@@ -12,8 +12,9 @@
 // once the indexer's timing had moved a little.
 //
 // What is held here: the mechanism, so that the next person does not have to
-// find it again; and that a change which reads and then writes goes through
-// while another connection commits as fast as it can.
+// find it again; that while a change is being made no other connection can
+// save anything; and that a change which reads and then writes goes through
+// while a real thread keeps committing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -73,6 +74,25 @@ test('the mechanism: a transaction that has read cannot write once another conne
     setSetting(a, 'seen', 2);
   });
   assert.equal(getSetting(b, 'seen'), 2);
+});
+
+test('while a change is being made nothing else can be saved, so what it has read stays true', (t) => {
+  // The property itself, with no thread and no clock in it. The other
+  // connection is told not to wait, so that it says at once whether it may
+  // write. Begun with a savepoint, the change holds nothing while it reads:
+  // the other connection's write goes through, and this fails at that line.
+  const { open } = scratch(t);
+  const a = open();
+  const b = open();
+  b.exec('PRAGMA busy_timeout = 0');
+  setSetting(a, 'seen', 0);
+  atomically(a, 'sift_test', () => {
+    assert.equal(getSetting(a, 'seen'), 0);
+    assert.throws(() => setSetting(b, 'indexer', 1), /database is locked/, 'the other connection has to wait its turn');
+    setSetting(a, 'seen', 1);
+  });
+  setSetting(b, 'indexer', 2);
+  assert.equal(getSetting(b, 'seen'), 1, 'and when the change is made, it has its turn and sees it');
 });
 
 test('all of it or none of it, and a change inside another is a part of that one', (t) => {

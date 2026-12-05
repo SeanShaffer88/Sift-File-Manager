@@ -708,9 +708,7 @@ jobs:
     # operation that did not exist and passed on either answer, and a cancelled
     # copy was being recorded as a failed one.
     #
-    # On Linux only. The engine's tests have never been run on Windows, where
-    # tags go into alternate data streams and not extended attributes: that
-    # path is written and not tried, and the README says so.
+    # On Linux here; the engine-windows job runs the same on Windows.
     #
     # The second step is the benchmark tables. The tables in README.md and
     # docs/BENCHMARKS.md are held to each other and to the budgets in the code,
@@ -782,6 +780,40 @@ jobs:
           fi
           echo "every step passed"
 
+  engine-windows:
+    # The engine and the browser shell's tests, on Windows: everything
+    # `npm test` runs, as the engine job does on Linux.
+    #
+    # Until this job, no run anywhere ran them on Windows, and they did not
+    # pass there: 13 failed on a Windows checkout at 1.8.0 (line endings, a
+    # database left open, git status through a short 8.3 path), and the
+    # This folder and Subfolders scopes found nothing below a folder on
+    # Windows from 1.9.0 until it was seen by hand. Tags in NTFS streams, the
+    # terminal's Stop and Windows paths are what this job is for.
+    name: engine (windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The engine's tests, on Windows
+        run: |
+          set -o pipefail
+          echo "=== node $(node --version) on $(uname -s): npm test ==="
+          npm test 2>&1 | tee engine-windows.log
+      - name: The log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-windows-log
+          path: engine-windows.log
+          if-no-files-found: ignore
+
   release:
     # The last job, and the only place a release is made or added to.
     #
@@ -792,7 +824,7 @@ jobs:
     # anything failed. The file it publishes is the artifact the Windows job
     # uploaded, which that job uploads only after installing with it.
     name: release
-    needs: [windows, linux, contract, engine]
+    needs: [windows, linux, contract, engine, engine-windows]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.installer_for != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10

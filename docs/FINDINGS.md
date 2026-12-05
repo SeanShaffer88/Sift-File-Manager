@@ -199,6 +199,18 @@ It had not been seen because the indexer has to commit inside a window of about
 a millisecond. In the runs made before the merge it never did. After it, the
 test that goes through the server's routes failed about one run in ten here.
 
+**And the test of the fix failed once too**, on the run that was to publish
+1.8.0. It made its changes beside a thread that kept committing, and to be sure
+that thread had really been writing, it held it to twenty commits. Twenty was
+what one machine did. CI's gave it twelve, the job failed, and the release was
+published from a second run of that job. A number that says how fast a machine
+is does not belong in a test of what is true. The property is now held by a
+test with no thread and no clock in it: while a change is being made, another
+connection that tries to write is refused. The test with the thread stays,
+and no longer counts against a clock: it goes on until both sides have done
+enough, and fails at once, in about a tenth of a second, with the old
+beginning put back. The new one fails in about a hundredth.
+
 ## The pattern
 
 That one, the last of *By measuring*, names it: **the numbers in this build that were wrong were
