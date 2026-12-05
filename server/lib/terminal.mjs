@@ -80,7 +80,8 @@ export class Terminal {
       // The command runs under a shell, so the process to stop is the group
       // the shell leads: stopping the shell alone would leave the command
       // itself running, holding the output open, until it finished anyway.
-      if (process.platform === 'win32') child.kill();
+      // On Windows there are no process groups: taskkill stops the tree.
+      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
       else {
         try {
           process.kill(-child.pid, 'SIGTERM');
@@ -111,7 +112,9 @@ export class Terminal {
     return new Promise((resolve, reject) => {
       let child;
       try {
-        child = spawn(text, { cwd: this.cwdAbs, shell: true, env: process.env, windowsHide: true, detached: process.platform !== 'win32' });
+        // Sift's own token stays out of what a command can read.
+        const { SIFT_TOKEN: _token, ...env } = process.env;
+        child = spawn(text, { cwd: this.cwdAbs, shell: true, env, windowsHide: true, detached: process.platform !== 'win32' });
       } catch (e) {
         reject(e);
         return;
