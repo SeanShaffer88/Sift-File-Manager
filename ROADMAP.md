@@ -145,7 +145,9 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - The name filter takes size and date words: `larger:10mb`,
      `smaller:500kb`, `newer:7d`, `older:1y`, `after:2026-11-01`,
      `before:2026-12-01`, alone or with a name.
-   - Not yet: making a tar, which only ZIP is so far.
+   - Making a tar, plain or gzipped, as well as a ZIP: the name chosen says
+     which (`.zip`, `.tar`, `.tar.gz`, `.tgz`). Long names go in pax headers;
+     Windows' own `tar.exe` reads and unpacks what Sift writes, in a test.
 2. *Split, merge, checksums.* **Built, on a branch, not released.**
    - Checksums: SHA-256 at once, SHA-1, MD5 and SHA-512 on asking, each
      copied with a click; a pasted sum is checked, bare, as a line or a

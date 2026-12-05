@@ -32,6 +32,7 @@ import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
 import { freeCopyName, checkNewName } from './lib/names.mjs';
+import { archiveKindOf } from './lib/archive.mjs';
 import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
 import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
@@ -1152,7 +1153,8 @@ route('POST', '/api/archive/create', async (q, req) => {
   if (body.name != null) {
     const n = checkNewName(body.name);
     if (!n.ok) throw Object.assign(new Error(n.error), { status: 400 });
-    const name = n.name.toLowerCase().endsWith('.zip') ? n.name : `${n.name}.zip`;
+    // .zip, .tar, .tar.gz or .tgz, as the name says; .zip when it says none.
+    const name = archiveKindOf(n.name) ? n.name : `${n.name}.zip`;
     dest = safe(path.join(safe(body.folder || path.dirname(sources[0])), name));
   } else dest = safe(body.dest);
   // A new archive never takes the place of a file that is there: until now
