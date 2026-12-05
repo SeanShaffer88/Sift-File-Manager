@@ -1,0 +1,2099 @@
+job: native / windows
+event: push (refs/tags/v1.11.0)
+commit: 2c015443f624f1f65be091e7e16a479125031b4d
+when: 2026-12-05T04:48:49Z
+---
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+clippy 0.1.100 (20ddd01716 2026-11-25)
+=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===
+   Compiling sift-core v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\core)
+   Compiling sift-resgen v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\resgen)
+   Compiling sift-fs v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\fs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.64s
+     Running unittests src\lib.rs (target\debug\build\sift-core/681a56d4e7678115\out\sift_core-681a56d4e7678115.exe)
+
+running 112 tests
+test command::tests::every_command_is_registered_exactly_once_in_index_order ... ok
+test command::tests::list_keys_stand_down_while_a_text_field_has_the_keyboard ... ok
+test command::tests::motions_are_bound_to_the_key_they_are_named_for ... ok
+test command::tests::every_listed_command_can_show_a_title_and_most_show_a_chord ... ok
+test command::tests::ids_and_titles_are_unique_and_well_formed ... ok
+test command::tests::no_chord_is_bound_twice ... ok
+test diag::tests::a_zero_capacity_log_still_holds_the_latest_record ... ok
+test diag::tests::records_are_numbered_in_order_and_old_ones_fall_off_the_front ... ok
+test driver::tests::every_refusal_settles_without_asking_for_more ... ok
+test entry::tests::a_directory_never_has_a_size ... ok
+test entry::tests::every_kind_survives_the_byte_round_trip ... ok
+test command::tests::the_palette_ranks_what_was_typed ... ok
+test entry::tests::extension_rules_match_the_engine ... ok
+test driver::tests::more_effects_than_one_call_may_route_wait_for_the_next_call ... ok
+test entry::tests::the_os_name_is_the_display_name_unless_it_had_to_be_repaired ... ok
+test geom::tests::an_empty_rect_contains_nothing ... ok
+test driver::tests::a_backlog_is_reported_so_the_window_knows_to_come_back ... ok
+test geom::tests::containment_is_half_open_so_shared_edges_belong_to_one_rect ... ok
+test geom::tests::hex_and_mix ... ok
+test geom::tests::inset_and_intersect_never_go_negative ... ok
+test input::tests::chords_print_the_way_a_menu_would ... ok
+test meta::tests::a_rule_on_the_root_reaches_everything ... ok
+test meta::tests::keys_are_normalised_once_on_the_way_in ... ok
+test meta::tests::tags_resolve_by_exact_path_sorted_by_leaf ... ok
+test meta::tests::the_most_specific_colour_wins_and_inheritance_is_reported ... ok
+test meta::tests::two_tags_with_the_same_leaf_show_once ... ok
+test ops::tests::a_taken_name_is_numbered_before_its_extension ... ok
+test ops::tests::an_outcome_counts_every_failure_and_keeps_only_the_first_few ... ok
+test ops::tests::errors_name_the_path_and_classify_what_the_system_said ... ok
+test ops::tests::names_that_already_mean_something_are_refused_everywhere ... ok
+test ops::tests::every_generated_name_is_itself_a_valid_name ... ok
+test ops::tests::names_windows_would_take_for_another_are_recognised ... ok
+test ops::tests::ordinary_names_pass_under_both_sets_of_rules ... ok
+test ops::tests::the_extension_is_what_follows_the_last_dot_of_a_file ... ok
+test ops::tests::unix_allows_what_only_windows_minds ... ok
+test ops::tests::windows_refuses_what_it_would_otherwise_change_or_misread ... ok
+test paths::tests::a_dot_means_nothing_and_is_removed ... ok
+test paths::tests::a_drive_root_is_as_far_up_as_it_goes ... ok
+test paths::tests::a_drive_with_no_root_means_the_root_of_that_drive ... ok
+test ops::tests::candidates_keep_the_name_if_they_can_and_never_repeat ... ok
+test paths::tests::a_long_name_keeps_both_ends_in_a_message ... ok
+test paths::tests::a_path_that_is_already_tidy_comes_back_as_it_was_written ... ok
+test paths::tests::a_relative_path_keeps_the_steps_it_cannot_cancel ... ok
+test paths::tests::a_rooted_path_with_no_drive_is_resolved_without_inventing_one ... ok
+test paths::tests::a_share_is_a_root_of_its_own ... ok
+test paths::tests::a_step_up_cancels_the_folder_before_it ... ok
+test paths::tests::above_the_root_there_is_only_the_root ... ok
+test paths::tests::either_slash_separates_and_a_rebuilt_path_uses_backslashes ... ok
+test paths::tests::one_separator_is_left_between_names_and_none_at_the_end ... ok
+test paths::tests::one_folder_holds_another_when_it_is_that_folder_or_an_ancestor_of_it ... ok
+test paths::tests::tidying_twice_changes_nothing_more ... ok
+test paths::tests::two_paths_are_on_one_volume_when_they_are_written_under_one_drive_or_share ... ok
+test perf::tests::a_tail_percentile_is_withheld_until_there_are_enough_samples ... ok
+test paths::tests::what_comes_back_has_no_step_left_that_could_have_been_taken ... ok
+test perf::tests::median_and_percentiles_use_nearest_rank ... ok
+test perf::tests::nothing_recorded_means_nothing_to_report ... ok
+test perf::tests::the_ring_keeps_only_the_most_recent_samples ... ok
+test perf::tests::values_that_are_not_measurements_are_ignored ... ok
+test ports::tests::a_cancel_flag_is_shared_between_clones ... ok
+test ports::tests::a_watch_failure_names_the_folder_or_says_there_is_no_watcher ... ok
+test ports::tests::every_error_names_the_path_and_most_offer_a_next_step ... ok
+test ports::tests::internal_failures_carry_what_went_wrong ... ok
+test ports::tests::io_errors_are_classified_by_kind_not_by_message ... ok
+test ports::tests::os_codes_are_printed_the_way_each_kind_is_usually_written ... ok
+test scene::tests::a_width_worked_back_from_the_text_is_sometimes_a_hair_short ... ok
+test ports::tests::what_the_recycle_bin_did_not_take_is_named_with_the_reason ... ok
+test scene::tests::empty_and_invisible_things_are_not_emitted ... ok
+test scene::tests::no_room_means_no_text ... ok
+test scene::tests::text_given_exactly_its_own_width_fits_whatever_the_font ... ok
+test scene::tests::text_that_does_not_fit_is_cut_with_an_ellipsis_inside_the_width ... ok
+test scene::tests::text_that_fits_is_borrowed_untouched ... ok
+test scene::tests::the_topmost_region_wins ... ok
+test selection::tests::a_selection_follows_its_entries_through_a_reorder ... ok
+test selection::tests::an_empty_selection_remaps_to_an_empty_one_of_the_new_length ... ok
+test selection::tests::ctrl_click_toggles_and_moves_the_anchor_only_when_adding ... ok
+test selection::tests::entries_filtered_out_leave_the_selection ... ok
+test selection::tests::equality_is_about_what_is_selected_not_about_how_it_got_there ... ok
+test selection::tests::focusing_a_selected_row_moves_the_lead_and_nothing_else ... ok
+test selection::tests::keyboard_movement_clamps_and_does_not_wrap ... ok
+test selection::tests::out_of_range_indices_are_ignored_not_panicked ... ok
+test selection::tests::plain_click_replaces_the_selection ... ok
+test selection::tests::moving_the_cursor_does_not_visit_the_whole_listing ... ok
+test selection::tests::resizing_a_changed_listing_drops_stale_selection ... ok
+test selection::tests::select_all_and_invert ... ok
+test selection::tests::shift_arrow_extends_from_the_anchor ... ok
+test selection::tests::shift_click_selects_the_inclusive_range_and_drops_the_rest ... ok
+test selection::tests::shift_click_without_an_anchor_behaves_as_a_plain_click ... ok
+test textfield::tests::a_selected_field_is_replaced_by_the_first_keystroke ... ok
+test textfield::tests::arrows_move_by_character_and_shift_extends ... ok
+test textfield::tests::control_characters_are_dropped_from_pasted_text ... ok
+test textfield::tests::ctrl_backspace_removes_one_path_segment ... ok
+test textfield::tests::deleting_never_splits_a_character ... ok
+test textfield::tests::keys_that_do_not_edit_are_reported_as_unhandled ... ok
+test textfield::tests::part_of_the_text_can_be_selected_and_typed_over ... ok
+test textfield::tests::select_all_then_type_replaces_everything ... ok
+test textfield::tests::typing_inserts_at_the_cursor ... ok
+test theme::tests::every_kind_has_an_icon_colour_that_shows_on_the_list ... ok
+test theme::tests::text_is_readable_on_every_background_it_is_drawn_on ... ok
+test theme::tests::the_selected_row_is_distinguishable_from_an_unselected_one ... ok
+test view::tests::age_and_date_take_the_clock_as_an_argument ... ok
+test view::tests::columns_cover_the_row_exactly ... ok
+test view::tests::every_sort_key_orders_and_reverses_with_folders_still_first ... ok
+test view::tests::filtering_handles_names_outside_ascii ... ok
+test view::tests::filtering_narrows_without_touching_the_data ... ok
+test view::tests::folders_lead_and_hidden_entries_stay_out_by_default ... ok
+test view::tests::natural_order_compares_digit_runs_as_numbers ... ok
+test view::tests::metadata_reaches_the_rows ... ok
+test view::tests::positions_map_back_to_entries ... ok
+test view::tests::rows_are_formatted_once_and_a_folder_is_never_zero_bytes ... ok
+test view::tests::sizes_are_binary ... ok
+test view::tests::what_is_listed_is_counted_apart_from_what_the_folder_holds ... ok
+test selection::tests::the_fast_paths_agree_with_the_flags_under_any_sequence_of_operations ... ok
+
+test result: ok. 112 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests\app.rs (target\debug\build\sift-core/c3e764f816d99d9d\out\app-c3e764f816d99d9d.exe)
+
+running 62 tests
+test a_crumb_the_bar_has_no_room_for_is_shortened_not_spilled ... ok
+test a_failed_navigation_keeps_the_listing_reports_why_and_leaves_history_alone ... ok
+test a_double_click_opens_and_two_slow_clicks_do_not ... ok
+test a_filter_with_no_matches_says_so_and_how_to_get_out ... ok
+test a_frame_shows_the_chrome_the_rows_and_the_status_line ... ok
+test a_header_click_sorts_a_second_click_reverses_and_the_selection_follows_the_file ... ok
+test a_folder_reached_the_long_way_round_still_shows_its_tags ... ok
+test a_notice_from_outside_is_shown_and_logged ... ok
+test a_partly_scrolled_row_is_clipped_to_the_list_area ... ok
+test a_place_written_the_long_way_round_opens_and_is_known_by_its_own_name ... ok
+test a_right_click_selects_the_row_and_opens_its_menu ... ok
+test a_short_list_has_no_scrollbar_thumb ... ok
+test a_start_directory_that_cannot_be_read_is_reported_in_place ... ok
+test a_start_folder_written_the_long_way_round_is_opened_under_its_own_name ... ok
+test an_answer_to_a_superseded_request_is_ignored_in_either_order ... ok
+test an_idle_window_is_not_asked_to_wake_and_a_busy_one_is_told_exactly_when ... ok
+test any_window_size_lays_out_without_panicking ... ok
+test breadcrumbs_navigate_and_the_current_one_refreshes_without_adding_history ... ok
+test a_crumb_with_room_is_drawn_as_it_is_named_whatever_the_font ... ok
+test click_ctrl_click_and_shift_click_follow_explorers_rules ... ok
+test clicking_away_from_the_address_bar_abandons_it_but_keeps_an_applied_filter ... ok
+test commands_that_cannot_apply_do_nothing ... ok
+test end_with_nothing_focused_goes_to_the_last_row ... ok
+test enter_goes_in_backspace_comes_out_and_lands_on_the_folder_just_left ... ok
+test escape_abandons_a_load_in_progress_and_its_answer_is_then_stale ... ok
+test escape_peels_one_layer_at_a_time ... ok
+test hidden_entries_appear_on_request_and_an_all_hidden_folder_explains_itself ... ok
+test history_goes_back_and_forward_and_a_new_destination_drops_the_forward_stack ... ok
+test a_large_folder_gets_its_counts_from_the_worker_that_orders_it ... ok
+test messages_expire_and_errors_last_longer ... ok
+test keyboard_selection_extends_with_shift_and_select_all_and_invert_work ... ok
+test metadata_colours_rows_and_lists_tags_in_the_sidebar ... ok
+test on_windows_an_address_may_name_a_drive_or_leave_it_out ... ok
+test opening_a_file_is_an_effect_and_a_shell_failure_is_reported_not_swallowed ... ok
+test a_large_folder_is_reordered_off_thread_and_keeps_its_old_order_until_then ... ok
+test pasting_goes_through_the_clipboard_effect_into_the_focused_field ... ok
+test properties_and_open_with_ask_windows_for_windows_of_its_own ... ok
+test refresh_keeps_the_focused_row_and_picks_up_changes ... ok
+test reveal_and_copy_path_act_on_the_focused_row_or_else_the_folder ... ok
+test row_text_is_borrowed_from_the_state_not_built_per_frame ... ok
+test paging_moves_by_a_viewport_and_keeps_the_focused_row_in_view ... ok
+test the_address_bar_takes_absolute_relative_and_quoted_paths ... ok
+test the_columns_tile_the_row_and_the_narrow_ones_keep_their_room ... ok
+test the_filter_narrows_as_you_type_and_its_keys_edit_text_rather_than_navigate ... ok
+test the_first_listing_arrives_as_an_event_and_is_ordered_folders_first ... ok
+test the_folder_already_shown_written_another_way_is_refreshed_not_revisited ... ok
+test the_loading_notice_waits_before_it_shows ... ok
+test the_log_records_what_happened_in_order ... ok
+test the_mouse_thumb_buttons_are_back_and_forward ... ok
+test the_palette_finds_a_command_by_name_and_runs_it ... ok
+test the_palette_is_navigable_clickable_and_dismissed_by_a_click_outside ... ok
+test the_scrollbar_thumb_can_be_dragged_and_the_track_pages ... ok
+test the_snapshot_describes_the_state_in_stable_text ... ok
+test the_status_bar_counts_what_is_listed_and_says_how_much_is_left_out ... ok
+test the_wheel_scrolls_and_clamps_at_both_ends ... ok
+test two_dots_in_the_address_go_where_up_goes ... ok
+test typing_in_the_list_jumps_to_a_name_and_a_repeated_letter_cycles ... ok
+test unreadable_entries_are_counted_out_loud ... ok
+test what_is_drawn_and_what_is_clickable_agree ... ok
+test every_command_runs_in_every_mode_without_panicking ... ok
+test only_the_visible_rows_are_laid_out_however_long_the_listing ... ok
+test ten_thousand_arbitrary_inputs_keep_the_state_consistent ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests\drag.rs (target\debug\build\sift-core/81b22f40a5ddffbf\out\drag-81b22f40a5ddffbf.exe)
+
+running 33 tests
+test a_file_let_go_of_over_a_folder_is_moved_into_it ... ok
+test a_folder_in_the_sidebar_is_copied_by_dragging_and_never_moved ... ok
+test a_drag_let_go_of_as_soon_as_it_began_is_taken_for_a_slip ... ok
+test a_folder_that_is_being_carried_is_not_somewhere_to_put_the_rest ... ok
+test a_place_in_the_sidebar_takes_what_is_let_go_of_over_it ... ok
+test a_press_straight_after_a_drag_is_not_the_second_click_of_two ... ok
+test a_press_on_one_of_several_selected_rows_keeps_them_until_the_button_comes_up ... ok
+test a_folder_is_not_put_into_itself_or_into_anything_inside_it ... ok
+test a_folder_the_window_layer_names_stays_put_and_so_does_one_that_holds_it ... ok
+test a_press_that_does_not_move_is_still_a_click ... ok
+test a_row_taken_out_of_the_selection_with_ctrl_is_not_dragged ... ok
+test a_step_of_the_address_bar_takes_what_is_let_go_of_over_it ... ok
+test another_button_during_a_drag_lets_go_of_it_and_does_nothing_else ... ok
+test ctrl_on_a_selected_row_takes_it_out_when_the_button_comes_up_and_not_before ... ok
+test ctrl_makes_it_a_copy_and_shift_a_move_whenever_they_are_pressed ... ok
+test files_are_not_taken_while_an_operation_runs_or_into_a_folder_that_was_not_read ... ok
+test esc_lets_go_of_it_and_no_other_key_reaches_the_list ... ok
+test everything_selected_is_carried_when_one_of_them_is_dragged ... ok
+test files_let_go_of_from_another_program_are_copied_into_the_folder_on_screen ... ok
+test files_taken_away_again_without_being_let_go_of_leave_nothing_behind ... ok
+test moving_further_than_a_hand_shakes_with_the_button_down_begins_a_drag ... ok
+test losing_the_window_lets_go_of_it_without_putting_it_down ... ok
+test opening_a_folder_with_two_clicks_does_not_leave_a_drag_behind ... ok
+test onto_another_drive_it_is_a_copy_unless_shift_is_held ... ok
+test held_at_the_bottom_of_a_long_list_a_drag_scrolls_it_to_folders_that_were_off_screen ... ok
+test let_go_of_anywhere_that_is_not_a_folder_nothing_happens ... ok
+test the_folder_things_are_already_in_is_not_somewhere_to_put_them ... ok
+test the_folder_that_would_take_it_is_lit_and_a_label_says_what_letting_go_would_do ... ok
+test the_label_stays_inside_the_window ... ok
+test rows_that_change_under_a_drag_end_it ... ok
+test what_is_already_in_this_folder_is_not_copied_beside_itself ... ok
+test while_an_operation_runs_a_drop_is_refused_and_says_why ... ok
+test the_scrolling_stops_at_either_end_and_away_from_the_edges ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\driver.rs (target\debug\build\sift-core/b22048ece572ca1b\out\driver-b22048ece572ca1b.exe)
+
+running 10 tests
+test a_backend_with_a_long_queue_does_not_starve_the_others ... ok
+test an_effect_nobody_claims_is_answered_with_a_typed_failure ... ok
+test an_effect_goes_to_the_first_backend_that_claims_it ... ok
+test during_a_drag_the_pointer_says_whether_it_can_be_let_go_of_here ... ok
+test input_is_read_against_the_frame_that_was_drawn ... ok
+test a_backend_that_never_runs_dry_costs_a_bounded_amount_per_frame ... ok
+test pasted_text_lands_in_the_field_that_has_the_keyboard ... ok
+test quitting_is_the_one_effect_the_driver_keeps ... ok
+test starting_asks_for_the_first_listing_and_pumping_delivers_it ... ok
+test the_pointer_shape_follows_what_is_under_it ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\fileops.rs (target\debug\build\sift-core/a75473dc7a2e1a34\out\fileops-a75473dc7a2e1a34.exe)
+
+running 41 tests
+test a_clipboard_with_no_files_or_no_answer_is_said_and_starts_nothing ... ok
+test a_failed_rename_says_why ... ok
+test a_filter_stays_on_after_an_operation_unless_it_would_hide_the_result ... ok
+test a_folder_that_could_not_be_made_is_said ... ok
+test a_filter_that_would_hide_a_new_folder_is_not_sent_with_the_reload ... ok
+test a_folder_read_again_arrives_already_filtered ... ok
+test a_delete_that_was_never_put_to_the_system_changes_nothing ... ok
+test a_key_with_nothing_to_act_on_stays_quiet_while_an_operation_runs ... ok
+test a_name_being_typed_is_given_up_when_its_row_is_no_longer_shown ... ok
+test a_long_name_is_shortened_in_what_is_said_and_whole_in_the_log ... ok
+test a_message_too_long_for_its_corner_is_given_the_whole_bar ... ok
+test a_move_that_did_not_finish_leaves_the_clipboard_alone ... ok
+test a_name_being_typed_stays_over_its_row_when_the_order_changes ... ok
+test a_paste_event_in_the_list_is_a_paste_of_files ... ok
+test a_name_that_cannot_be_used_is_said_and_the_field_stays_open ... ok
+test a_new_folder_is_asked_for_and_then_named_where_it_stands ... ok
+test an_answer_about_another_operation_is_not_taken_for_this_one ... ok
+test a_paste_lands_in_the_folder_it_was_asked_for_in ... ok
+test clicking_away_from_a_name_keeps_it_and_does_nothing_else ... ok
+test a_second_operation_waits_for_the_first_and_says_so ... ok
+test copy_without_a_selection_asks_for_nothing ... ok
+test copy_and_cut_put_the_selection_on_the_clipboard ... ok
+test delete_does_nothing_without_a_selection ... ok
+test delete_sends_what_is_selected_to_the_recycle_bin ... ok
+test escape_or_an_unchanged_name_asks_for_nothing ... ok
+test escape_reaches_a_running_operation_after_the_selection ... ok
+test f2_types_over_the_name_and_leaves_the_extension_alone ... ok
+test paste_copies_what_the_clipboard_holds_into_the_folder_on_screen ... ok
+test how_a_copy_ended_is_said_in_one_line ... ok
+test pasted_text_goes_into_the_name_being_typed ... ok
+test only_a_copy_or_a_move_is_offered_to_be_stopped ... ok
+test pasting_what_was_cut_moves_it_and_then_takes_it_off_the_clipboard ... ok
+test progress_is_a_line_along_the_status_bar_as_long_as_what_is_done ... ok
+test starting_an_operation_takes_the_status_bar_over ... ok
+test the_name_being_typed_is_drawn_over_its_row ... ok
+test the_list_is_not_read_again_under_someone_who_is_typing ... ok
+test the_state_as_text_names_a_rename_and_a_running_operation ... ok
+test the_status_bar_has_a_stop_button_for_as_long_as_there_is_something_to_stop ... ok
+test the_notice_that_something_is_running_goes_when_that_is_no_longer_so ... ok
+test what_the_recycle_bin_did_not_take_is_said_and_never_called_a_success ... ok
+test everything_a_large_paste_made_is_selected_in_one_pass ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\menu.rs (target\debug\build\sift-core/fc09c724e1997358\out\menu-fc09c724e1997358.exe)
+
+running 28 tests
+test a_folder_that_arrives_under_an_open_menu_closes_it ... ok
+test a_folder_that_fills_the_window_has_no_empty_part_and_a_row_offers_what_the_folder_needs ... ok
+test a_long_folder_name_is_cut_short_in_the_entry_that_names_it ... ok
+test a_right_click_elsewhere_moves_the_menu_there ... ok
+test a_right_click_inside_a_selection_keeps_it_and_is_about_the_row_pointed_at ... ok
+test a_right_click_on_a_row_selects_it_and_offers_what_can_be_done_with_it ... ok
+test a_right_click_on_the_empty_part_of_the_list_is_about_the_folder ... ok
+test a_right_click_outside_the_list_opens_nothing_and_does_nothing ... ok
+test a_right_click_while_a_name_is_being_typed_keeps_the_name_and_opens_no_menu ... ok
+test either_button_chooses_an_entry ... ok
+test an_entry_that_cannot_be_chosen_is_greyed_does_nothing_when_clicked_and_comes_back ... ok
+test cut_copy_and_copy_path_from_the_menu_ask_what_their_keys_ask ... ok
+test escape_closes_it_and_a_click_elsewhere_closes_it_and_is_a_click_there ... ok
+test it_is_as_wide_as_its_longest_title_and_its_longest_key_together ... ok
+test it_closes_when_the_rows_under_it_change ... ok
+test it_opens_at_the_pointer_and_is_moved_back_to_stay_inside_the_window ... ok
+test on_a_row_paste_names_the_folder_it_pastes_into_which_is_the_one_on_screen ... ok
+test open_from_the_menu_opens_the_row_that_was_pointed_at ... ok
+test no_key_reaches_the_list_under_an_open_menu ... ok
+test rename_from_the_menu_names_the_row_that_was_pointed_at ... ok
+test properties_is_about_the_row_in_a_rows_menu_and_about_the_folder_in_the_folders ... ok
+test open_with_is_offered_for_a_file_and_greyed_for_a_folder ... ok
+test the_menu_is_drawn_with_every_title_and_the_key_that_does_the_same ... ok
+test the_palette_and_the_menu_are_never_open_together ... ok
+test the_arrows_walk_the_entries_that_can_be_chosen_and_enter_chooses_one ... ok
+test the_pointer_and_the_keys_move_one_highlight ... ok
+test up_from_nothing_is_the_last_entry ... ok
+test the_wheel_does_not_move_the_list_under_a_menu ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\profile.rs (target\debug\build\sift-core/949f57a50a379d78\out\profile-949f57a50a379d78.exe)
+
+running 7 tests
+test an_unknown_kind_or_bad_text_is_an_error_not_a_guess ... ok
+test an_unknown_section_is_skipped_whole ... ok
+test extension_kinds_match_the_engines_table ... ok
+test the_decoder_agrees_with_the_writers_own_account_line_for_line ... ok
+test the_profile_becomes_a_listing_with_its_metadata_applied ... ok
+test every_way_of_damaging_the_file_is_rejected_with_a_reason ... ok
+test flipping_any_single_byte_never_panics ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\watch.rs (target\debug\build\sift-core/04242fa9cf4df2a4\out\watch-04242fa9cf4df2a4.exe)
+
+running 10 tests
+test a_change_in_a_folder_that_is_not_on_screen_is_not_read ... ok
+test a_change_that_takes_the_selected_file_takes_the_selection_with_it ... ok
+test a_change_under_a_filter_keeps_the_filter ... ok
+test a_change_reads_the_folder_again_and_keeps_the_selection_that_is_still_there ... ok
+test a_watch_that_failed_is_logged_not_shown_and_refreshing_by_hand_still_works ... ok
+test a_change_waits_for_the_keyboard_like_a_list_left_out_of_date_by_an_operation ... ok
+test changes_that_arrive_while_a_reading_is_on_its_way_collapse_into_one_more ... ok
+test through_the_driver_a_backend_is_asked_and_its_news_is_read_in ... ok
+test the_folder_on_screen_is_the_one_asked_to_be_watched ... ok
+test too_many_changes_is_a_full_reading_and_is_logged_as_one ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\build\sift-fs/daec05fedeeca398\out\sift_fs-daec05fedeeca398.exe)
+
+running 4 tests
+test operations::tests::reports_on_different_operations_are_not_merged ... ok
+test operations::tests::reports_waiting_behind_one_another_collapse_into_the_last ... ok
+test operations::tests::a_report_alone_is_handed_on_at_once ... ok
+test operations::tests::the_answer_is_never_swallowed_or_overtaken ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\fs.rs (target\debug\build\sift-fs/047885ccf5b21a25\out\fs-047885ccf5b21a25.exe)
+
+running 13 tests
+test a_newer_load_cancels_the_one_before_it ... ok
+test a_drive_root_lists ... ok
+test a_reorder_runs_off_thread_too ... ok
+test an_empty_directory_is_an_empty_listing_not_an_error ... ok
+test effects_that_need_an_operating_system_are_handed_back ... ok
+test a_scanner_that_panics_becomes_an_error_event_and_the_workers_carry_on ... ok
+test stuck_scans_are_bounded_and_the_overflow_is_refused_not_queued ... ok
+test a_load_runs_off_thread_and_comes_back_as_an_event ... ok
+test a_listing_reports_names_kinds_sizes_and_times ... ok
+test what_cannot_be_listed_says_which_way_it_failed ... ok
+test the_application_browses_a_real_directory_through_the_workers ... ok
+test the_hidden_attribute_marks_an_entry_hidden_and_a_leading_dot_does_not ... ok
+test ten_thousand_entries_scan_completely ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.09s
+
+     Running tests\operations.rs (target\debug\build\sift-fs/02bd7de9df081067\out\operations-02bd7de9df081067.exe)
+
+running 8 tests
+test a_panic_inside_an_operation_is_its_answer ... ok
+test a_stop_for_another_operation_or_a_finished_one_does_nothing ... ok
+test effects_that_are_not_file_operations_are_handed_back ... ok
+test an_operation_reports_as_it_goes_and_answers_exactly_once ... ok
+test stopping_reaches_the_operation_it_names ... ok
+test two_operations_each_answer_under_their_own_number ... ok
+test dropping_the_backend_stops_what_is_running_and_waits_for_it ... ok
+test an_operation_that_will_not_stop_is_not_waited_for_for_ever ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\ops.rs (target\debug\build\sift-fs/484cfd7f62f8ef77\out\ops-484cfd7f62f8ef77.exe)
+
+running 27 tests
+test a_copied_file_has_the_contents_and_the_date_and_the_original_stays ... ok
+test a_copy_to_somewhere_that_is_not_a_folder_fails_before_it_starts ... ok
+test a_copy_made_beside_the_original_is_called_a_copy ... ok
+test a_copy_that_meets_its_own_name_keeps_both ... ok
+test a_folder_cannot_be_copied_or_moved_into_itself ... ok
+test a_move_that_meets_its_own_name_keeps_both ... ok
+test a_copied_folder_has_everything_that_was_inside ... ok
+test a_new_folder_is_not_made_with_a_name_that_cannot_be_used ... ok
+test a_move_to_another_drive_that_meets_its_own_name_keeps_both ... ok
+test a_move_within_a_drive_takes_the_original_away ... ok
+test a_move_to_another_drive_copies_and_then_removes_the_original ... ok
+test a_new_folder_takes_its_name_or_the_next_free_one ... ok
+test a_read_only_file_is_copied_and_the_copy_is_read_only ... ok
+test a_rename_may_change_nothing_but_the_case ... ok
+test moving_something_to_the_folder_it_is_in_does_nothing ... ok
+test on_windows::a_hidden_file_stays_hidden_when_copied ... ok
+test one_item_that_is_missing_does_not_stop_the_others ... ok
+test on_windows::the_mark_of_a_downloaded_file_goes_with_its_copy ... ok
+test on_windows::a_name_windows_would_take_for_its_neighbour_is_refused_and_the_neighbour_is_untouched ... ok
+test renaming_gives_the_new_name_and_keeps_the_contents ... ok
+test renaming_to_the_same_name_does_nothing_and_a_bad_name_is_not_tried ... ok
+test renaming_onto_a_name_that_is_taken_is_refused_and_both_survive ... ok
+test stopping_before_the_first_item_does_nothing_at_all ... ok
+test the_fallback_rename_refuses_to_replace ... ok
+test stopping_a_move_to_another_drive_keeps_every_original ... ok
+test stopping_part_way_through_a_file_leaves_no_half_file_behind ... ok
+test what_was_not_copied_is_not_removed ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running unittests src\lib.rs (target\debug\build\sift-resgen/8d2ca62c7018549a\out\resgen-8d2ca62c7018549a.exe)
+
+running 6 tests
+test ico::tests::a_png_is_not_an_ico_and_says_so ... ok
+test ico::tests::a_truncated_entry_is_an_error_not_a_slice_past_the_end ... ok
+test ico::tests::a_zero_dimension_means_256_and_is_preserved_through_a_round_trip ... ok
+test ico::tests::a_stub_shorter_than_the_header_does_not_panic ... ok
+test ico::tests::an_empty_directory_is_rejected ... ok
+test ico::tests::every_image_is_returned_with_its_own_dimensions_and_bytes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\res_format.rs (target\debug\build\sift-resgen/24edf56de3ae8266\out\res_format-24edf56de3ae8266.exe)
+
+running 13 tests
+test a_record_is_data_then_a_header_and_header_size_includes_the_prefix ... ok
+test an_empty_list_still_produces_the_null_entry ... ok
+test a_group_icon_names_every_image_and_encodes_256_as_zero ... ok
+test a_language_can_differ_from_the_default ... ok
+test an_icon_that_cannot_be_read_is_an_error_not_an_executable_without_one ... ok
+test even_length_data_is_not_padded ... ok
+test every_record_in_a_mixed_file_stays_aligned_and_complete ... ok
+test an_executables_resources_are_its_images_then_group_manifest_and_version ... ok
+test numeric_ids_are_not_written_as_strings ... ok
+test ordinals_use_the_0xffff_sentinel_not_a_string ... ok
+test output_matches_the_checked_in_expectation ... ok
+test the_version_block_is_deterministic ... ok
+test the_version_block_is_walkable_and_reports_the_version_it_was_given ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sift_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sift_fs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests resgen
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== nodeps: clippy, everything it has to say ===
+    Checking sift-core v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\core)
+    Checking sift-resgen v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\resgen)
+    Checking sift-fs v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\fs)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.89s
+=== nodeps: clippy, enforced ===
+    Checking sift-core v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\core)
+    Checking sift-resgen v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\resgen)
+    Checking sift-fs v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\fs)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.12s
+=== outer: lockfile --locked ===
+=== outer: clippy, everything it has to say ===
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+    Checking windows-link v0.2.1
+   Compiling windows_x86_64_msvc v0.52.6
+    Checking cfg-if v1.0.5
+    Checking smallvec v1.16.6
+    Checking windows-targets v0.52.6
+   Compiling cfg_aliases v0.2.2
+    Checking log v0.4.35
+    Checking stable_deref_trait v1.2.1
+   Compiling parking_lot_core v0.9.12
+    Checking scopeguard v1.2.0
+    Checking lock_api v0.4.14
+    Checking once_cell v1.21.4
+   Compiling autocfg v1.5.1
+    Checking parking_lot v0.12.5
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling version_check v0.9.5
+    Checking profiling v1.0.18
+   Compiling zerocopy v0.8.66
+    Checking bitflags v2.13.2
+   Compiling ahash v0.8.15
+   Compiling num-traits v0.2.19
+    Checking sift-core v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\core)
+    Checking ttf-parser v0.25.1
+   Compiling synstructure v0.14.0
+    Checking owned_ttf_parser v0.25.1
+    Checking windows-sys v0.61.2
+   Compiling bytemuck_derive v1.12.1
+    Checking bytemuck v1.25.2
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+    Checking emath v0.31.1
+    Checking zerofrom v0.1.8
+    Checking yoke v0.8.4
+   Compiling khronos_api v3.1.0
+    Checking ab_glyph_rasterizer v0.1.10
+    Checking ab_glyph v0.2.32
+    Checking ecolor v0.31.1
+    Checking writeable v0.6.4
+    Checking zerovec v0.11.9
+    Checking nohash-hasher v0.2.0
+   Compiling rustversion v1.0.23
+    Checking epaint_default_fonts v0.31.1
+   Compiling sift-resgen v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\resgen)
+    Checking utf_types v1.0.0
+    Checking litemap v0.8.3
+    Checking tinystr v0.8.5
+    Checking potential_utf v0.1.6
+    Checking utf8_iter v1.1.0
+    Checking icu_locale_core v2.4.0
+    Checking epaint v0.31.1
+    Checking zerotrie v0.2.5
+    Checking simd-adler32 v0.3.10
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling xml-rs v0.8.29
+    Checking icu_provider v2.4.0
+    Checking icu_collections v2.4.0
+    Checking egui v0.31.1
+    Checking winapi-util v0.1.11
+   Compiling gl_generator v0.14.0
+    Checking windows-result v0.2.0
+   Compiling heck v0.5.0
+   Compiling libc v0.2.191
+    Checking adler2 v2.0.1
+   Compiling crc32fast v1.5.6
+   Compiling thiserror v2.0.21
+   Compiling strum_macros v0.26.4
+   Compiling glutin_wgl_sys v0.6.1
+    Checking windows-strings v0.1.0
+    Checking termcolor v1.4.1
+   Compiling sift-platform v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\platform)
+   Compiling windows-interface v0.58.0
+   Compiling windows-implement v0.58.0
+   Compiling thiserror-impl v2.0.21
+   Compiling naga v24.0.0
+    Checking windows-sys v0.59.0
+    Checking libloading v0.8.9
+    Checking hashbrown v0.17.2
+    Checking equivalent v1.0.3
+    Checking bit-vec v0.8.0
+    Checking foldhash v0.1.5
+    Checking unicode-width v0.1.14
+   Compiling ash v0.38.0+1.3.281
+   Compiling khronos-egl v6.0.0
+    Checking raw-window-handle v0.6.2
+    Checking codespan-reporting v0.11.1
+    Checking indexmap v2.14.2
+    Checking hashbrown v0.15.5
+    Checking bit-set v0.8.0
+    Checking strum v0.26.3
+    Checking windows-core v0.58.0
+    Checking icu_normalizer v2.4.0
+    Checking icu_properties v2.4.0
+    Checking miniz_oxide v0.9.1
+    Checking gpu-alloc-types v0.3.1
+    Checking spirv v0.3.0+sdk-1.3.268.0
+    Checking gpu-descriptor-types v0.2.0
+   Compiling wgpu-hal v24.0.4
+    Checking unicode-xid v0.2.6
+    Checking hexf-parse v0.2.1
+    Checking rustc-hash v1.1.0
+    Checking arrayvec v0.7.9
+    Checking idna_adapter v1.2.2
+    Checking gpu-descriptor v0.3.2
+    Checking flate2 v1.1.11
+    Checking gpu-alloc v0.6.2
+    Checking windows v0.58.0
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking ordered-float v4.6.0
+    Checking wgpu-types v24.0.0
+   Compiling winit v0.30.13
+   Compiling wgpu-core v24.0.5
+    Checking percent-encoding v2.3.2
+    Checking pxfm v0.1.30
+    Checking tracing-core v0.1.36
+    Checking renderdoc-sys v1.1.0
+    Checking glow v0.16.0
+    Checking pin-project-lite v0.2.18
+   Compiling litrs v1.1.0
+   Compiling document-features v0.2.12
+    Checking tracing v0.1.44
+    Checking form_urlencoded v1.2.3
+    Checking png v0.18.1
+    Checking moxcms v0.8.1
+    Checking idna v1.1.0
+   Compiling wgpu v24.0.5
+    Checking windows-sys v0.52.0
+    Checking unicode-segmentation v1.13.3
+    Checking smol_str v0.2.2
+    Checking byteorder-lite v0.1.0
+   Compiling thiserror v1.0.69
+    Checking error-code v3.4.0
+    Checking cursor-icon v1.2.0
+    Checking dpi v0.1.2
+    Checking clipboard-win v5.4.3
+    Checking url v2.5.9
+    Checking sift-render-egui v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\render-egui)
+   Compiling thiserror-impl v1.0.69
+    Checking image v0.25.10
+    Checking web-time v1.1.0
+   Compiling winapi v0.3.9
+    Checking static_assertions v1.1.0
+    Checking rustc-hash v2.1.3
+    Checking type-map v0.5.1
+    Checking arboard v3.7.0
+    Checking webbrowser v1.2.8
+   Compiling sift-native v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native)
+    Checking pollster v0.4.0
+    Checking sift-fs v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\fs)
+    Checking egui-winit v0.31.1
+    Checking sift-bench v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\bench)
+    Checking egui-wgpu v0.31.1
+    Checking eframe v0.31.1
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 50.55s
+=== outer: clippy, enforced ===
+   Compiling sift-platform v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\platform)
+    Checking sift-render-egui v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\render-egui)
+   Compiling sift-native v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native)
+    Checking sift-bench v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.65s
+=== outer: test ===
+   Compiling windows-link v0.2.1
+   Compiling serde_core v1.0.229
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling cfg-if v1.0.5
+   Compiling windows-targets v0.52.6
+   Compiling smallvec v1.16.6
+   Compiling bytemuck v1.25.2
+   Compiling log v0.4.35
+   Compiling zerofrom v0.1.8
+   Compiling stable_deref_trait v1.2.1
+   Compiling scopeguard v1.2.0
+   Compiling yoke v0.8.4
+   Compiling parking_lot_core v0.9.12
+   Compiling lock_api v0.4.14
+   Compiling once_cell v1.21.4
+   Compiling parking_lot v0.12.5
+   Compiling zerovec v0.11.9
+   Compiling sift-core v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\core)
+   Compiling profiling v1.0.18
+   Compiling ttf-parser v0.25.1
+   Compiling zerocopy v0.8.66
+   Compiling bitflags v2.13.2
+   Compiling emath v0.31.1
+   Compiling windows-sys v0.61.2
+   Compiling owned_ttf_parser v0.25.1
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling ab_glyph v0.2.32
+   Compiling ecolor v0.31.1
+   Compiling num-traits v0.2.19
+   Compiling ahash v0.8.15
+   Compiling tinystr v0.8.5
+   Compiling epaint_default_fonts v0.31.1
+   Compiling utf_types v1.0.0
+   Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
+   Compiling nohash-hasher v0.2.0
+   Compiling icu_locale_core v2.4.0
+   Compiling epaint v0.31.1
+   Compiling utf8_iter v1.1.0
+   Compiling potential_utf v0.1.6
+   Compiling zerotrie v0.2.5
+   Compiling simd-adler32 v0.3.10
+   Compiling icu_collections v2.4.0
+   Compiling winapi-util v0.1.11
+   Compiling icu_provider v2.4.0
+   Compiling egui v0.31.1
+   Compiling sift-platform v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\platform)
+   Compiling windows-sys v0.59.0
+   Compiling windows-result v0.2.0
+   Compiling adler2 v2.0.1
+   Compiling windows-strings v0.1.0
+   Compiling termcolor v1.4.1
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling libloading v0.8.9
+   Compiling bit-vec v0.8.0
+   Compiling hashbrown v0.17.2
+   Compiling raw-window-handle v0.6.2
+   Compiling unicode-width v0.1.14
+   Compiling equivalent v1.0.3
+   Compiling foldhash v0.1.5
+   Compiling codespan-reporting v0.11.1
+   Compiling hashbrown v0.15.5
+   Compiling indexmap v2.14.2
+   Compiling bit-set v0.8.0
+   Compiling thiserror v2.0.21
+   Compiling windows-core v0.58.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling libc v0.2.191
+   Compiling strum v0.26.3
+   Compiling crc32fast v1.5.6
+   Compiling miniz_oxide v0.9.1
+   Compiling gpu-alloc-types v0.3.1
+   Compiling spirv v0.3.0+sdk-1.3.268.0
+   Compiling gpu-descriptor-types v0.2.0
+   Compiling arrayvec v0.7.9
+   Compiling rustc-hash v1.1.0
+   Compiling hexf-parse v0.2.1
+   Compiling unicode-xid v0.2.6
+   Compiling gpu-descriptor v0.3.2
+   Compiling idna_adapter v1.2.2
+   Compiling flate2 v1.1.11
+   Compiling gpu-alloc v0.6.2
+   Compiling naga v24.0.0
+   Compiling khronos-egl v6.0.0
+   Compiling glutin_wgl_sys v0.6.1
+   Compiling windows v0.58.0
+   Compiling ash v0.38.0+1.3.281
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling ordered-float v4.6.0
+   Compiling wgpu-types v24.0.0
+   Compiling pxfm v0.1.30
+   Compiling percent-encoding v2.3.2
+   Compiling renderdoc-sys v1.1.0
+   Compiling pin-project-lite v0.2.18
+   Compiling tracing-core v0.1.36
+   Compiling glow v0.16.0
+   Compiling tracing v0.1.44
+   Compiling moxcms v0.8.1
+   Compiling form_urlencoded v1.2.3
+   Compiling png v0.18.1
+   Compiling wgpu-hal v24.0.4
+   Compiling idna v1.1.0
+   Compiling windows-sys v0.52.0
+   Compiling smol_str v0.2.2
+   Compiling error-code v3.4.0
+   Compiling byteorder-lite v0.1.0
+   Compiling cursor-icon v1.2.0
+   Compiling unicode-segmentation v1.13.3
+   Compiling dpi v0.1.2
+   Compiling winit v0.30.13
+   Compiling image v0.25.10
+   Compiling clipboard-win v5.4.3
+   Compiling wgpu-core v24.0.5
+   Compiling url v2.5.9
+   Compiling sift-render-egui v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\render-egui)
+   Compiling web-time v1.1.0
+   Compiling static_assertions v1.1.0
+   Compiling rustc-hash v2.1.3
+   Compiling thiserror v1.0.69
+   Compiling type-map v0.5.1
+   Compiling webbrowser v1.2.8
+   Compiling arboard v3.7.0
+   Compiling winapi v0.3.9
+   Compiling egui-winit v0.31.1
+   Compiling sift-native v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native)
+   Compiling pollster v0.4.0
+   Compiling sift-fs v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\fs)
+   Compiling sift-bench v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\bench)
+   Compiling wgpu v24.0.5
+   Compiling egui-wgpu v0.31.1
+   Compiling eframe v0.31.1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 17s
+     Running unittests src\main.rs (target\debug\build\sift-bench/4ccb4379b706647d\out\sift_bench-4ccb4379b706647d.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\build\sift-native/40cadccec0d05d79\out\sift-40cadccec0d05d79.exe)
+
+running 11 tests
+test cli::tests::a_folder_whose_name_looks_like_an_option_can_still_be_opened ... ok
+test cli::tests::a_profile_that_cannot_be_used_says_why ... ok
+test cli::tests::mistakes_are_named_rather_than_guessed_at ... ok
+test cli::tests::the_arguments_are_read_in_any_order ... ok
+test cli::tests::dump_reports_a_folder_that_cannot_be_listed ... ok
+test cli::tests::the_clock_reads_a_plausible_time ... ok
+test cli::tests::the_shipped_fixture_loads_as_a_profile ... ok
+test cli::tests::dump_names_the_folder_itself_however_roundabout_the_way_it_was_asked_for ... ok
+test cli::tests::the_start_folder_is_what_was_asked_for_or_else_home ... ok
+test tests::the_reason_the_window_did_not_open_is_passed_on_whole ... ok
+test cli::tests::dump_lists_a_real_folder_through_the_workers ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\end_to_end.rs (target\debug\build\sift-native/696483b8ca4449ed\out\end_to_end-696483b8ca4449ed.exe)
+
+running 3 tests
+test a_folder_is_made_named_and_renamed_on_the_disk ... ok
+test files_are_copied_moved_and_recycled_through_the_real_clipboard_and_bin ... ok
+test a_move_to_another_drive_arrives_whole_and_only_then_leaves ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running unittests src\lib.rs (target\debug\build\sift-platform/bc5f0111b20687c4\out\sift_platform-bc5f0111b20687c4.exe)
+
+running 31 tests
+test watcher::tests::a_burst_is_due_when_it_has_been_quiet_long_enough ... ok
+test watcher::tests::a_burst_that_never_goes_quiet_is_due_at_its_limit ... ok
+test watcher::tests::an_overflow_anywhere_in_a_burst_marks_the_whole_report ... ok
+test watcher::tests::the_wait_for_a_burst_is_the_nearer_of_its_two_deadlines ... ok
+test win32::tests::a_dialog_answer_and_its_button_number_convert_both_ways ... ok
+test win32::tests::a_folder_weighs_what_is_in_it_in_whole_clusters ... ok
+test win32::tests::a_list_of_files_is_laid_out_the_way_explorer_reads_it ... ok
+test win32::tests::a_missing_stream_is_told_apart_from_a_connected_one ... ok
+test win32::tests::a_name_windows_would_take_for_its_neighbour_never_reaches_the_bin ... ok
+test win32::tests::a_path_containing_a_nul_is_refused_rather_than_truncated ... ok
+test win32::tests::a_rename_does_not_reach_across_drives ... ok
+test win32::tests::a_rename_never_replaces_what_is_there ... ok
+test win32::tests::a_rename_works_at_any_length_of_path ... ok
+test win32::tests::an_hresult_becomes_an_ordinary_error ... ok
+test win32::tests::an_hresult_wrapping_a_win32_code_is_unwrapped ... ok
+test win32::tests::drive_roots_are_well_formed ... ok
+test win32::tests::one_path_that_cannot_be_trusted_keeps_all_of_them_out_of_the_bin ... ok
+test win32::tests::only_a_full_path_made_of_ordinary_names_is_handed_to_the_bin ... ok
+test win32::tests::something_that_is_not_there_keeps_the_rest_out_of_the_bin_too ... ok
+test win32::tests::the_account_is_what_the_disk_shows_and_what_windows_said ... ok
+test win32::tests::the_com_tables_are_the_size_their_interfaces_are ... ok
+test win32::tests::the_listener_is_counted_like_any_com_object ... ok
+test win32::tests::the_listener_stops_what_is_not_going_to_the_bin ... ok
+test win32::tests::the_long_form_of_a_path_means_what_the_short_form_did ... ok
+test win32::tests::the_tables_for_deleting_are_the_size_their_interfaces_are ... ok
+test win32::tests::what_is_asked_for_must_fit_the_bin_all_of_it_together ... ok
+test win32::tests::a_file_goes_to_the_recycle_bin_and_windows_says_so ... ok
+test win32::tests::win32_codes_are_classified ... ok
+test win32::tests::a_file_another_program_holds_stays_and_is_named ... ok
+test win32::tests::a_folder_goes_to_the_bin_whole_and_several_things_go_together ... ok
+test win32::tests::what_the_recycle_bin_cannot_hold_is_left_alone_not_destroyed ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests\bin_settings.rs (target\debug\build\sift-platform/a970f78f3dfef77c\out\bin_settings-a970f78f3dfef77c.exe)
+
+running 1 test
+Recycle Bin settings under HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{e871c140-8e54-4904-91f8-2be79ab291a0}, as found: NukeOnDelete Some(0), MaxCapacity Some(9722)
+  bin as usual (NukeOnDelete Some(0), MaxCapacity Some(9722)): 1 of 1 asked for left their place, 0 of 1 files are still there; trash answered Ok(Trashed { recycled: 1, stopped_by: None }); settings afterwards Some(0), Some(9722)
+  bin switched off (NukeOnDelete Some(1), MaxCapacity Some(9722)): 0 of 1 asked for left their place, 1 of 1 files are still there; trash answered Ok(Trashed { recycled: 0, stopped_by: Some(NoBin { path: "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\sift-bin-settings-9068\\case-1\\small.bin" }) }); settings afterwards Some(1), Some(9722)
+  bin smaller than the file (NukeOnDelete Some(0), MaxCapacity Some(1)): 0 of 1 asked for left their place, 1 of 1 files are still there; trash answered Err(TooLarge { path: "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\sift-bin-settings-9068\\case-2\\big.bin", items: 1 }); settings afterwards Some(0), Some(1)
+  bin smaller than the folder (NukeOnDelete Some(0), MaxCapacity Some(1)): 0 of 1 asked for left their place, 2 of 2 files are still there; trash answered Err(TooLarge { path: "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\sift-bin-settings-9068\\case-3\\album", items: 1 }); settings afterwards Some(0), Some(1)
+  bin smaller than two files together (NukeOnDelete Some(0), MaxCapacity Some(1)): 0 of 2 asked for left their place, 2 of 2 files are still there; trash answered Err(TooLarge { path: "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\sift-bin-settings-9068\\case-4\\one.bin", items: 2 }); settings afterwards Some(0), Some(1)
+  bin small, and the file fits (NukeOnDelete Some(0), MaxCapacity Some(1)): 1 of 1 asked for left their place, 0 of 1 files are still there; trash answered Ok(Trashed { recycled: 1, stopped_by: None }); settings afterwards Some(0), Some(1)
+  bin not recorded (NukeOnDelete None, MaxCapacity None): 1 of 1 asked for left their place, 0 of 1 files are still there; trash answered Ok(Trashed { recycled: 1, stopped_by: None }); settings afterwards Some(0), Some(9722)
+test on_windows::nothing_is_destroyed_when_the_bin_is_off_or_too_small ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+
+     Running tests\desktop.rs (target\debug\build\sift-platform/5740f14902ae3267\out\desktop-5740f14902ae3267.exe)
+
+running 4 tests
+test on_windows::restricting_the_library_search_can_be_asked_for ... ok
+test on_windows::this_test_program_has_the_manifest_that_task_dialogs_need ... ok
+test on_windows::text_with_a_nul_in_it_is_refused_before_any_window_appears ... ok
+test on_windows::a_task_dialog_is_shown_and_reports_the_button_that_was_pressed ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.56s
+
+     Running tests\runner.rs (target\debug\build\sift-platform/e7bfc8c5f08ceaef\out\runner-e7bfc8c5f08ceaef.exe)
+
+running 22 tests
+test a_panic_inside_a_system_call_is_reported_not_swallowed ... ok
+test deleting_and_the_clipboard_s_files_are_answered_each_with_their_own_event ... ok
+test deleting_and_copying_reach_the_system_through_the_driver ... ok
+test each_request_is_answered_with_its_own_kind_of_event_and_wakes_the_window ... ok
+test on_windows::a_path_with_a_nul_never_reaches_the_shell ... ok
+test on_windows::files_survive_a_trip_through_the_clipboard_copied_or_cut ... ok
+test on_windows::opening_something_that_is_not_there_is_not_found ... ok
+test on_windows::paths_compare_without_case ... ok
+test on_windows::properties_and_open_with_of_something_that_is_not_there_are_not_found_and_show_nothing ... ok
+test dropping_the_runner_with_a_call_in_progress_is_harmless ... ok
+test effects_it_does_not_perform_are_handed_back_untouched ... ok
+test a_call_that_hangs_holds_up_nothing_else ... ok
+test on_windows::revealing_something_that_is_not_there_is_not_found ... ok
+test on_windows::the_places_start_with_the_user_folders_and_end_with_drives ... ok
+test on_windows::the_folders_windows_keeps_track_of_are_the_users_own_and_the_systems ... ok
+test on_windows::the_same_failures_arrive_through_the_runner ... ok
+test past_the_limit_new_requests_are_refused_rather_than_piled_up ... ok
+test on_windows::text_survives_a_trip_through_the_clipboard ... ok
+test the_sidebar_places_exist ... ok
+test the_application_reaches_the_system_through_the_driver ... ok
+test on_windows::the_real_recycle_bin_and_clipboard_answer_through_the_runner ... ok
+test on_windows::properties_opens_windows_own_dialog_and_it_outlives_the_thread_that_asked ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.18s
+
+     Running tests\watcher.rs (target\debug\build\sift-platform/6b856e9b28e9664f\out\watcher-6b856e9b28e9664f.exe)
+
+running 8 tests
+test a_folder_that_cannot_be_watched_is_answered_at_once ... ok
+test an_overflow_is_a_report_with_many_set ... ok
+test a_failed_wait_is_reported_once_and_the_watch_is_over ... ok
+test asking_for_the_folder_already_watched_opens_no_second_watch ... ok
+test effects_that_are_not_a_watch_are_handed_back ... ok
+test a_change_is_reported_once_the_burst_goes_quiet ... ok
+test a_burst_of_changes_is_one_report ... ok
+test asking_for_another_folder_stops_the_watch_there_was ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running unittests src\lib.rs (target\debug\build\sift-render-egui/5f443372278f8597\out\sift_render_egui-5f443372278f8597.exe)
+
+running 21 tests
+test input::tests::a_paste_the_window_layer_swallowed_is_noticed_when_the_key_comes_up ... ok
+test input::tests::a_release_with_no_sign_of_ctrl_is_ignored ... ok
+test input::tests::a_paste_that_was_answered_is_not_delivered_twice ... ok
+test input::tests::alt_gr_still_types ... ok
+test input::tests::an_alt_chord_does_not_also_type_its_letter ... ok
+test input::tests::an_input_method_commit_is_text ... ok
+test input::tests::key_releases_and_unknown_keys_are_not_forwarded ... ok
+test input::tests::letting_go_of_ctrl_first_is_still_a_paste ... ok
+test input::tests::losing_focus_lets_go_of_a_drag_without_a_release_and_clears_the_hover ... ok
+test input::tests::losing_the_window_forgets_a_chord_in_progress ... ok
+test input::tests::one_wheel_notch_is_three_rows_and_up_reveals_what_is_above ... ok
+test input::tests::paste_carries_the_text_the_window_layer_already_read ... ok
+test input::tests::repeats_are_marked ... ok
+test input::tests::shift_insert_is_the_same_paste ... ok
+test input::tests::swallowed_copy_and_cut_become_their_chords_again ... ok
+test input::tests::text_is_only_dropped_when_it_directly_follows_the_alt_key_press ... ok
+test input::tests::the_chord_it_stands_up_is_the_one_the_registry_binds_to_paste ... ok
+test input::tests::the_pointer_is_reported_in_order ... ok
+test input::tests::the_reconstructed_copy_path_chord_resolves_to_the_command ... ok
+test input::tests::typing_a_v_is_not_a_paste ... ok
+test input::tests::typing_arrives_as_a_key_and_its_text ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\headless.rs (target\debug\build\sift-render-egui/91c2d158d93abf54\out\headless-91c2d158d93abf54.exe)
+
+running 35 tests
+test a_click_selects_and_a_double_click_opens ... ok
+test a_caret_costs_one_frame_per_blink ... ok
+test a_change_of_display_scale_forgets_the_old_widths ... ok
+test a_blinking_caret_asks_for_a_repaint_at_its_next_flip ... ok
+test a_drag_reaches_the_core_and_letting_go_over_a_folder_asks_for_the_move ... ok
+test a_frame_draws_the_listing_as_shapes_and_nothing_else ... ok
+test a_drag_held_at_the_bottom_of_the_list_keeps_the_frames_coming_and_the_list_moving ... ok
+test a_new_window_size_reaches_the_layout ... ok
+test a_paste_the_window_layer_did_report_is_not_delivered_twice ... ok
+test a_right_click_reaches_the_core_and_the_menu_it_opens_is_drawn_and_answers ... ok
+test an_idle_window_is_not_asked_to_repaint ... ok
+test copying_cutting_and_deleting_reach_the_system_as_files ... ok
+test ctrl_pressed_during_a_drag_makes_it_a_copy_without_the_pointer_moving ... ok
+test a_trail_with_room_is_drawn_whole_at_every_display_scale ... ok
+test ctrl_v_with_only_files_on_the_clipboard_still_pastes ... ok
+test egui_does_not_zoom_behind_the_registry ... ok
+test files_carried_over_the_window_and_away_again_leave_nothing_behind ... ok
+test every_character_the_interface_draws_exists_in_the_font ... ok
+test files_let_go_of_from_another_program_are_copied_into_the_folder_on_screen ... ok
+test keys_reach_the_command_registry ... ok
+test frame_times_are_recorded_for_the_diagnostics_panel ... ok
+test losing_the_window_during_a_drag_moves_nothing ... ok
+test paste_arrives_from_the_window_layer_and_lands_in_the_field ... ok
+test quitting_closes_the_window ... ok
+test text_is_clipped_to_the_cell_it_belongs_to ... ok
+test the_pointer_becomes_an_i_beam_over_the_address_bar ... ok
+test the_report_counts_what_was_drawn ... ok
+test the_swallowed_copy_shortcut_still_copies_the_path ... ok
+test the_wheel_scrolls_three_rows_a_notch ... ok
+test typing_in_the_filter_narrows_the_list ... ok
+test what_is_held_when_the_button_comes_up_is_what_counts ... ok
+test widths_come_from_the_font_and_are_remembered ... ok
+test a_narrow_window_does_not_cut_into_a_size_a_date_or_a_kind ... ok
+test a_folder_keeps_its_whole_name_in_the_address_bar ... ok
+test the_address_bar_names_every_drive_at_every_display_scale ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.01s
+
+   Doc-tests sift_platform
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sift_render_egui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== outer: release build ===
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.229
+   Compiling windows-link v0.2.1
+   Compiling cfg_aliases v0.2.2
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling cfg-if v1.0.5
+   Compiling smallvec v1.16.6
+   Compiling stable_deref_trait v1.2.1
+   Compiling windows-targets v0.52.6
+   Compiling log v0.4.35
+   Compiling autocfg v1.5.1
+   Compiling parking_lot_core v0.9.12
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling windows-sys v0.61.2
+   Compiling bitflags v2.13.2
+   Compiling scopeguard v1.2.0
+   Compiling khronos_api v3.1.0
+   Compiling synstructure v0.14.0
+   Compiling lock_api v0.4.14
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling bytemuck_derive v1.12.1
+   Compiling zerofrom v0.1.8
+   Compiling zerovec-derive v0.11.7
+   Compiling yoke v0.8.4
+   Compiling displaydoc v0.2.7
+   Compiling once_cell v1.21.4
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling bytemuck v1.25.2
+   Compiling utf_types v1.0.0
+   Compiling rustversion v1.0.23
+   Compiling zerovec v0.11.9
+   Compiling utf8_iter v1.1.0
+   Compiling zerotrie v0.2.5
+   Compiling parking_lot v0.12.5
+   Compiling icu_normalizer_data v2.4.0
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling version_check v0.9.5
+   Compiling xml-rs v0.8.29
+   Compiling profiling v1.0.18
+   Compiling simd-adler32 v0.3.10
+   Compiling zerocopy v0.8.66
+   Compiling ahash v0.8.15
+   Compiling icu_provider v2.4.0
+   Compiling gl_generator v0.14.0
+   Compiling icu_collections v2.4.0
+   Compiling winapi-util v0.1.11
+   Compiling windows-result v0.2.0
+   Compiling heck v0.5.0
+   Compiling thiserror v2.0.21
+   Compiling adler2 v2.0.1
+   Compiling libc v0.2.191
+   Compiling crc32fast v1.5.6
+   Compiling ttf-parser v0.25.1
+   Compiling strum_macros v0.26.4
+   Compiling windows-strings v0.1.0
+   Compiling termcolor v1.4.1
+   Compiling glutin_wgl_sys v0.6.1
+   Compiling emath v0.31.1
+   Compiling owned_ttf_parser v0.25.1
+   Compiling windows-interface v0.58.0
+   Compiling windows-implement v0.58.0
+   Compiling thiserror-impl v2.0.21
+   Compiling naga v24.0.0
+   Compiling libloading v0.8.9
+   Compiling hashbrown v0.17.2
+   Compiling khronos-egl v6.0.0
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling equivalent v1.0.3
+   Compiling ash v0.38.0+1.3.281
+   Compiling raw-window-handle v0.6.2
+   Compiling foldhash v0.1.5
+   Compiling bit-vec v0.8.0
+   Compiling unicode-width v0.1.14
+   Compiling hashbrown v0.15.5
+   Compiling codespan-reporting v0.11.1
+   Compiling bit-set v0.8.0
+   Compiling indexmap v2.14.2
+   Compiling ab_glyph v0.2.32
+   Compiling windows-core v0.58.0
+   Compiling ecolor v0.31.1
+   Compiling strum v0.26.3
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling miniz_oxide v0.9.1
+   Compiling gpu-alloc-types v0.3.1
+   Compiling spirv v0.3.0+sdk-1.3.268.0
+   Compiling gpu-descriptor-types v0.2.0
+   Compiling wgpu-hal v24.0.4
+   Compiling unicode-xid v0.2.6
+   Compiling epaint_default_fonts v0.31.1
+   Compiling rustc-hash v1.1.0
+   Compiling nohash-hasher v0.2.0
+   Compiling arrayvec v0.7.9
+   Compiling hexf-parse v0.2.1
+   Compiling epaint v0.31.1
+   Compiling gpu-descriptor v0.3.2
+   Compiling idna_adapter v1.2.2
+   Compiling flate2 v1.1.11
+   Compiling gpu-alloc v0.6.2
+   Compiling windows v0.58.0
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling ordered-float v4.6.0
+   Compiling wgpu-types v24.0.0
+   Compiling winit v0.30.13
+   Compiling wgpu-core v24.0.5
+   Compiling litrs v1.1.0
+   Compiling pxfm v0.1.30
+   Compiling pin-project-lite v0.2.18
+   Compiling sift-resgen v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\resgen)
+   Compiling glow v0.16.0
+   Compiling tracing-core v0.1.36
+   Compiling percent-encoding v2.3.2
+   Compiling renderdoc-sys v1.1.0
+   Compiling form_urlencoded v1.2.3
+   Compiling tracing v0.1.44
+   Compiling moxcms v0.8.1
+   Compiling document-features v0.2.12
+   Compiling png v0.18.1
+   Compiling egui v0.31.1
+   Compiling idna v1.1.0
+   Compiling windows-sys v0.52.0
+   Compiling wgpu v24.0.5
+   Compiling byteorder-lite v0.1.0
+   Compiling smol_str v0.2.2
+   Compiling error-code v3.4.0
+   Compiling thiserror v1.0.69
+   Compiling dpi v0.1.2
+   Compiling unicode-segmentation v1.13.3
+   Compiling cursor-icon v1.2.0
+   Compiling clipboard-win v5.4.3
+   Compiling image v0.25.10
+   Compiling url v2.5.9
+   Compiling thiserror-impl v1.0.69
+   Compiling static_assertions v1.1.0
+   Compiling web-time v1.1.0
+   Compiling winapi v0.3.9
+   Compiling sift-core v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\core)
+   Compiling rustc-hash v2.1.3
+   Compiling type-map v0.5.1
+   Compiling arboard v3.7.0
+   Compiling webbrowser v1.2.8
+   Compiling sift-platform v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\platform)
+   Compiling windows-sys v0.59.0
+   Compiling egui-winit v0.31.1
+   Compiling egui-wgpu v0.31.1
+   Compiling sift-native v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native)
+   Compiling pollster v0.4.0
+   Compiling sift-render-egui v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\render-egui)
+   Compiling sift-fs v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\nodeps\fs)
+   Compiling eframe v0.31.1
+    Finished `release` profile [optimized] target(s) in 2m 39s
+=== sift --version ===
+sift 1.11.0
+=== sift ../assets --profile tests/fixtures/acme.bin --dump ===
+dir: D:\a\Sift-File-Manager\Sift-File-Manager\assets
+load: idle
+rows: 15 of 15 | sort: Name asc | filter: "" | hidden: not shown
+selection: 0 [] lead None anchor None
+mode: browse
+history: back 0 forward 0
+scroll: 0
+status: none
+summary: 0 folders · 15 files · 1.4 MB
+listed in 0.4 ms
+Image        36 KB  6 min ago    apple-touch-180.png
+Image       1.7 KB  6 min ago    icon-16.png
+Image       2.1 KB  6 min ago    icon-20.png
+Image       2.6 KB  6 min ago    icon-24.png
+Image       3.6 KB  6 min ago    icon-32.png
+Image       4.8 KB  6 min ago    icon-40.png
+Image       6.2 KB  6 min ago    icon-48.png
+Image       9.3 KB  6 min ago    icon-64.png
+Image        27 KB  6 min ago    icon-128.png
+Image        80 KB  6 min ago    icon-256.png
+Image       249 KB  6 min ago    icon-512.png
+Doc         3.0 KB  6 min ago    README.md
+Image       684 KB  6 min ago    sift-icon-1024.png
+Image       132 KB  6 min ago    sift-icon-source.jpg
+Image       187 KB  6 min ago    sift.ico
+=== a folder that does not exist: exit 1, and the message names it ===
+sift: D:\a\Sift-File-Manager\Sift-File-Manager\native\no-such-folder does not exist
+=== an unknown option: exit 2, and the usage ===
+sift: unknown option --no-such-option
+
+usage: sift [DIR] [--profile FILE] [--dump]
+
+  DIR             the folder to open (default: your home folder)
+  --profile FILE  tags and folder colours exported by the Sift engine
+                  (tools/native-profile.mjs)
+  --dump          list DIR on standard output and exit, without opening a window
+  --version       print the version and exit
+  --help          print this and exit
+  --              everything after this is a folder name, even if it begins with -
+=== node --test test/native-e2e.test.mjs (release sift.exe) ===
+TAP version 13
+# Subtest: tags and folder colours from the engine database reach the native listing
+ok 1 - tags and folder colours from the engine database reach the native listing
+  ---
+  duration_ms: 483.2828
+  type: 'test'
+  ...
+# Subtest: a folder that does not exist is an error with a reason, not an empty listing
+ok 2 - a folder that does not exist is an error with a reason, not an empty listing
+  ---
+  duration_ms: 83.4874
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 962.7645
+=== sift-bench --check ===
+   Compiling smallvec v1.16.6
+   Compiling once_cell v1.21.4
+   Compiling emath v0.31.1
+   Compiling bitflags v2.13.2
+   Compiling ahash v0.8.15
+   Compiling parking_lot_core v0.9.12
+   Compiling ecolor v0.31.1
+   Compiling parking_lot v0.12.5
+   Compiling epaint v0.31.1
+   Compiling egui v0.31.1
+   Compiling sift-render-egui v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\render-egui)
+   Compiling sift-bench v1.11.0 (D:\a\Sift-File-Manager\Sift-File-Manager\native\bench)
+    Finished `release` profile [optimized] target(s) in 34.91s
+     Running `target\release\sift-bench.exe --check`
+sift-bench: CPU cost of a frame, no window, no GPU
+window 1180x720 logical px; 400 frames a run, 3 runs of each condition, the fastest shown; build: release
+
+1000 entries (23 rows on screen)
+    load    2.79 ms (one run: scan from memory, format every row, first sort)
+    sort    0.08 to 0.26 ms over 5 runs
+    filter  0.06 to 0.27 ms over 4 runs
+    key     median 0.90 µs, p99 1.50 µs, max 21.70 µs over 2000 presses (one cursor key, nothing drawn)
+                     frame (ms)              tessellate (ms)              both (ms)       
+                median     p99     max    median     p99     max    median     p99     max   shapes
+    idle         0.044   0.067   0.112     0.075   0.124   0.148     0.119   0.183   0.196      242
+    scrolling    0.054   0.080   0.117     0.075   0.137   0.179     0.129   0.199   0.266      242
+    paging       0.112   0.155   0.216     0.078   0.189   0.318     0.192   0.352   0.428      242
+    idle: the 3 runs did not agree. Medians in the order run: frame 0.045, 0.044, 0.044 ms; tessellate 0.136, 0.075, 0.076 ms.
+
+10000 entries (23 rows on screen)
+    load    12.59 ms (one run: scan from memory, format every row, first sort)
+    sort    0.96 to 3.16 ms over 5 runs
+    filter  0.46 to 3.21 ms over 4 runs
+    key     median 0.90 µs, p99 1.20 µs, max 21.60 µs over 2000 presses (one cursor key, nothing drawn)
+                     frame (ms)              tessellate (ms)              both (ms)       
+                median     p99     max    median     p99     max    median     p99     max   shapes
+    idle         0.043   0.064   0.068     0.074   0.108   0.119     0.117   0.159   0.164      242
+    scrolling    0.053   0.080   0.131     0.074   0.113   0.131     0.128   0.177   0.211      242
+    paging       0.113   0.150   0.159     0.075   0.115   0.192     0.189   0.240   0.257      242
+
+100000 entries (23 rows on screen)
+    load    137.79 ms (one run: scan from memory, format every row, first sort)
+    sort    13.44 to 42.34 ms over 5 runs
+    filter  4.36 to 47.52 ms over 4 runs
+    key     median 0.90 µs, p99 1.60 µs, max 16.40 µs over 2000 presses (one cursor key, nothing drawn)
+                     frame (ms)              tessellate (ms)              both (ms)       
+                median     p99     max    median     p99     max    median     p99     max   shapes
+    idle         0.044   0.085   0.209     0.075   0.113   0.235     0.118   0.189   0.314      242
+    scrolling    0.053   0.075   0.087     0.074   0.098   0.129     0.127   0.154   0.182      242
+    paging       0.113   0.159   0.167     0.075   0.117   0.133     0.189   0.240   0.290      242
+
+not measured: GPU upload and present. That needs a device.
+
+does it cost more when the listing is longer? (median of the fastest run, 1000 against 100000 entries)
+    key press          0.0009 ms against   0.0009 ms, limit  0.0227 ms: no
+    idle frame         0.0438 ms against   0.0439 ms, limit  0.1814 ms: no
+    scrolling frame    0.0535 ms against   0.0532 ms, limit  0.2105 ms: no
+    paging frame       0.1121 ms against   0.1128 ms, limit  0.3863 ms: no
+
+worst p99 of frame + tessellate across every size, condition and run: 0.373 ms, 4.7 % of an 8 ms frame.
+The rest of that budget is the GPU's, and this harness does not measure it.
+nodeps lockfile: 3 packages (sift-core, sift-fs, sift-resgen), no registry source.
+third-party: eframe       the window and the GPU surface (root crate only)  [Cargo.toml]
+third-party: egui         shapes to triangles, input events, fonts  [Cargo.toml, bench/Cargo.toml, render-egui/Cargo.toml]
+third-party: windows-sys  raw Win32 declarations (platform crate, Windows only)  [platform/Cargo.toml]
+unsafe: forbidden in 6 packages; allowed in one module, native/platform/src/win32.rs.
+outer lockfile: committed.
+OK: the dependency and unsafe boundaries hold.
+native\target\release\sift.exe: PE32+, 7 sections, resource table RVA 0x8B4000 (194728 bytes)
+top-level resource directory: 0 named, 4 id entries
+  found 3 = RT_ICON
+  found 14 = RT_GROUP_ICON
+  found 16 = RT_VERSION
+  found 24 = RT_MANIFEST
+assets/sift.ico declares 9 images
+RT_GROUP_ICON lists 9 images, 132 bytes; the table has 9 RT_ICON records
+OK: every group entry names a real, non-empty icon image.
+Windows reads: 'Sift', product 'Sift File Manager', by 'Sean Shaffer', file version 1.11.0, product version 1.11.0, original name 'sift.exe', 'Copyright (C) 2026 Sean Shaffer'
+OK: Windows can read the version, and it names the publisher.
+OK: the executable carries its icon, its icon group, its manifest and its version.
+=== setup program: build ===
+=== setup: Sift 1.11.0, program from D:\a\Sift-File-Manager\Sift-File-Manager ===
+--- cargo build --release --locked (sift.exe)
+    Finished `release` profile [optimized] target(s) in 0.31s
+--- third-party notices
+    Finished `release` profile [optimized] target(s) in 0.27s
+third-party notices: 154 packages, 104 distinct licence texts, 1840475 bytes
+  listed: the packages cargo compiled for the release build
+    79  MIT OR Apache-2.0
+    18  Unicode-3.0
+    11  Apache-2.0 OR MIT
+     9  Apache-2.0
+     9  MIT
+     4  MIT/Apache-2.0
+     3  MIT OR Apache-2.0 OR Zlib
+     3  Unlicense OR MIT
+     2  Apache-2.0/MIT
+     2  BSD-3-Clause OR Apache-2.0
+     2  BSL-1.0
+     2  MIT OR Zlib OR Apache-2.0
+     2  Zlib OR Apache-2.0 OR MIT
+     1  (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0
+     1  (MIT OR Apache-2.0) AND Unicode-3.0
+     1  0BSD OR MIT OR Apache-2.0
+     1  Apache-2.0 AND MIT
+     1  BSD-2-Clause OR Apache-2.0 OR MIT
+     1  CC0-1.0
+     1  ISC
+     1  Zlib
+  the Rust standard library (1.100.1 (20ddd0171 2026-11-25)): texts from native/notices; and its COPYRIGHT-library.html
+  texts from native/notices for: clipboard-win 5.4.3, ecolor 0.31.1, eframe 0.31.1, egui 0.31.1, egui-wgpu 0.31.1, egui-winit 0.31.1, emath 0.31.1, epaint 0.31.1, epaint_default_fonts 0.31.1
+  published with no licence text, credited under a standard one: codespan-reporting 0.11.1, gl_generator 0.14.0, gpu-alloc 0.6.2, gpu-alloc-types 0.3.1, gpu-descriptor 0.3.2, gpu-descriptor-types 0.2.0, hexf-parse 0.2.1, khronos_api 3.1.0, naga 24.0.0, profiling 1.0.18, spirv 0.3.0+sdk-1.3.268.0
+--- CrimsonInstall 0.8.1: CrimsonInstall-v0.8.1-x64-Setup.exe
+  downloaded from https://github.com/SeanShaffer88/CrimsonInstall/releases/download/v0.8.1/CrimsonInstall-v0.8.1-x64-Setup.exe
+  659456 bytes, sha256 1048e60f5cb5f3462508f63562e7f657c690bf70f663657bfdcac3517ba887e8
+  > CrimsonInstall-v0.8.1-x64-Setup.exe inspect D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\crimsoninstall\CrimsonInstall-v0.8.1-x64-Setup.exe --json  ->  exit 0
+--- pack: Sift-v1.11.0-x64-Setup.exe
+  > CrimsonInstall-v0.8.1-x64-Setup.exe pack --manifest D:\a\Sift-File-Manager\Sift-File-Manager\native\installer.toml --payload D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\payload --stub D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\crimsoninstall\CrimsonInstall-v0.8.1-x64-Setup.exe --out D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\Sift-v1.11.0-x64-Setup.exe --version 1.11.0 --license D:\a\Sift-File-Manager\Sift-File-Manager\LICENSE --json  ->  exit 0
+--- read back: inspect
+  > CrimsonInstall-v0.8.1-x64-Setup.exe inspect D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\Sift-v1.11.0-x64-Setup.exe --json  ->  exit 0
+      {"bundle":true,"program_name":"Sift","version":"1.11.0","exe_name":"sift.exe","compression":"deflate","crc_ok":true,"size":5749832,"sha256":"dd60b80f91f871bcf4fa2e3c9b0a0d6925758460eecc020f7b206c2014b9602f","payload":[{"path":"LICENSE.txt","size":1069},{"path":"THIRD-PARTY-NOTICES.txt","size":1840475},{"path":"sift.exe","size":9321984}],"version_info":{"FileDescription":"Sift Setup","ProductName":"Sift","FileVersion":"1.11.0","ProductVersion":"1.11.0","CompanyName":"Sean Shaffer","OriginalFilename":"Sift-v1.11.0-x64-Setup.exe"},"icon":{"custom":true,"sizes":["16x16","20x20","24x24","32x32","40x40","48x48","64x64","128x128","256x256"]}}
+  icon sizes: 16x16, 20x20, 24x24, 32x32, 40x40, 48x48, 64x64, 128x128, 256x256
+--- read back: unpack, and compare with the folder
+  > CrimsonInstall-v0.8.1-x64-Setup.exe extract D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\Sift-v1.11.0-x64-Setup.exe --to D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\unpacked --json  ->  exit 0
+  same  LICENSE.txt
+  same  sift.exe
+  same  THIRD-PARTY-NOTICES.txt
+--- read back: what Windows says the file is
+  'Sift Setup', product 'Sift', by 'Sean Shaffer', file version 1.11.0, product version 1.11.0, original name 'Sift-v1.11.0-x64-Setup.exe'
+--- built
+  carries  LICENSE.txt                        1069 bytes  sha256 5e4bd1e3ce27db9a51911ac76e15fda79f29d309153038950c444432f86dc9c2
+  carries  sift.exe                        9321984 bytes  sha256 f9629f17272b112c7b23828740b02fdf796bbacefaf6201e1ba37c42ee9769eb
+  carries  THIRD-PARTY-NOTICES.txt         1840475 bytes  sha256 4cc7bd28dd77ee93cdbe2ad88437f2b4ee7fbb1e805f67630161788e972cb0ec
+  with     CrimsonInstall-v0.8.1-x64-Setup.exe     659456 bytes  sha256 1048e60f5cb5f3462508f63562e7f657c690bf70f663657bfdcac3517ba887e8
+  setup    Sift-v1.11.0-x64-Setup.exe      5749832 bytes  sha256 dd60b80f91f871bcf4fa2e3c9b0a0d6925758460eecc020f7b206c2014b9602f
+OK: D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\Sift-v1.11.0-x64-Setup.exe
+=== portable installer: build ===
+=== portable installer: Sift 1.11.0 ===
+--- CrimsonInstall 0.8.1: CrimsonInstall-v0.8.1-x64-Setup.exe
+  already here: 659456 bytes, sha256 1048e60f5cb5f3462508f63562e7f657c690bf70f663657bfdcac3517ba887e8
+--- PortableApps.com Installer 3.9.26: PortableApps.comInstaller_3.9.26.paf.exe
+  downloaded from https://download2.portableapps.com/portableapps/PortableApps.comInstaller/PortableApps.comInstaller_3.9.26.paf.exe
+  6412888 bytes, sha256 819cf1edd6203255804125849ef2444e431624c42d9d44daff2cb135ba3f26aa
+--- take the builder out of its package: C:\Program Files\7-Zip\7z.exe
+  > 7z.exe x -y -oD:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\portableapps\builder D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\portableapps\PortableApps.comInstaller_3.9.26.paf.exe  ->  exit 0
+  builder: 239760 bytes
+--- paf-tree
+  > CrimsonInstall-v0.8.1-x64-Setup.exe paf-tree --manifest D:\a\Sift-File-Manager\Sift-File-Manager\native\installer.toml --payload D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\payload --out D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\SiftPortable --invoke-installer D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\portableapps\builder\PortableApps.comInstaller.exe --json  ->  exit 0
+  paf    SiftPortable_1.11.0.paf.exe     3452197 bytes  sha256 e01b08f21fec784e98b334b88e410aa6191ea2991d93b0358fb0fc3533025f80
+OK: D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\SiftPortable_1.11.0.paf.exe
+=== what the programs need from the machine ===
+native/target/release/sift.exe: 9321984 bytes, names 19 DLLs:
+  ADVAPI32.dll
+  api-ms-win-core-synch-l1-2-0.dll
+  bcryptprimitives.dll
+  dwmapi.dll
+  gdi32.dll
+  GDI32.dll
+  imm32.dll
+  KERNEL32.dll
+  kernel32.dll
+  ntdll.dll
+  ole32.dll
+  oleaut32.dll
+  OPENGL32.dll
+  shell32.dll
+  SHELL32.dll
+  shlwapi.dll
+  user32.dll
+  USER32.dll
+  uxtheme.dll
+OK: native/target/release/sift.exe names no C runtime DLL; the runtime is built in.
+note: native/target/release/sift.exe: DependentLoadFlags is 0x0.
+native/target/installer/Sift-v1.11.0-x64-Setup.exe: 5749832 bytes, names 20 DLLs:
+  advapi32.dll
+  api-ms-win-core-synch-l1-2-0.dll
+  api-ms-win-crt-environment-l1-1-0.dll
+  api-ms-win-crt-heap-l1-1-0.dll
+  api-ms-win-crt-locale-l1-1-0.dll
+  api-ms-win-crt-math-l1-1-0.dll
+  api-ms-win-crt-private-l1-1-0.dll
+  api-ms-win-crt-runtime-l1-1-0.dll
+  api-ms-win-crt-stdio-l1-1-0.dll
+  api-ms-win-crt-string-l1-1-0.dll
+  comctl32.dll
+  dwmapi.dll
+  gdi32.dll
+  KERNEL32.dll
+  kernel32.dll
+  ntdll.dll
+  ntdll.dll
+  ole32.dll
+  shell32.dll
+  user32.dll
+OK: native/target/installer/Sift-v1.11.0-x64-Setup.exe names no C runtime DLL but the Universal C Runtime (8 names), which is part of Windows 10 and later. It does not start on an older Windows without it.
+note: native/target/installer/Sift-v1.11.0-x64-Setup.exe records no DependentLoadFlags: the DLLs it names that Windows does not keep a fixed copy of are looked for beside the program first.
+=== setup program: install, update, repair, remove ===
+=== installing and removing Sift 1.11.0 on this machine ===
+setup:    D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\Sift-v1.11.0-x64-Setup.exe
+folder:   C:\Users\runneradmin\AppData\Local\Programs\Sift
+menu:     C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Sift
+registry: HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sift
+windows:  Microsoft Windows NT 10.0.26100.0
+account:  runnervmadfh8\runneradmin, an administrator, elevated
+
+--- 1. the file
+  > Sift-v1.11.0-x64-Setup.exe --version  ->  exit 0
+      out: Sift 1.11.0
+  ok    --version prints 'Sift 1.11.0' and exits 0
+  > Sift-v1.11.0-x64-Setup.exe --help  ->  exit 0
+      out: CrimsonInstall - reusable Windows custom installer
+      out: Usage:
+      out: installer.exe                      Open the installer window
+      out: installer.exe --install [options]  Install without the window
+      out: installer.exe --uninstall          Remove the installed program
+      out: installer.exe --clean              Remove program files, shortcuts, registry and data
+      out: installer.exe --extract --to <dir> Portable mode: unpack the payload only (no registry/shortcuts/uninstaller)
+      out: installer.exe --verify [--dir <path>]  Check an installed program against its install.json (files, registry, shortcuts)
+      out: installer.exe pack|inspect|strip|extract   Packager mode (see docs/AI_PACKAGING.md)
+      out: installer.exe paf-tree   PortableApps.com Format tree mode (see docs/AI_PACKAGING.md)
+      out: installer.exe hash <file>...   SHA-256 sums in SHA256SUMS format
+      out: Options:
+      out: --scope user|system     Install scope (default from installer.toml)
+      out: --dir <path>            Custom install directory
+      out: --desktop / --no-desktop       Create (or not) a Desktop shortcut
+      out: --start-menu / --no-start-menu Create (or not) a Start Menu shortcut
+      out: --associate / --no-associate  Register (or not) the declared file associations
+      out: --autostart             Start the program at Windows login
+      out: --tray                  Record 'run in system tray' in install.json
+      out: --minimized             Record 'start minimized to tray' in install.json
+      out: --launch                Launch the program after install
+      out: --log-to-install-dir    Also write the session log into the install folder
+      out: --force                 Install over an existing folder that is not ours
+      out: --repair                Re-extract the payload over our existing install (no uninstall round-trip)
+      out: --log <path>            Write the session log here (default: temp folder)
+      out: --to <dir>              Target directory for --extract
+      out: --silent                No prompts or windows
+      out: --json                  Machine-readable result on stdout
+      out: --dry-run               Print the plan; change nothing
+      out: --verbose --debug --trace   More logging (debug=2, trace=3)
+      out: --help                  This text
+      out: --version               Version
+  ok    --help prints the options and exits 0
+  > Sift-v1.11.0-x64-Setup.exe --no-such-option  ->  exit 1
+      err: unknown argument: --no-such-option
+      err: CrimsonInstall - reusable Windows custom installer
+      err: Usage:
+      err: installer.exe                      Open the installer window
+      err: installer.exe --install [options]  Install without the window
+      err: installer.exe --uninstall          Remove the installed program
+      err: installer.exe --clean              Remove program files, shortcuts, registry and data
+      err: installer.exe --extract --to <dir> Portable mode: unpack the payload only (no registry/shortcuts/uninstaller)
+      err: installer.exe --verify [--dir <path>]  Check an installed program against its install.json (files, registry, shortcuts)
+      err: installer.exe pack|inspect|strip|extract   Packager mode (see docs/AI_PACKAGING.md)
+      err: installer.exe paf-tree   PortableApps.com Format tree mode (see docs/AI_PACKAGING.md)
+      err: installer.exe hash <file>...   SHA-256 sums in SHA256SUMS format
+      err: Options:
+      err: --scope user|system     Install scope (default from installer.toml)
+      err: --dir <path>            Custom install directory
+      err: --desktop / --no-desktop       Create (or not) a Desktop shortcut
+      err: --start-menu / --no-start-menu Create (or not) a Start Menu shortcut
+      err: --associate / --no-associate  Register (or not) the declared file associations
+      err: --autostart             Start the program at Windows login
+      err: --tray                  Record 'run in system tray' in install.json
+      err: --minimized             Record 'start minimized to tray' in install.json
+      err: --launch                Launch the program after install
+      err: --log-to-install-dir    Also write the session log into the install folder
+      err: --force                 Install over an existing folder that is not ours
+      err: --repair                Re-extract the payload over our existing install (no uninstall round-trip)
+      err: --log <path>            Write the session log here (default: temp folder)
+      err: --to <dir>              Target directory for --extract
+      err: --silent                No prompts or windows
+      err: --json                  Machine-readable result on stdout
+      err: --dry-run               Print the plan; change nothing
+      err: --verbose --debug --trace   More logging (debug=2, trace=3)
+      err: --help                  This text
+      err: --version               Version
+  ok    an option it does not know is refused (exit 1)
+  ok    after asking the file about itself: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after asking the file about itself: the Start menu folder is not there
+  ok    after asking the file about itself: there is no shortcut on the desktop
+  ok    after asking the file about itself: Sift is not in the list of installed apps
+
+--- 2. a machine without Sift
+  > Sift-v1.11.0-x64-Setup.exe --install --dry-run --json  ->  exit 0
+      out: {"ok":true,"dry_run":true,"plan":{"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","total_bytes":11163528,"files":[{"path":"LICENSE.txt","size":1069},{"path":"THIRD-PARTY-NOTICES.txt","size":1840475},{"path":"sift.exe","size":9321984}],"shortcuts":[{"name":"Sift","target":"sift.exe","location":"start_menu"},{"name":"Uninstall Sift","target":"Uninstall.exe","location":"start_menu"}],"registry":[{"root":"HKCU","key":"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Sift","name":"DisplayName","value":"Sift"},{"root":"HKCU","key":"Software\\Microsoft\\Windows\\Current ...
+  ok    --dry-run prints a plan and exits 0
+  ok    it would install to C:\Users\runneradmin\AppData\Local\Programs\Sift (plan: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    it would write the files that were packed (plan: LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt)
+  ok    it would make two Start menu shortcuts and none on the desktop (plan: Sift -> sift.exe (start_menu); Uninstall Sift -> Uninstall.exe (start_menu))
+  ok    everything it would write to the registry is this user's entry for Sift (plan: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sift)
+  ok    after --dry-run: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after --dry-run: the Start menu folder is not there
+  ok    after --dry-run: there is no shortcut on the desktop
+  ok    after --dry-run: Sift is not in the list of installed apps
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 1
+      out: {
+      out:   "ok": false,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 0,
+      out:   "failed": 1,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": false, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift does not exist"}
+      out:   ]
+      out: }
+  ok    --verify with nothing installed does not pass (exit 1)
+  ok    after --verify: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after --verify: the Start menu folder is not there
+  ok    after --verify: there is no shortcut on the desktop
+  ok    after --verify: Sift is not in the list of installed apps
+
+--- 3. --install --silent
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    it exits 0 and says ok
+  ok    it says where it installed (said 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    it says it wrote 3 files (said 3)
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 1.11.0 (found 'Sift' 1.11.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '1.11.0' (found String: '1.11.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, InstallLocation, NoModify, NoRepair, Publisher, UninstallString
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+  > sift.exe --version  ->  exit 0
+      out: sift 1.11.0
+  ok    the installed program starts and says its version
+
+--- 4. the same again
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    installing the version that is already there exits 0
+  ok    and leaves every file, the registry entry and the shortcuts as they were
+
+--- 5. a newer version, an older one, a repair, and a running program
+  > CrimsonInstall-v0.8.1-x64-Setup.exe pack --manifest D:\a\Sift-File-Manager\Sift-File-Manager\native\installer.toml --payload D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\upgrade-test\payload --stub D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\crimsoninstall\CrimsonInstall-v0.8.1-x64-Setup.exe --out D:\a\Sift-File-Manager\Sift-File-Manager\native\target\installer\upgrade-test\Sift-v99.0.0-x64-Setup.exe --version 99.0.0 --license D:\a\Sift-File-Manager\Sift-File-Manager\LICENSE --json  ->  exit 0
+      out: {"ok":true,"out":"D:\\a\\Sift-File-Manager\\Sift-File-Manager\\native\\target\\installer\\upgrade-test\\Sift-v99.0.0-x64-Setup.exe","size":5749866,"sha256":"0ad08af3ef5a776958450cbc197ff0fc8174eb24b21d169c3fd5995e0b1cc296","stub_size":659456,"stamped_stub_size":840704,"stamped":{"version":true,"icon":true},"program_name":"Sift","version":"99.0.0","payload":[{"path":"LICENSE.txt","size":1085},{"path":"THIRD-PARTY-NOTICES.txt","size":1840475},{"path":"sift.exe","size":9322003}]}
+  note  packed a setup program for 99.0.0 to update to
+  > Sift-v99.0.0-x64-Setup.exe --install --silent --json  ->  exit 1
+      out: {"ok":false,"error":"The process cannot access the file because it is being used by another process. (os error 32)"}
+  note  an update while Sift is running fails (exit 1)
+  ok    it says why
+  ok    the program is still the whole program of 1.11.0
+  ok    Settings still says 1.11.0
+  note  changed by the failed update: file LICENSE.txt 6e06d4f7565afde76ecd9a1eb2b8be0b7899d162a630e49d3d734403b1b67171
+  > Sift-v1.11.0-x64-Setup.exe --install --repair --silent --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    --repair puts the files of this version back
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 1.11.0 (found 'Sift' 1.11.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '1.11.0' (found String: '1.11.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, InstallLocation, NoModify, NoRepair, Publisher, UninstallString
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+  > Sift-v99.0.0-x64-Setup.exe --install --silent --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    updating to 99.0.0 exits 0
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 99.0.0 (found 'Sift' 99.0.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '99.0.0' (found String: '99.0.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, InstallLocation, NoModify, NoRepair, Publisher, UninstallString
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v99.0.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "99.0.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+  > sift.exe --version  ->  exit 0
+      out: sift 1.11.0
+  ok    the updated program starts
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --json  ->  exit 1
+      out: {"ok":false,"error":"downgrade refused: version 99.0.0 is installed and this installer is 1.11.0; reinstall the newer version or use --force to downgrade"}
+  ok    going back to 1.11.0 is refused (exit 1)
+  ok    it says a downgrade is refused
+  ok    and nothing was changed
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --force --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    with --force it goes back
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 1.11.0 (found 'Sift' 1.11.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '1.11.0' (found String: '1.11.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, InstallLocation, NoModify, NoRepair, Publisher, UninstallString
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 1
+      out: {
+      out:   "ok": false,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 7,
+      out:   "failed": 2,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": false, "skipped": false, "detail": "LICENSE.txt: content changed"},
+      out:     {"name": "file", "ok": false, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: missing"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds the file that was changed and the file that was deleted
+  > Sift-v1.11.0-x64-Setup.exe --install --repair --silent --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    --repair exits 0
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 1.11.0 (found 'Sift' 1.11.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '1.11.0' (found String: '1.11.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, InstallLocation, NoModify, NoRepair, Publisher, UninstallString
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+  > Uninstall.exe --uninstall --silent --json  ->  exit 0
+      out: {"ok":true,"removed":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"}
+  note  removal while Sift is running exits 0 and leaves in the folder: sift.exe, Uninstall.exe
+  note  after it, Sift is still in the list of installed apps, and the Start menu folder is still there
+  ok    the program that was running is still whole
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    installing again afterwards exits 0
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 1.11.0 (found 'Sift' 1.11.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '1.11.0' (found String: '1.11.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, InstallLocation, NoModify, NoRepair, Publisher, UninstallString
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+
+--- 6. removal, by the command Windows was given
+  ok    the command starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe')
+  > Uninstall.exe --uninstall --dry-run --json  ->  exit 0
+      out: {"ok":true,"dry_run":true,"uninstall":{"program_name":"Sift","install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","file_count":3,"files":["LICENSE.txt","THIRD-PARTY-NOTICES.txt","sift.exe"],"shortcuts":["Sift","Uninstall Sift"],"registry_key":"HKCU \\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Sift","run_entry":null,"has_record":true,"associations":[]}}
+  note  asked first, Uninstall.exe says it would remove 'Sift', the entry HKCU \Software\Microsoft\Windows\CurrentVersion\Uninstall\Sift, and the shortcuts Sift, Uninstall Sift
+  > Uninstall.exe --uninstall --json  ->  exit 0
+      out: {"ok":true,"removed":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"}
+  ok    it exits 0 and says ok
+  ok    the program is gone
+  KNOWN uninstaller-forgets-its-name: after removal: Uninstall.exe left Sift in the list of installed apps, and its Start menu folder in place
+  > Sift-v1.11.0-x64-Setup.exe --uninstall --silent --json  ->  exit 0
+      out: {"ok":true,"removed":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"}
+  ok    after removal: the setup program, asked to remove Sift, removes what the uninstaller left
+  ok    after removal: the folder holds nothing but the uninstaller, which cannot delete itself while it runs (found: Uninstall.exe)
+  note  Windows has been asked to delete Uninstall.exe at the next restart
+  ok    after removal, and after clearing the uninstaller away: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after removal, and after clearing the uninstaller away: the Start menu folder is not there
+  ok    after removal, and after clearing the uninstaller away: there is no shortcut on the desktop
+  ok    after removal, and after clearing the uninstaller away: Sift is not in the list of installed apps
+  > Sift-v1.11.0-x64-Setup.exe --uninstall --silent --json  ->  exit 0
+      out: {"ok":true,"removed":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"}
+  note  --uninstall with nothing installed exits 0
+  ok    after removing nothing: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after removing nothing: the Start menu folder is not there
+  ok    after removing nothing: there is no shortcut on the desktop
+  ok    after removing nothing: Sift is not in the list of installed apps
+
+--- 7. over a Sift that the old setup program installed
+  > Sift-Setup-1.7.0-x64.exe --quiet  ->  exit 0
+      out: Sift 1.7.0 is installed.
+      out:   It is in the Start menu. To remove it, open Settings, then Apps, then Installed apps.
+  ok    the setup program of 1.7.0 installs Sift its way: one shortcut, at the top of the Start menu
+  note  the old install's folder: LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, uninstall.exe
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --json  ->  exit 1
+      out: {"ok":false,"error":"target folder C:\Users\runneradmin\AppData\Local\Programs\Sift already exists and was not created by this installer; refusing to overwrite without confirmation (--force)"}
+  ok    without --force it refuses the folder (exit 1)
+  ok    and changes nothing
+  > Sift-v1.11.0-x64-Setup.exe --install --silent --force --json  ->  exit 0
+      out: {"ok":true,"install_dir":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift","files":3,"dry_run":false}
+  ok    with --force it installs over the old one
+  ok    the folder holds exactly install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, Uninstall.exe (found: install.json, LICENSE.txt, sift.exe, THIRD-PARTY-NOTICES.txt, uninstall.exe)
+  ok    sift.exe is byte for byte the file that was packed
+  ok    LICENSE.txt is byte for byte the file that was packed
+  ok    THIRD-PARTY-NOTICES.txt is byte for byte the file that was packed
+  ok    Uninstall.exe is the setup program that installed it, without what was packed into it
+  ok    install.json says Sift 1.11.0 (found 'Sift' 1.11.0)
+  ok    install.json says it is for this user (found 'user')
+  ok    install.json names the folder (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    install.json lists the files that were packed (found: LICENSE.txt, THIRD-PARTY-NOTICES.txt, sift.exe)
+  ok    install.json records a Start menu shortcut, no desktop shortcut, and nothing started at login
+  ok    registry DisplayName is the text 'Sift' (found String: 'Sift')
+  ok    registry DisplayVersion is the text '1.11.0' (found String: '1.11.0')
+  ok    registry Publisher is the text 'Sean Shaffer' (found String: 'Sean Shaffer')
+  ok    registry DisplayIcon is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    registry InstallLocation is the text 'C:\Users\runneradmin\AppData\Local\Programs\Sift' (found String: 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    registry UninstallString is the text '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall' (found String: '"C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe" --uninstall')
+  ok    registry NoModify is the number 1 (found DWord: 1)
+  ok    registry NoRepair is the number 1 (found DWord: 1)
+  note  the registry entry's values: DisplayIcon, DisplayName, DisplayVersion, EstimatedSize, InstallLocation, NoModify, NoRepair, Publisher, QuietUninstallString, UninstallString, URLInfoAbout
+  ok    the Start menu has a folder Sift holding Sift and Uninstall Sift (found: Sift.lnk, Uninstall Sift.lnk)
+  ok    the shortcut starts C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe')
+  ok    the shortcut starts in C:\Users\runneradmin\AppData\Local\Programs\Sift (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift')
+  ok    the shortcut is described as 'A file manager that never freezes' (found 'A file manager that never freezes')
+  ok    the shortcut passes no arguments (found '')
+  ok    Uninstall Sift starts C:\Users\runneradmin\AppData\Local\Programs\Sift\Uninstall.exe (found 'C:\Users\runneradmin\AppData\Local\Programs\Sift\uninstall.exe')
+  note  Uninstall Sift passes ''; with nothing passed, Uninstall.exe asks before it removes
+  ok    no shortcut was put on the desktop: native/installer.toml leaves that box unticked
+  > Sift-v1.11.0-x64-Setup.exe --verify --json  ->  exit 0
+      out: {
+      out:   "ok": true,
+      out:   "dir": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift",
+      out:   "passed": 9,
+      out:   "failed": 0,
+      out:   "skipped": 0,
+      out:   "checks": [
+      out:     {"name": "install-dir", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"},
+      out:     {"name": "install-json", "ok": true, "skipped": false, "detail": "program Sift"},
+      out:     {"name": "installed-version", "ok": true, "skipped": false, "detail": "1.11.0"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "LICENSE.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "THIRD-PARTY-NOTICES.txt: CRC ok"},
+      out:     {"name": "file", "ok": true, "skipped": false, "detail": "sift.exe: CRC ok"},
+      out:     {"name": "uninstaller", "ok": true, "skipped": false, "detail": "Uninstall.exe present"},
+      out:     {"name": "registry", "ok": true, "skipped": false, "detail": "uninstall key ok"},
+      out:     {"name": "shortcuts", "ok": true, "skipped": false, "detail": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Sift\\Sift.lnk"}
+      out:   ]
+      out: }
+  ok    --verify finds every file, the registry entry and the shortcuts as it left them
+  ok    the program is the new one
+  note  the old shortcut is still at the top of the Start menu, and starts 'C:\Users\runneradmin\AppData\Local\Programs\Sift\sift.exe'
+  note  left in the registry by the old setup program: QuietUninstallString = "C:\Users\runneradmin\AppData\Local\Programs\Sift\uninstall.exe" --uninstall --quiet
+  note  left in the registry by the old setup program: URLInfoAbout = https://github.com/SeanShaffer88/Sift-File-Manager
+  note  left in the registry by the old setup program: EstimatedSize = 22376
+  > uninstall.exe --uninstall --quiet  ->  exit 1
+      err: unknown argument: --quiet
+      err: CrimsonInstall - reusable Windows custom installer
+      err: Usage:
+      err: installer.exe                      Open the installer window
+      err: installer.exe --install [options]  Install without the window
+      err: installer.exe --uninstall          Remove the installed program
+      err: installer.exe --clean              Remove program files, shortcuts, registry and data
+      err: installer.exe --extract --to <dir> Portable mode: unpack the payload only (no registry/shortcuts/uninstaller)
+      err: installer.exe --verify [--dir <path>]  Check an installed program against its install.json (files, registry, shortcuts)
+      err: installer.exe pack|inspect|strip|extract   Packager mode (see docs/AI_PACKAGING.md)
+      err: installer.exe paf-tree   PortableApps.com Format tree mode (see docs/AI_PACKAGING.md)
+      err: installer.exe hash <file>...   SHA-256 sums in SHA256SUMS format
+      err: Options:
+      err: --scope user|system     Install scope (default from installer.toml)
+      err: --dir <path>            Custom install directory
+      err: --desktop / --no-desktop       Create (or not) a Desktop shortcut
+      err: --start-menu / --no-start-menu Create (or not) a Start Menu shortcut
+      err: --associate / --no-associate  Register (or not) the declared file associations
+      err: --autostart             Start the program at Windows login
+      err: --tray                  Record 'run in system tray' in install.json
+      err: --minimized             Record 'start minimized to tray' in install.json
+      err: --launch                Launch the program after install
+      err: --log-to-install-dir    Also write the session log into the install folder
+      err: --force                 Install over an existing folder that is not ours
+      err: --repair                Re-extract the payload over our existing install (no uninstall round-trip)
+      err: --log <path>            Write the session log here (default: temp folder)
+      err: --to <dir>              Target directory for --extract
+      err: --silent                No prompts or windows
+      err: --json                  Machine-readable result on stdout
+      err: --dry-run               Print the plan; change nothing
+      err: --verbose --debug --trace   More logging (debug=2, trace=3)
+      err: --help                  This text
+      err: --version               Version
+  note  that quiet removal command, which names an option of the old setup program, now exits 1; Sift is still installed
+  > Uninstall.exe --uninstall --silent --json  ->  exit 0
+      out: {"ok":true,"removed":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"}
+  ok    removing it afterwards exits 0
+  ok    the program is gone
+  KNOWN uninstaller-forgets-its-name: after removing it: Uninstall.exe left Sift in the list of installed apps, and its Start menu folder in place
+  > Sift-v1.11.0-x64-Setup.exe --uninstall --silent --json  ->  exit 0
+      out: {"ok":true,"removed":"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Sift"}
+  ok    after removing it: the setup program, asked to remove Sift, removes what the uninstaller left
+  note  the old shortcut outlives the removal, and now starts nothing
+  note  after removing it: the folder is empty or gone
+  ok    after all of that: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after all of that: the Start menu folder is not there
+  ok    after all of that: there is no shortcut on the desktop
+  ok    after all of that: Sift is not in the list of installed apps
+
+--- 8. the window
+  > Sift-v1.11.0-x64-Setup.exe  (as a person would start it)
+  ok    its window is titled 'Sift Setup' (found 'Sift Setup')
+      Pane       Built by Sean Shaffer
+      Pane       Sift
+      Pane       A file manager that never freezes
+      Pane       Version 1.11.0
+      Pane       Continue
+      Pane       Read License
+  note  what a screen reader is told names Sift: True; and the version 1.11.0: True
+  note  picture saved: setup-window.png (570 x 483)
+  ok    after opening the window and closing it: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    after opening the window and closing it: the Start menu folder is not there
+  ok    after opening the window and closing it: there is no shortcut on the desktop
+  ok    after opening the window and closing it: Sift is not in the list of installed apps
+
+--- the machine afterwards
+  ok    at the end: the folder C:\Users\runneradmin\AppData\Local\Programs\Sift is not there
+  ok    at the end: the Start menu folder is not there
+  ok    at the end: there is no shortcut on the desktop
+  ok    at the end: Sift is not in the list of installed apps
+  ok    at the end: no shortcut is left at the top of the Start menu
+
+OK, except for what was expected: Sift 1.11.0 was installed, updated, repaired and removed, and the machine is as it was. The setup program has 1 known fault(s): uninstaller-forgets-its-name. No release is published while native/crimsoninstall.json lists one that blocks it.
+=== results ===
+  nodeps     success
+  outer      success
+  smoke      success
+  e2e        success
+  bench      success
+  boundary   success
+  resources  success
+  installer  success
+  setup      success
+every step passed
+--- beside this log, under extra/ ---
+  THIRD-PARTY-NOTICES.txt
+  setup-window.png
