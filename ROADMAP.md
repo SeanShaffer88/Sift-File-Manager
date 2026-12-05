@@ -462,7 +462,11 @@ it wrote. What they left undone is here with the rest.
    and the position announced, and then tried with one. Contrast checked in
    both themes, and a style for Windows' high-contrast mode.
 6. **The recycle area has a limit**, of size or of age, kept without being
-   asked. Perhaps the system's trash as a choice.
+   asked. **Built, on a branch, not released**, and off unless set in
+   Settings: what goes is gone for good. When set it is kept after every
+   operation and every six hours, oldest deletions first, and written in the
+   log; the deletions that went can no longer be undone, and undo says so.
+   Not done: the system's trash as a choice.
 7. **Windows' hidden attribute**, which the list does not read. And a link to
    a folder opened as a folder, where it leads inside the root.
 8. **The root held against a link put in place during a request.** The check

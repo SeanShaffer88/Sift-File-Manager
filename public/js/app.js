@@ -3451,6 +3451,8 @@ class App {
         <div class="seg"><button class="pill toggle ${s.copy_verify ? 'on' : ''}" data-verify-set="1">On</button><button class="pill toggle ${!s.copy_verify ? 'on' : ''}" data-verify-set="">Off</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Copy speed cap (MB/s, 0 = no cap)</div><div class="rl-sub">Throttles copies between chunks, so a big copy need not saturate the disk.</div></div>
         <input id="set-speedcap" type="number" min="0" step="1" value="${Number(s.copy_speed_cap_mb || 0)}" style="width:80px" /></div>
+      <div class="rowline"><div class="rl-main"><div class="rl-title">Recycle area limit</div><div class="rl-sub">Off unless set. When set, the oldest deletions are removed for good once they are older than the days given, or once the recycle area is larger than the size given; those deletions can then no longer be undone. Kept after every operation and every six hours, and written in the log. 0 is no limit.</div></div>
+        <div style="display:flex;gap:6px;align-items:center"><input id="set-rl-days" type="number" min="0" max="3650" step="1" value="${Number(s.recycle_max_days || 0)}" style="width:70px" aria-label="Days" /> days <input id="set-rl-gb" type="number" min="0" step="0.5" value="${Number(s.recycle_max_gb || 0)}" style="width:70px" aria-label="Gigabytes" /> GB <button class="btn small" id="set-rl-save">Set</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Address-bar commands</div><div class="rl-sub">Typing a known program (cmd, code, wt…) in the palette starts it in the open folder, when no place matches first.</div></div>
         <div class="seg"><button class="pill toggle ${s.address_commands !== false ? 'on' : ''}" data-address-set="1">On</button><button class="pill toggle ${s.address_commands === false ? 'on' : ''}" data-address-set="">Off</button></div></div>
       <div class="rowline"><div class="rl-main"><div class="rl-title">Worker isolation</div><div class="rl-sub">Directory enumeration, extraction and search all run off the UI thread.</div></div><span class="badge ok">${this.bootstrap?.capabilities?.workers ? 'active' : 'off'}</span></div>
@@ -3564,6 +3566,17 @@ class App {
           this.saveSetting('copy_verify', b.dataset.verifySet === '1');
           this.showSettings();
         }));
+        sheet.querySelector('#set-rl-save')?.addEventListener('click', async () => {
+          const days = Number(sheet.querySelector('#set-rl-days').value) || 0;
+          const gb = Number(sheet.querySelector('#set-rl-gb').value) || 0;
+          try {
+            const r = await this.api('/api/trash/limit', { method: 'POST', body: { days, gb } });
+            Object.assign(this.settings, { recycle_max_days: r.days, recycle_max_gb: r.gb });
+            this.toast('ok', days || gb ? 'Recycle area limit set' : 'No limit on the recycle area', r.applied?.removed ? `${r.applied.removed} old deletion(s) removed for good, ${fmtSize(r.applied.bytes)}.` : 'Nothing needed removing now.');
+          } catch (e) {
+            this.toast('err', 'Not set', e.message);
+          }
+        });
         sheet.querySelectorAll('[data-address-set]').forEach((b) => b.addEventListener('click', () => {
           this.saveSetting('address_commands', b.dataset.addressSet === '1');
           this.showSettings();
