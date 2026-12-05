@@ -17,7 +17,8 @@
     "test": "node --no-warnings=ExperimentalWarning --test \"test/*.test.mjs\"",
     "measure:floor": "node --no-warnings=ExperimentalWarning tools/measure-floor.mjs",
     "test:coverage": "node --no-warnings=ExperimentalWarning --experimental-test-coverage --test \"test/*.test.mjs\"",
-    "icons": "bash tools/make-icons.sh"
+    "icons": "bash tools/make-icons.sh",
+    "fetch-model": "node --no-warnings=ExperimentalWarning tools/fetch-model.mjs"
   },
   "license": "MIT"
 }

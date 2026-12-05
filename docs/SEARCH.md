@@ -96,6 +96,76 @@ path needs `npm i onnxruntime-node`, a `model.onnx` and its `vocab.txt`. Until
 that run has happened, treat the encoder as landed but not verified — the same
 honesty the native shell applies to features no screen has seen.
 
+### bge-small: a sentence model on the CPU, offline
+
+`server/lib/bge.mjs` is the third encoder: **BAAI/bge-small-en-v1.5**, the
+quantized ONNX export (34 MB, 384 dimensions, so the `vec` table does not
+change), run by `onnxruntime-node` on a few CPU threads in the index and search
+workers, never on the server's own thread.
+
+To turn it on, once:
+
+    npm run fetch-model            # the model, into models/ beside Sift (or SIFT_MODELS)
+    npm install onnxruntime-node   # runs it
+    npm install sqlite-vec         # optional: nearest neighbours in SQLite
+
+`npm run fetch-model` is the only part of Sift that touches the network, and
+only when a person runs it. It downloads two files from Hugging Face at a pinned
+commit, checks the model against its published SHA-256 and the vocabulary
+against its git blob id, and keeps neither unless it matches. Sift itself never
+downloads anything. With the model and the runtime there, `SIFT_EMBED=auto` (the
+default) uses bge-small, and the index is rebuilt under it in the background;
+with either missing, it keeps the hashed encoder. `SIFT_EMBED=bge` asks for it
+and says why when it cannot be had; `SIFT_EMBED=hashed` keeps the built-in one.
+
+What it does that the model was trained for, because a near miss is a quiet loss
+of quality:
+
+- **BERT's own basic tokeniser**: lowercase, accents stripped, punctuation and
+  CJK characters split into their own tokens, then WordPiece, up to 512 tokens.
+  The MiniLM adapter's tokeniser keeps `report.md` and `a-b` as one word, which
+  no BERT model has seen; bge does not use it.
+- **CLS pooling**: the sentence is the `[CLS]` token's state, L2-normalised.
+  bge is not mean-pooled.
+- **Queries are asked as queries**: a search is prefixed with
+  `Represent this sentence for searching relevant passages: `, as bge-v1.5 was
+  trained for retrieval; a passage is not.
+- **Encoding outside the write lock**: every vector of a file is made before the
+  database is asked to write. Made inside the transaction, a long file held the
+  write lock for seconds, and a tag or an operation's record waited behind it.
+
+Its floor (0.6) is provisional: bge-v1.5 puts unrelated text higher than MiniLM
+does. `npm run measure:floor` on a real corpus is how it should be set.
+
+### sqlite-vec, when it is installed
+
+`server/lib/vecstore.mjs`. With `sqlite-vec` installed, every connection loads
+it (extensions are allowed for that one load and then turned off again) and a
+`vec0` table, `vec_knn`, answers nearest neighbours by cosine inside SQLite.
+It is a cache of `vec`, which stays the record: the index worker brings it into
+step a moment after it writes, and search asks it only while the two hold the
+same number of rows; otherwise the scan answers. A stale KNN table can make
+search slower, never wrong. Within a folder, sqlite-vec is asked for ten times
+what is needed and what lies outside is dropped; when too little is left, the
+scan answers. Each search says which answered (`vector_index`).
+
+### Names and paths, as a third list
+
+The name index has an FTS5 table with the `trigram` tokeniser over every name
+and path (`name_fts`), kept in step by triggers on `name_entry`, so any three
+letters of a name or a folder find it, in any case. Content search fuses it as a
+third ranked list beside BM25 and the vectors, in the same RRF: a file whose
+name or folder holds the words stands for its first passage, a match in the
+name counting five times one in the path. `matched_by` says `name`, and the
+badge says so. The palette's name search uses the same index for three letters
+or more, and `LIKE` below that.
+
+**Stated plainly: bge-small has not run against its real weights in this
+checkout.** Its tokeniser, pooling, query instruction and the session's inputs
+are tested against a stand-in runtime (`test/bge.test.mjs`); a run with the
+fetched model and `onnxruntime-node`, and the floor measured from it, are what
+is left.
+
 ### Fusion
 
 **Reciprocal Rank Fusion**, `score(d) = Σ 1/(60 + rank_i(d))`. RRF is used because
@@ -222,6 +292,8 @@ What follows from the table:
 chunk        (id, file_id, ord, heading, text)          -- content table
 chunk_fts    USING fts5(heading, text, content='chunk', content_rowid='id')
 vec          (chunk_id, file_id, dim, data BLOB)        -- unit Float32
+vec_knn      USING vec0(embedding float[384] distance_metric=cosine)  -- sqlite-vec, when installed: a cache of vec
+name_fts     USING fts5(name, path, tokenize='trigram') -- names and paths, kept by triggers
 file_index   (path_key, path, size, mtime, chunks, chars, status, …)
 excluded     (path_key)                                 -- per-folder exclusion
 ```
