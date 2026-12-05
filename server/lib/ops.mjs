@@ -20,6 +20,7 @@ import { normKey } from './db.mjs';
 import { rekeyPaths, copyPaths, dropPaths, restream } from './tagsync.mjs';
 import { extractEntry, listArchive, createZip } from './archive.mjs';
 import { splitFile, joinParts, mergeFiles } from './pieces.mjs';
+import { encryptFile, decryptFile } from './crypt.mjs';
 
 const TRASH_DIR = '.sift-trash';
 
@@ -229,7 +230,7 @@ export class OperationEngine extends EventEmitter {
           spec.dest || null,
           spec.sources?.length || 1,
           JSON.stringify({ options: spec.options || {} }),
-          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs', 'split', 'join', 'merge', 'sync'].includes(spec.kind) ? 1 : 0
+          ['delete', 'copy', 'move', 'mkdir', 'rename', 'extract', 'archive-create', 'duplicate', 'attrs', 'split', 'join', 'merge', 'sync', 'encrypt', 'decrypt'].includes(spec.kind) ? 1 : 0
         ).lastInsertRowid
     );
     const op = { id, ...spec, cancelRequested: false };
@@ -320,6 +321,7 @@ export class OperationEngine extends EventEmitter {
       else if (op.kind === 'attrs') result = await this._attrs(op);
       else if (op.kind === 'split' || op.kind === 'join' || op.kind === 'merge') result = await this._pieces(op);
       else if (op.kind === 'sync') result = await this._sync(op);
+      else if (op.kind === 'encrypt' || op.kind === 'decrypt') result = await this._crypt(op);
       else if (op.kind === 'move') result = await this._moveMany(op);
       else if (op.kind === 'rename') result = await this._rename(op);
       else if (op.kind === 'delete') result = await this._deleteMany(op);
@@ -455,6 +457,9 @@ export class OperationEngine extends EventEmitter {
         await fsp.mkdir(batchDir, { recursive: true });
       }
       const kept = path.join(batchDir, `${seq}-${path.basename(p)}`);
+      // Measured as a delete measures, so the recycle area can say its size.
+      const st = await fsp.lstat(p);
+      const measured = st.isDirectory() ? await this._measure(p) : { files: 1, bytes: st.size };
       let crossed = false;
       try {
         await this._renamePath(p, kept);
@@ -465,7 +470,7 @@ export class OperationEngine extends EventEmitter {
         await fsp.rm(p, { recursive: true, force: true });
       }
       await this._moved(p, kept, crossed);
-      manifest.items.push({ original: p, kept, expect: await fingerprint(kept) });
+      manifest.items.push({ original: p, kept, bytes: measured.bytes, files: measured.files, expect: await fingerprint(kept) });
       this._addStep(op, seq++, 'restore', { from: kept, to: p, batch_id: manifest.id }, { from: kept, expect: await fingerprint(kept), to: p, expectTo: { exists: false } });
     };
     const copy = async (from, to) => {
@@ -498,6 +503,24 @@ export class OperationEngine extends EventEmitter {
       if (batchDir) await fsp.writeFile(path.join(batchDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
     }
     return { bytes, items };
+  }
+
+  /**
+   * Encrypt or decrypt (crypt.mjs) into a new file, options { target }. The
+   * password rides on the op as `secret`, which submit() keeps out of the
+   * database, and is dropped here once it has been used.
+   */
+  async _crypt(op) {
+    const secret = op.secret;
+    op.secret = null;
+    const target = op.options?.target;
+    const run = op.kind === 'encrypt' ? encryptFile : decryptFile;
+    const r = await run(op.sources[0], target, secret, {
+      onBytes: (n) => this._progress(op, { done_bytes: n, current: path.basename(op.sources[0]) }),
+      cancelled: () => this._isCancelled(op),
+    });
+    this._addStep(op, 0, 'remove', { path: r.target }, { path: r.target, expect: await fingerprint(r.target) });
+    return { bytes: r.size, items: 1 };
   }
 
   _addStep(op, seq, kind, payload, guard = null) {

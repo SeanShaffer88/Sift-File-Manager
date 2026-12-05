@@ -76,7 +76,7 @@ let server, port, root, base, mod;
 
 function call(method, url, body) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, 'content-type': 'application/json', 'x-sift-token': process.env.SIFT_TOKEN } }, (res) => {
       let text = '';
       res.on('data', (d) => (text += d));
       res.on('end', () => {
@@ -108,6 +108,8 @@ before(async () => {
   process.env.SIFT_TAG_SYNC_MS = '0';
   delete process.env.HOST;
   delete process.env.SIFT_ALLOWED_HOSTS;
+  // Every request to the API carries the token (server/lib/auth.mjs).
+  process.env.SIFT_TOKEN = 'a-token-for-the-tests-only';
   mod = await import('../server/index.mjs');
   server = await mod.startServer();
   port = server.address().port;

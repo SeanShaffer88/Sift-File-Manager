@@ -79,7 +79,7 @@ test('the plan copies what is missing, replaces what differs, and leaves clashes
 let server, port, root, base, mod;
 function call(method, url, body) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, 'content-type': 'application/json', 'x-sift-token': process.env.SIFT_TOKEN } }, (res) => {
       let text = '';
       res.on('data', (d) => (text += d));
       res.on('end', () => {
@@ -108,6 +108,8 @@ before(async () => {
   process.env.SIFT_TAG_SYNC_MS = '0';
   delete process.env.HOST;
   delete process.env.SIFT_ALLOWED_HOSTS;
+  // Every request to the API carries the token (server/lib/auth.mjs).
+  process.env.SIFT_TOKEN = 'a-token-for-the-tests-only';
   mod = await import('../server/index.mjs');
   server = await mod.startServer();
   port = server.address().port;
@@ -142,6 +144,8 @@ test('a sync replaces through the recycle area, and undo puts both sides back', 
   assert.equal(fs.readFileSync(path.join(R, 'changed.txt'), 'utf8'), 'new words');
   assert.ok(fs.existsSync(path.join(R, 'dir/deep/a.txt')));
   assert.ok(!fs.existsSync(path.join(R, 'only-right.txt')), 'the extra went to the recycle area');
+  const trash = await call('GET', '/api/trash');
+  assert.equal(trash.json.files, 2, 'the recycle area counts what the sync sent it: the extra, and the replaced file');
   const again = await post('/api/compare-folders', { left: '/L', right: '/R' });
   assert.deepEqual([again.json.counts.left, again.json.counts.right, again.json.counts.different], [0, 0, 0], 'the folders agree');
   const undo = await post(`/api/undo/${run.json.op.id}`);
