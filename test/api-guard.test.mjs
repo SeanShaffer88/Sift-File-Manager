@@ -25,10 +25,13 @@ let server;
 let port;
 let db;
 
-/** One request, with exactly the headers given. */
+/**
+ * One request, with exactly the headers given, and the token (auth.mjs):
+ * these tests are about the host and origin checks, which come first.
+ */
 function ask(method, target, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: target, method, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: target, method, headers: { 'x-sift-token': process.env.SIFT_TOKEN, ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -59,6 +62,7 @@ before(async () => {
   process.env.PORT = '0';
   delete process.env.HOST;
   delete process.env.SIFT_ALLOWED_HOSTS;
+  process.env.SIFT_TOKEN = 'a-token-for-the-tests-only';
   const mod = await import('../server/index.mjs');
   db = mod.db;
   server = await mod.startServer();
@@ -222,7 +226,7 @@ test("a file's own bytes are sent as something that cannot run", async () => {
   assert.equal(r.headers['x-content-type-options'], 'nosniff');
 });
 
-test('a second Sift on the same port stops before it touches anything', async () => {
+test('a second Sift on the same data, or the same port, stops before it touches anything', async () => {
   // What a second instance used to do first: call every operation that was
   // running "interrupted by restart". One is planted to see that it is left.
   const id = Number(
@@ -230,17 +234,27 @@ test('a second Sift on the same port stops before it touches anything', async ()
       .prepare("INSERT INTO op(ts,kind,status,source,dest) VALUES(?, 'copy', 'running', '/a', '/b')")
       .run(Date.now()).lastInsertRowid
   );
-  const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', SERVER], {
-    env: { ...process.env, PORT: String(port), SIFT_ROOT: root, SIFT_DATA: path.join(base, 'data') },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let said = '';
-  child.stdout.on('data', (d) => (said += d));
-  child.stderr.on('data', (d) => (said += d));
-  const code = await new Promise((resolve) => child.on('close', resolve));
-  assert.equal(code, 1, said);
-  assert.match(said, new RegExp(`Port ${port} is in use`));
-  assert.match(said, /Nothing was started or changed/);
+  const second = async (dataDir) => {
+    const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', SERVER], {
+      env: { ...process.env, PORT: String(port), SIFT_ROOT: root, SIFT_DATA: dataDir },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let said = '';
+    child.stdout.on('data', (d) => (said += d));
+    child.stderr.on('data', (d) => (said += d));
+    const code = await new Promise((resolve) => child.on('close', resolve));
+    return { code, said };
+  };
+  // On the same data folder the lock refuses it, and names the first.
+  const same = await second(path.join(base, 'data'));
+  assert.equal(same.code, 1, same.said);
+  assert.ok(same.said.includes(`Another Sift (process ${process.pid}, port ${port}) is using this data folder`), same.said);
+  assert.match(same.said, /Nothing was started or changed/);
+  // On a data folder of its own, the port is what stops it.
+  const own = await second(path.join(base, 'data-2'));
+  assert.equal(own.code, 1, own.said);
+  assert.match(own.said, new RegExp(`Port ${port} is in use`));
+  assert.match(own.said, /Nothing was started or changed/);
   const row = db.prepare('SELECT status, error FROM op WHERE id=?').get(id);
   assert.equal(row.status, 'running', 'the first one\'s operation was left as it was');
   assert.equal(row.error, null);

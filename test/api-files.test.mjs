@@ -17,7 +17,7 @@ let server, port, root, base, outsideDir, db, mod;
 
 function call(method, url, body) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, 'content-type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { host: `localhost:${port}`, 'content-type': 'application/json', 'x-sift-token': process.env.SIFT_TOKEN } }, (res) => {
       let text = '';
       res.on('data', (d) => (text += d));
       res.on('end', () => {
@@ -59,6 +59,8 @@ before(async () => {
   process.env.SIFT_TAG_SYNC_MS = '0';
   delete process.env.HOST;
   delete process.env.SIFT_ALLOWED_HOSTS;
+  // Every request to the API carries the token (server/lib/auth.mjs).
+  process.env.SIFT_TOKEN = 'a-token-for-the-tests-only';
   mod = await import('../server/index.mjs');
   db = mod.db;
   server = await mod.startServer();
@@ -204,7 +206,7 @@ test('with the pass left on, a file moved by hand in the folder on screen shows 
       setTimeout(() => reject(new Error(`the server did not start: ${out}`)), 15000).unref();
     });
     const api = async (method, url, body) =>
-      (await fetch(at + url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
+      (await fetch(at + url, { method, headers: { 'content-type': 'application/json', 'x-sift-token': process.env.SIFT_TOKEN }, body: body ? JSON.stringify(body) : undefined })).json();
     const id = (await api('POST', '/api/tags', { path: 'Unasked' })).id;
     const a = await api('POST', '/api/tags/assign', { path: '/in/a.md', tag_id: id });
     if (!a.portable) return t.skip('this volume will not hold the copy in the file');

@@ -457,6 +457,9 @@ export class OperationEngine extends EventEmitter {
         await fsp.mkdir(batchDir, { recursive: true });
       }
       const kept = path.join(batchDir, `${seq}-${path.basename(p)}`);
+      // Measured as a delete measures, so the recycle area can say its size.
+      const st = await fsp.lstat(p);
+      const measured = st.isDirectory() ? await this._measure(p) : { files: 1, bytes: st.size };
       let crossed = false;
       try {
         await this._renamePath(p, kept);
@@ -467,7 +470,7 @@ export class OperationEngine extends EventEmitter {
         await fsp.rm(p, { recursive: true, force: true });
       }
       await this._moved(p, kept, crossed);
-      manifest.items.push({ original: p, kept, expect: await fingerprint(kept) });
+      manifest.items.push({ original: p, kept, bytes: measured.bytes, files: measured.files, expect: await fingerprint(kept) });
       this._addStep(op, seq++, 'restore', { from: kept, to: p, batch_id: manifest.id }, { from: kept, expect: await fingerprint(kept), to: p, expectTo: { exists: false } });
     };
     const copy = async (from, to) => {
