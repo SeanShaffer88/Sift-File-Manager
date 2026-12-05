@@ -277,7 +277,10 @@ test('a filter pattern that runs away is stopped, and the server answers meanwhi
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.ok, false);
   assert.match(r.json.error, /was stopped/);
-  assert.ok(Date.now() - t0 < 5000, 'stopped at its deadline');
+  // The deadline is 1.5 s; unstopped, this pattern runs for days. A busy CI
+  // runner took 5.4 s for the whole request, so the bound only has to tell
+  // the two apart.
+  assert.ok(Date.now() - t0 < 15000, `stopped at its deadline, in ${Date.now() - t0} ms`);
   // An ordinary pattern still works through the worker.
   const ok = await post('/api/filter', { q: 'lo.$', mode: 'regex', scope: 'subfolders', folder: '/docs' });
   assert.equal(ok.json.ok, true);
