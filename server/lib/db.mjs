@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { encoderId } from './embed.mjs';
+import { vecAvailable, loadVec } from './vecstore.mjs';
 
 // The schema has a number, kept in the database itself (meta.schema_version),
 // and openDb acts on it:
@@ -243,8 +244,12 @@ export function migrate(db, { from, to = SCHEMA_VERSION, steps = MIGRATIONS } = 
  */
 export function openDb(file, { version = SCHEMA_VERSION, steps = MIGRATIONS } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
+  // Extensions are allowed only when sqlite-vec is installed, and only until it
+  // is loaded: loadVec closes the door behind it.
+  const withVec = vecAvailable();
+  const db = new DatabaseSync(file, withVec ? { allowExtension: true } : {});
   try {
+    if (withVec) loadVec(db);
     db.exec('PRAGMA busy_timeout = 8000');
     // Asked before anything is written: a database from a newer Sift is left
     // exactly as it was found. Releases up to 1.6.0 did not ask. They wrote

@@ -11,6 +11,8 @@
 // documents the FAISS/usearch swap-in point for 10^6-chunk corpora.
 import { chunkText, encode, dot } from './chunk.mjs';
 import { activeEncoder, encoderFloor } from './embed.mjs';
+import { knnReady, knn } from './vecstore.mjs';
+import { matchNamesAndPaths } from './nameindex.mjs';
 import { normKey } from './db.mjs';
 import path from 'node:path';
 
@@ -161,13 +163,15 @@ export class SearchEngine {
     const bump = (id, retriever, rank, extra = {}) => {
       let rec = ranks.get(id);
       if (!rec) {
-        rec = { id, rrf: 0, bm25_rank: null, vec_rank: null, bm25: null, cos: null, ...extra };
+        rec = { id, rrf: 0, bm25_rank: null, vec_rank: null, name_rank: null, bm25: null, cos: null, ...extra };
         ranks.set(id, rec);
       }
       rec.rrf += 1 / (RRF_K + rank);
       if (retriever === 'bm25') {
         rec.bm25_rank = rank;
         if (extra.bm25 != null) rec.bm25 = extra.bm25;
+      } else if (retriever === 'name') {
+        rec.name_rank = rank;
       } else {
         rec.vec_rank = rank;
         if (extra.cos != null) rec.cos = extra.cos;
@@ -201,11 +205,46 @@ export class SearchEngine {
       }
     }
 
+    // The third list: files whose name or path holds the words (the trigram
+    // index over names and paths), each standing for its first passage. A
+    // file called invoice-2026-11.md is about invoices whatever its text says.
+    let nameCount = 0;
+    if (useKeyword) {
+      try {
+        const inScope = (k) => {
+          if (!folder) return true;
+          if (k === folder) return true;
+          if (!k.startsWith(folder + path.sep)) return false;
+          return !o.directOnly || !k.slice(folder.length + 1).includes(path.sep);
+        };
+        const named = matchNamesAndPaths(this.db, [q, ...terms], { limit: 200 }).filter((h) => !h.is_dir && inScope(h.path_key));
+        if (named.length) {
+          const keys = named.map((h) => h.path_key);
+          const firstChunk = new Map(
+            this.db
+              .prepare(`SELECT i.path_key AS k, MIN(c.id) AS id FROM file_index i JOIN chunk c ON c.file_id = i.id WHERE i.path_key IN (${keys.map(() => '?').join(',')}) GROUP BY i.id`)
+              .all(...keys)
+              .map((r) => [r.k, Number(r.id)])
+          );
+          for (const h of named) {
+            const id = firstChunk.get(h.path_key);
+            if (id == null || nameCount >= CANDIDATES) continue;
+            bump(id, 'name', ++nameCount);
+          }
+        }
+      } catch {
+        /* no name index in this database: two lists, as before */
+      }
+    }
+
     let semanticCount = 0;
     let vectorTop = [];
     if (useSemantic) {
-      const qv = await (await this.encoder()).encode(q);
-      vectorTop = this._scanVectors(qv, folder, CANDIDATES, !!o.directOnly);
+      // A query is encoded as a query: bge is trained with an instruction in
+      // front of a search and none in front of a passage.
+      const enc = await this.encoder();
+      const qv = await (enc.encodeQuery ? enc.encodeQuery(q) : enc.encode(q));
+      vectorTop = this._nearest(qv, folder, CANDIDATES, !!o.directOnly);
       vectorTop.forEach((r, i) => bump(r.id, 'vec', i + 1, { cos: r.cos }));
       semanticCount = vectorTop.length;
     }
@@ -220,7 +259,8 @@ export class SearchEngine {
         query: q,
         hits: [],
         took_ms: round(performance.now() - t0),
-        retriever: { keyword: keywordCount, semantic: semanticCount },
+        retriever: { keyword: keywordCount, semantic: semanticCount, name: nameCount },
+        vector_index: this.vectorIndex || 'scan',
         mode: folder ? 'filtered' : 'all',
       };
     }
@@ -243,11 +283,15 @@ export class SearchEngine {
     const bestCos = Math.max(1e-6, ...cand.map((r) => r.cos ?? 0));
     const bestRrf = Math.max(1e-6, ...cand.map((r) => r.rrf));
     const kwCount = cand.filter((r) => r.bm25_rank != null).length || 1;
+    const nameCountCand = cand.filter((r) => r.name_rank != null).length || 1;
 
     const hits = [];
     for (const rec of cand) {
       const row = byId.get(rec.id);
-      const kw = rec.bm25_rank == null ? 0 : 1 - (rec.bm25_rank - 1) / kwCount;
+      // Lexical strength: the words in the text, or in the name and path.
+      const kwText = rec.bm25_rank == null ? 0 : 1 - (rec.bm25_rank - 1) / kwCount;
+      const kwName = rec.name_rank == null ? 0 : 1 - (rec.name_rank - 1) / nameCountCand;
+      const kw = Math.max(kwText, kwName);
       const rawSem = rec.cos == null ? 0 : Math.max(0, rec.cos);
       // Rescale against the best cosine *in this query*, but never past a floor of
       // the query's raw best. Without that floor, a query with no real semantic
@@ -280,6 +324,7 @@ export class SearchEngine {
         rrf: round(rec.rrf),
         keyword_rank: rec.bm25_rank,
         semantic_rank: rec.vec_rank,
+        name_rank: rec.name_rank,
         cosine: rec.cos == null ? null : round(rec.cos, 3),
         bm25: rec.bm25 == null ? null : round(rec.bm25, 3),
         strength: { keyword: round(kw, 3), semantic: round(sem, 3), rrf: round(rrf, 3), heading: round(head, 3) },
@@ -288,7 +333,7 @@ export class SearchEngine {
         // presenting it with the same weight as a real one.
         semantic_confidence: rec.cos == null ? null : rawSem >= this.floor ? 'confident' : 'weak',
         // Explainability: the UI shows WHY a row surfaced.
-        matched_by: [rec.bm25_rank != null ? 'keyword' : null, rec.vec_rank != null ? 'semantic' : null].filter(Boolean),
+        matched_by: [rec.bm25_rank != null ? 'keyword' : null, rec.name_rank != null ? 'name' : null, rec.vec_rank != null ? 'semantic' : null].filter(Boolean),
       });
     }
     hits.sort((a, b) => b.score - a.score);
@@ -306,11 +351,57 @@ export class SearchEngine {
       terms,
       hits: deduped,
       took_ms: round(performance.now() - t0),
-      retriever: { keyword: keywordCount, semantic: semanticCount },
+      retriever: { keyword: keywordCount, semantic: semanticCount, name: nameCount },
+      // Which way the nearest passages were found: sqlite-vec, or the scan.
+      vector_index: this.vectorIndex || 'scan',
+      encoder: (await this.encoder()).id,
       mode: folder ? 'filtered' : 'all',
       fusion: 'rrf',
       reranked: true,
     };
+  }
+
+  /**
+   * The nearest chunks: from sqlite-vec when it is loaded and its table is in
+   * step with `vec`, else from the scan. Within a folder, sqlite-vec is asked
+   * for more than needed and what lies outside is dropped; when too little is
+   * left the scan answers instead, so a folder never gets fewer answers than
+   * the scan would give it.
+   */
+  _nearest(qv, folder, topN, directOnly = false) {
+    if (knnReady(this.db)) {
+      try {
+        if (!folder) {
+          this.vectorIndex = 'sqlite-vec';
+          return knn(this.db, qv, topN);
+        }
+        const wide = knn(this.db, qv, topN * 10);
+        if (wide.length) {
+          const marks = wide.map(() => '?').join(',');
+          const keyOf = new Map(
+            this.db
+              .prepare(`SELECT c.id AS id, i.path_key AS k FROM chunk c JOIN file_index i ON i.id = c.file_id WHERE c.id IN (${marks})`)
+              .all(...wide.map((r) => r.id))
+              .map((r) => [Number(r.id), r.k])
+          );
+          const inside = wide.filter((r) => {
+            const k = keyOf.get(r.id);
+            if (!k) return false;
+            if (k === folder) return true;
+            if (!k.startsWith(folder + path.sep)) return false;
+            return !directOnly || !k.slice(folder.length + 1).includes(path.sep);
+          });
+          if (inside.length >= Math.min(topN, 10)) {
+            this.vectorIndex = 'sqlite-vec';
+            return inside.slice(0, topN);
+          }
+        }
+      } catch {
+        /* the scan answers */
+      }
+    }
+    this.vectorIndex = 'scan';
+    return this._scanVectors(qv, folder, topN, directOnly);
   }
 
   _scanVectors(qv, folder, topN, directOnly = false) {

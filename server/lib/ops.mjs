@@ -900,13 +900,53 @@ export class OperationEngine extends EventEmitter {
         kept++;
         continue;
       }
-      await fsp.rm(b.dir, { recursive: true, force: true });
-      this._dropped(b.dir);
-      gone.add(b.id);
+      await this._removeBatch(b, gone);
       removed++;
       bytes += b.bytes;
       files += b.files;
     }
+    this._blockGone(gone);
+    return { ok: true, removed, kept, files, bytes };
+  }
+
+  /**
+   * Keep the recycle area within a limit a person set: deletions older than
+   * `maxAgeMs` go, then the oldest until what is left is at most `maxBytes`.
+   * Either 0 is no limit; both 0 do nothing. What goes is gone for good, and
+   * undoing those deletions is no longer possible: which is why it is off
+   * unless asked for, and said in the log when it does anything.
+   */
+  async trimTrash({ maxAgeMs = 0, maxBytes = 0, now = Date.now() } = {}) {
+    if (!(maxAgeMs > 0) && !(maxBytes > 0)) return { ok: true, removed: 0, files: 0, bytes: 0, skipped: 'no limit' };
+    if (this.current) return { ok: true, removed: 0, files: 0, bytes: 0, skipped: 'an operation is running' };
+    const batches = (await this._trashBatches()).sort((a, b) => a.created_at - b.created_at);
+    let total = batches.reduce((n, b) => n + b.bytes, 0);
+    const gone = new Set();
+    let removed = 0;
+    let bytes = 0;
+    let files = 0;
+    for (const b of batches) {
+      const tooOld = maxAgeMs > 0 && now - b.created_at > maxAgeMs;
+      const tooBig = maxBytes > 0 && total > maxBytes;
+      if (!tooOld && !tooBig) continue;
+      await this._removeBatch(b, gone);
+      total -= b.bytes;
+      removed++;
+      bytes += b.bytes;
+      files += b.files;
+    }
+    this._blockGone(gone);
+    return { ok: true, removed, files, bytes, left: total };
+  }
+
+  async _removeBatch(b, gone) {
+    await fsp.rm(b.dir, { recursive: true, force: true });
+    this._dropped(b.dir);
+    gone.add(b.id);
+  }
+
+  /** Undo steps that would restore from a batch that is gone can no longer run. */
+  _blockGone(gone) {
     if (gone.size) {
       const pending = this.db.prepare("SELECT id, payload FROM undo_step WHERE kind='restore' AND status='pending'").all();
       const block = this.db.prepare("UPDATE undo_step SET status='blocked', blocked_reason=? WHERE id=?");
@@ -920,7 +960,6 @@ export class OperationEngine extends EventEmitter {
         if (gone.has(batch)) block.run('the recycle area was emptied', s.id);
       }
     }
-    return { ok: true, removed, kept, files, bytes };
   }
 
   // --------------------------------------------------------------- archives

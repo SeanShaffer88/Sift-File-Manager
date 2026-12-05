@@ -25,20 +25,49 @@ export const KEYWORD_TITLE = 'Keyword match: the words themselves are in the tex
 
 export const BOTH_TITLE = 'Found both ways: the words themselves are in the text, and it is close as a fuzzy match.';
 
-/** A retriever's name as the API gives it, as the screen says it. */
-export function retrieverLabel(name) {
-  return name === 'semantic' ? DENSE_LABEL : String(name);
+export const NAME_TITLE = "Name match: the words are in the file's name, or in the names of the folders it is in.";
+
+export const SEMANTIC_TITLE =
+  'Semantic match: close in meaning to what you typed, by a sentence model on this machine (bge-small). ' +
+  'It finds other words for the same thing, not only the same words.';
+
+/** Whether an encoder id is a sentence model, whose matches are by meaning. */
+export function isModelEncoder(encoder) {
+  return /^(bge|minilm)/i.test(String(encoder || ''));
 }
 
-/** The badge on one hit: `{ text, title, kind, weak }`. */
-export function hitBadge(hit) {
+/** What the vector retriever is called on screen, for the encoder that made the vectors. */
+export function denseLabel(encoder) {
+  return isModelEncoder(encoder) ? 'semantic' : DENSE_LABEL;
+}
+
+/** A retriever's name as the API gives it, as the screen says it. */
+export function retrieverLabel(name, encoder) {
+  return name === 'semantic' ? denseLabel(encoder) : String(name);
+}
+
+/**
+ * The badge on one hit: `{ text, title, kind, weak }`. `encoder` is the
+ * search's encoder id; without it, the built-in encoder's words.
+ */
+export function hitBadge(hit, encoder) {
   const by = hit?.matched_by || [];
-  const weak = hit?.semantic_confidence === 'weak' && !by.includes('keyword');
-  if (by.length === 2) return { text: `keyword + ${DENSE_LABEL}`, title: BOTH_TITLE, kind: 'both', weak: false };
+  const dense = denseLabel(encoder);
+  const denseTitle = isModelEncoder(encoder) ? SEMANTIC_TITLE : DENSE_TITLE;
+  const lexical = by.includes('keyword') || by.includes('name');
+  const weak = hit?.semantic_confidence === 'weak' && !lexical;
+  const words = by.map((b) => (b === 'semantic' ? dense : b));
+  if (words.length >= 2) {
+    const title = by.length === 2 && by.includes('keyword') && by.includes('semantic') && !isModelEncoder(encoder)
+      ? BOTH_TITLE
+      : by.map((b) => ({ keyword: KEYWORD_TITLE, name: NAME_TITLE, semantic: denseTitle })[b]).join(' ');
+    return { text: words.join(' + '), title, kind: 'both', weak: false };
+  }
   if (by[0] === 'keyword') return { text: 'keyword', title: KEYWORD_TITLE, kind: 'kw', weak: false };
+  if (by[0] === 'name') return { text: 'name', title: NAME_TITLE, kind: 'kw', weak: false };
   return {
-    text: weak ? `${DENSE_LABEL} · weak match` : DENSE_LABEL,
-    title: weak ? `${WEAK_TITLE} ${DENSE_TITLE}` : DENSE_TITLE,
+    text: weak ? `${dense} · weak match` : dense,
+    title: weak ? `${WEAK_TITLE} ${denseTitle}` : denseTitle,
     kind: 'sem',
     weak,
   };

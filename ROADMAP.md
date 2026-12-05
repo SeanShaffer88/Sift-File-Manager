@@ -462,19 +462,27 @@ it wrote. What they left undone is here with the rest.
    and the position announced, and then tried with one. Contrast checked in
    both themes, and a style for Windows' high-contrast mode.
 6. **The recycle area has a limit**, of size or of age, kept without being
-   asked. Perhaps the system's trash as a choice.
+   asked. **Built, on a branch, not released**, and off unless set in
+   Settings: what goes is gone for good. When set it is kept after every
+   operation and every six hours, oldest deletions first, and written in the
+   log; the deletions that went can no longer be undone, and undo says so.
+   Not done: the system's trash as a choice.
 7. **Windows' hidden attribute**, which the list does not read. And a link to
    a folder opened as a folder, where it leads inside the root.
 8. **The root held against a link put in place during a request.** The check
    is made when the request arrives and the file is opened after.
-9. **A real embedding model** in place of the feature-hashed one, or at least
-   one that reads scripts other than unaccented Latin. 1.8.0 has the place
-   for one: the encoder is chosen by name (`SIFT_EMBED`), and an adapter for
-   MiniLM is written. It has not been run with a real model
-   ([SEARCH.md](docs/SEARCH.md)); that run, and the floor measured from it,
-   is what is left.
+9. **A real embedding model** in place of the feature-hashed one. **Built, on
+   a branch, not released:** BAAI/bge-small-en-v1.5, quantized ONNX, on the
+   CPU in the workers, from a model folder beside Sift that `npm run
+   fetch-model` fills once, checked against pinned sums; onnxruntime-node and
+   sqlite-vec as optional add-ons; a trigram index over names and paths fused
+   into search as a third list ([SEARCH.md](docs/SEARCH.md)). What is left: a
+   run with the real weights, and the floor measured from it. It reads English
+   only; scripts other than Latin still want a multilingual model.
 10. **An approximate index** for a million chunks, and the list looked at
-    above half a million rows.
+    above half a million rows. sqlite-vec, when installed, answers in SQLite
+    instead of a scan in JavaScript; it is exact, not approximate, and has not
+    been measured at that size.
 11. **The browser tests committed**, run in CI, and the pictures taken again.
     Nothing tests the page: the commands 1.7.0 added to it were checked by
     reading them and by the routes they call.
