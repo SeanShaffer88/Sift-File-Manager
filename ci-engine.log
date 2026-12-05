@@ -1,0 +1,2179 @@
+job: native / engine
+event: pull_request (refs/pull/38/merge)
+commit: 8c2fd5f47e397e7838c1bd1942d3227ad452e7a1
+merge of: bed5746df6b945154809242db6af0218ecaeb299
+when: 2026-12-05T04:29:40Z
+---
+=== node v22.23.5: npm test ===
+
+> sift-file-manager@1.11.0 test
+> node --no-warnings=ExperimentalWarning --test "test/*.test.mjs"
+
+TAP version 13
+# Subtest: a malformed address is refused, and the server keeps running
+ok 1 - a malformed address is refused, and the server keeps running
+  ---
+  duration_ms: 212.519399
+  type: 'test'
+  ...
+# Subtest: a rename keeps the file in its folder
+ok 2 - a rename keeps the file in its folder
+  ---
+  duration_ms: 13.83248
+  type: 'test'
+  ...
+# Subtest: a new name is a name
+ok 3 - a new name is a name
+  ---
+  duration_ms: 9.678102
+  type: 'test'
+  ...
+# Subtest: a tagged file renamed through the page shows its tags under the new name
+ok 4 - a tagged file renamed through the page shows its tags under the new name
+  ---
+  duration_ms: 73.484535
+  type: 'test'
+  ...
+# Subtest: a file another program moved has its tags once they are read back, and a deleted tag stays deleted
+ok 5 - a file another program moved has its tags once they are read back, and a deleted tag stays deleted
+  ---
+  duration_ms: 157.904795
+  type: 'test'
+  ...
+# Subtest: taking the last tag off a file that cannot be written to is not undone by the file
+ok 6 - taking the last tag off a file that cannot be written to is not undone by the file
+  ---
+  duration_ms: 310.995309
+  type: 'test'
+  ...
+# Subtest: with the pass left on, a file moved by hand in the folder on screen shows its tags unasked
+ok 7 - with the pass left on, a file moved by hand in the folder on screen shows its tags unasked
+  ---
+  duration_ms: 1835.658057
+  type: 'test'
+  ...
+# Subtest: a link that leads out of the root is an entry and not a door
+ok 8 - a link that leads out of the root is an entry and not a door
+  ---
+  duration_ms: 27.667506
+  type: 'test'
+  ...
+# Subtest: names that begin with a dot are left out until asked for
+ok 9 - names that begin with a dot are left out until asked for
+  ---
+  duration_ms: 13.018043
+  type: 'test'
+  ...
+# Subtest: the recycle area says what it holds, and is emptied only when asked
+ok 10 - the recycle area says what it holds, and is emptied only when asked
+  ---
+  duration_ms: 37.480396
+  type: 'test'
+  ...
+# Subtest: a host header is read as a name and a port
+ok 11 - a host header is read as a name and a port
+  ---
+  duration_ms: 257.255608
+  type: 'test'
+  ...
+# Subtest: only this machine is known by default, and what is added is added exactly
+ok 12 - only this machine is known by default, and what is added is added exactly
+  ---
+  duration_ms: 10.045055
+  type: 'test'
+  ...
+# Subtest: the API is answered to its own page and to no other
+ok 13 - the API is answered to its own page and to no other
+  ---
+  duration_ms: 0.380733
+  type: 'test'
+  ...
+# Subtest: which addresses reach past this machine
+ok 14 - which addresses reach past this machine
+  ---
+  duration_ms: 0.243259
+  type: 'test'
+  ...
+# Subtest: it listens on this machine only
+ok 15 - it listens on this machine only
+  ---
+  duration_ms: 0.16222
+  type: 'test'
+  ...
+# Subtest: a script on this machine is answered
+ok 16 - a script on this machine is answered
+  ---
+  duration_ms: 47.346909
+  type: 'test'
+  ...
+# Subtest: a request under another name is refused, for the page and for the API
+ok 17 - a request under another name is refused, for the page and for the API
+  ---
+  duration_ms: 18.618044
+  type: 'test'
+  ...
+# Subtest: another site cannot make a folder, read a listing, or start a program
+ok 18 - another site cannot make a folder, read a listing, or start a program
+  ---
+  duration_ms: 25.780358
+  type: 'test'
+  ...
+# Subtest: its own page can
+ok 19 - its own page can
+  ---
+  duration_ms: 16.662259
+  type: 'test'
+  ...
+# Subtest: a new folder is one name, and is made inside the root
+ok 20 - a new folder is one name, and is made inside the root
+  ---
+  duration_ms: 16.417572
+  type: 'test'
+  ...
+# Subtest: a file's own bytes are sent as something that cannot run
+ok 21 - a file's own bytes are sent as something that cannot run
+  ---
+  duration_ms: 5.033228
+  type: 'test'
+  ...
+# Subtest: a second Sift on the same data, or the same port, stops before it touches anything
+ok 22 - a second Sift on the same data, or the same port, stops before it touches anything
+  ---
+  duration_ms: 420.962072
+  type: 'test'
+  ...
+# Subtest: archive-create and extract run through the ops queue and undo
+ok 23 - archive-create and extract run through the ops queue and undo
+  ---
+  duration_ms: 148.518339
+  type: 'test'
+  ...
+# Subtest: address plan treats a leading-slash path as root-relative
+ok 24 - address plan treats a leading-slash path as root-relative
+  ---
+  duration_ms: 46.190639
+  type: 'test'
+  ...
+# Subtest: createZip stores a small tree and list/read round-trip it
+ok 25 - createZip stores a small tree and list/read round-trip it
+  ---
+  duration_ms: 32.660956
+  type: 'test'
+  ...
+# Subtest: tar listing reports names, sizes, and directory flags
+ok 26 - tar listing reports names, sizes, and directory flags
+  ---
+  duration_ms: 10.998093
+  type: 'test'
+  ...
+# Subtest: tar.gz round-trips through gzip
+ok 27 - tar.gz round-trips through gzip
+  ---
+  duration_ms: 13.723722
+  type: 'test'
+  ...
+# Subtest: an entry with path traversal is refused, not extracted
+ok 28 - an entry with path traversal is refused, not extracted
+  ---
+  duration_ms: 10.577795
+  type: 'test'
+  ...
+# Subtest: unknown formats and missing entries fail with clear errors
+ok 29 - unknown formats and missing entries fail with clear errors
+  ---
+  duration_ms: 10.807445
+  type: 'test'
+  ...
+# Subtest: isArchive recognises the supported extensions only
+ok 30 - isArchive recognises the supported extensions only
+  ---
+  duration_ms: 0.303318
+  type: 'test'
+  ...
+# Subtest: a token is made once and kept; SIFT_TOKEN wins, and a short one is refused
+ok 31 - a token is made once and kept; SIFT_TOKEN wins, and a short one is refused
+  ---
+  duration_ms: 76.516983
+  type: 'test'
+  ...
+# Subtest: a lock left by a Sift that is not running is taken over; a live one is not
+ok 32 - a lock left by a Sift that is not running is taken over; a live one is not
+  ---
+  duration_ms: 4.159007
+  type: 'test'
+  ...
+# Subtest: without the token the API answers nothing, and a wrong one is no better
+ok 33 - without the token the API answers nothing, and a wrong one is no better
+  ---
+  duration_ms: 25.916538
+  type: 'test'
+  ...
+# Subtest: the printed link becomes a cookie only this page can send, and leaves the address
+ok 34 - the printed link becomes a cookie only this page can send, and leaves the address
+  ---
+  duration_ms: 17.837386
+  type: 'test'
+  ...
+# Subtest: the page's own files need no token
+ok 35 - the page's own files need no token
+  ---
+  duration_ms: 23.266822
+  type: 'test'
+  ...
+# Subtest: the README and BENCHMARKS.md give the same numbers, and the budgets are the ones enforced
+ok 36 - the README and BENCHMARKS.md give the same numbers, and the budgets are the ones enforced
+  ---
+  duration_ms: 3.428899
+  type: 'test'
+  ...
+# Subtest: a number changed in one place and not the other is caught
+ok 37 - a number changed in one place and not the other is caught
+  ---
+  duration_ms: 0.978256
+  type: 'test'
+  ...
+# Subtest: a budget changed in a document and not in the code is caught
+ok 38 - a budget changed in a document and not in the code is caught
+  ---
+  duration_ms: 2.420698
+  type: 'test'
+  ...
+# Subtest: a range quoted as inside its budget has to be
+ok 39 - a range quoted as inside its budget has to be
+  ---
+  duration_ms: 0.808715
+  type: 'test'
+  ...
+# Subtest: the benchmark enforces the budgets it is given, and has one for every row it prints
+ok 40 - the benchmark enforces the budgets it is given, and has one for every row it prints
+  ---
+  duration_ms: 0.557384
+  type: 'test'
+  ...
+# Subtest: measurements and limits are read as they are written
+ok 41 - measurements and limits are read as they are written
+  ---
+  duration_ms: 0.526198
+  type: 'test'
+  ...
+# Subtest: a run is held to the documented range, either side, and to the budget
+ok 42 - a run is held to the documented range, either side, and to the budget
+  ---
+  duration_ms: 0.756438
+  type: 'test'
+  ...
+# Subtest: BERT's basic tokeniser: lowercase, accents off, punctuation and CJK split
+ok 43 - BERT's basic tokeniser: lowercase, accents off, punctuation and CJK split
+  ---
+  duration_ms: 2.335462
+  type: 'test'
+  ...
+# Subtest: WordPiece: longest match first, \#\# continuations, [UNK], and a length limit
+ok 44 - WordPiece: longest match first, \#\# continuations, [UNK], and a length limit
+  ---
+  duration_ms: 3.386756
+  type: 'test'
+  ...
+# Subtest: the sentence is the [CLS] token's state, L2-normalised
+ok 45 - the sentence is the [CLS] token's state, L2-normalised
+  ---
+  duration_ms: 0.282237
+  type: 'test'
+  ...
+# Subtest: downloaded files are checked against their pins
+ok 46 - downloaded files are checked against their pins
+  ---
+  duration_ms: 0.848224
+  type: 'test'
+  ...
+# Subtest: the cache folder travels with Sift, or goes where SIFT_MODELS says
+ok 47 - the cache folder travels with Sift, or goes where SIFT_MODELS says
+  ---
+  duration_ms: 0.25714
+  type: 'test'
+  ...
+# Subtest: the encoder feeds the model as bge expects, and prefixes a query, not a passage
+ok 48 - the encoder feeds the model as bge expects, and prefixes a query, not a passage
+  ---
+  duration_ms: 3.533312
+  type: 'test'
+  ...
+# Subtest: without the model, the encoder says what to run
+ok 49 - without the model, the encoder says what to run
+  ---
+  duration_ms: 0.601339
+  type: 'test'
+  ...
+# Subtest: the trigram index over names and paths stays in step, and a name outranks a path
+ok 50 - the trigram index over names and paths stays in step, and a name outranks a path
+  ---
+  duration_ms: 15.381636
+  type: 'test'
+  ...
+# Subtest: search fuses a file's name with its text, and goes on without the add-ons
+ok 51 - search fuses a file's name with its text, and goes on without the add-ons
+  ---
+  duration_ms: 29.193832
+  type: 'test'
+  ...
+# Subtest: sessions save, list, restore and delete
+ok 52 - sessions save, list, restore and delete
+  ---
+  duration_ms: 13.847508
+  type: 'test'
+  ...
+# Subtest: porcelain parsing maps paths to codes, renames keep the new path
+ok 53 - porcelain parsing maps paths to codes, renames keep the new path
+  ---
+  duration_ms: 0.307114
+  type: 'test'
+  ...
+# Subtest: git status reports changed entries and ignores non-repos
+ok 54 - git status reports changed entries and ignores non-repos
+  ---
+  duration_ms: 86.094565
+  type: 'test'
+  ...
+# Subtest: folder size measures, caches, and disk usage ranks children
+ok 55 - folder size measures, caches, and disk usage ranks children
+  ---
+  duration_ms: 30.84223
+  type: 'test'
+  ...
+# Subtest: plan expands {name}, {ext} and a padded {n} counter with start
+ok 56 - plan expands {name}, {ext} and a padded {n} counter with start
+  ---
+  duration_ms: 29.615595
+  type: 'test'
+  ...
+# Subtest: plan applies case transforms and find/replace to the stem
+ok 57 - plan applies case transforms and find/replace to the stem
+  ---
+  duration_ms: 11.276659
+  type: 'test'
+  ...
+# Subtest: plan rejects two sources landing on the same target
+ok 58 - plan rejects two sources landing on the same target
+  ---
+  duration_ms: 17.183143
+  type: 'test'
+  ...
+# Subtest: plan rejects a target that already exists and is not being renamed
+ok 59 - plan rejects a target that already exists and is not being renamed
+  ---
+  duration_ms: 10.893883
+  type: 'test'
+  ...
+# Subtest: execute runs each rename through the engine ledger and is undoable
+ok 60 - execute runs each rename through the engine ledger and is undoable
+  ---
+  duration_ms: 16.799572
+  type: 'test'
+  ...
+# Subtest: a cancel in the middle of a large file stops the copy, at once, and leaves no part of it
+ok 61 - a cancel in the middle of a large file stops the copy, at once, and leaves no part of it
+  ---
+  duration_ms: 72.108085
+  type: 'test'
+  ...
+# Subtest: a cancel before the first byte copies nothing
+ok 62 - a cancel before the first byte copies nothing
+  ---
+  duration_ms: 16.886034
+  type: 'test'
+  ...
+# Subtest: a cancel in the middle of a folder leaves whole files only, and says it was cancelled
+ok 63 - a cancel in the middle of a folder leaves whole files only, and says it was cancelled
+  ---
+  duration_ms: 53.45239
+  type: 'test'
+  ...
+# Subtest: a copy that fails in the middle of a file leaves no part of it
+ok 64 - a copy that fails in the middle of a file leaves no part of it
+  ---
+  duration_ms: 12.913157
+  type: 'test'
+  ...
+# Subtest: a copy that fails in the middle of a folder leaves whole files, and a way to take them back
+ok 65 - a copy that fails in the middle of a folder leaves whole files, and a way to take them back
+  ---
+  duration_ms: 30.969377
+  type: 'test'
+  ...
+# Subtest: a copy that does not verify is not left under the file's name
+ok 66 - a copy that does not verify is not left under the file's name
+  ---
+  duration_ms: 40.857163
+  type: 'test'
+  ...
+# Subtest: copy with verify:true lands a byte-equal copy
+ok 67 - copy with verify:true lands a byte-equal copy
+  ---
+  duration_ms: 37.587534
+  type: 'test'
+  ...
+# Subtest: verify helper catches a corrupted copy
+ok 68 - verify helper catches a corrupted copy
+  ---
+  duration_ms: 11.066128
+  type: 'test'
+  ...
+# Subtest: speed cap measurably slows a multi-MB copy but it completes byte-equal
+ok 69 - speed cap measurably slows a multi-MB copy but it completes byte-equal
+  ---
+  duration_ms: 3019.737079
+  type: 'test'
+  ...
+# Subtest: parallel copy of a tree of many small files lands byte-equal
+ok 70 - parallel copy of a tree of many small files lands byte-equal
+  ---
+  duration_ms: 106.69533
+  type: 'test'
+  ...
+# Subtest: redo re-applies an undone move as a new operation
+ok 71 - redo re-applies an undone move as a new operation
+  ---
+  duration_ms: 15.946492
+  type: 'test'
+  ...
+# Subtest: redo refuses when a precondition no longer holds, and for non-undone ops
+ok 72 - redo refuses when a precondition no longer holds, and for non-undone ops
+  ---
+  duration_ms: 12.910504
+  type: 'test'
+  ...
+# Subtest: redo of an undone delete deletes again, and redo of an undone mkdir recreates
+ok 73 - redo of an undone delete deletes again, and redo of an undone mkdir recreates
+  ---
+  duration_ms: 13.941097
+  type: 'test'
+  ...
+# Subtest: encrypted and decrypted, the bytes come back the same
+ok 74 - encrypted and decrypted, the bytes come back the same
+  ---
+  duration_ms: 505.017896
+  type: 'test'
+  ...
+# Subtest: a wrong password, or a changed byte anywhere, keeps nothing
+ok 75 - a wrong password, or a changed byte anywhere, keeps nothing
+  ---
+  duration_ms: 459.404013
+  type: 'test'
+  ...
+# Subtest: what is not Sift's, a name that is taken, and a short password are refused
+ok 76 - what is not Sift's, a name that is taken, and a short password are refused
+  ---
+  duration_ms: 1.564963
+  type: 'test'
+  ...
+# Subtest: through the queue: encrypt, decrypt, undo, and the password kept nowhere
+ok 77 - through the queue: encrypt, decrypt, undo, and the password kept nowhere
+  ---
+  duration_ms: 270.295153
+  type: 'test'
+  ...
+# Subtest: every link from a document to a heading or a file goes somewhere
+ok 78 - every link from a document to a heading or a file goes somewhere
+  ---
+  duration_ms: 10.930206
+  type: 'test'
+  ...
+# Subtest: the README has a way in for each kind of reader, and its contents list its sections
+ok 79 - the README has a way in for each kind of reader, and its contents list its sections
+  ---
+  duration_ms: 0.6901
+  type: 'test'
+  ...
+# Subtest: the screen and the documents use the same word for the second retriever
+ok 80 - the screen and the documents use the same word for the second retriever
+  ---
+  duration_ms: 2.208254
+  type: 'test'
+  ...
+# Subtest: the default encoder is the hashed one, unchanged
+ok 81 - the default encoder is the hashed one, unchanged
+  ---
+  duration_ms: 3.359166
+  type: 'test'
+  ...
+# Subtest: each encoder carries its own floor, and none is inherited
+ok 82 - each encoder carries its own floor, and none is inherited
+  ---
+  duration_ms: 0.122621
+  type: 'test'
+  ...
+# Subtest: asking for MiniLM without a model directory is a loud error, not a silent fallback
+ok 83 - asking for MiniLM without a model directory is a loud error, not a silent fallback
+  ---
+  duration_ms: 0.421644
+  type: 'test'
+  ...
+# Subtest: an index opened under a different encoder is emptied, not mixed
+ok 84 - an index opened under a different encoder is emptied, not mixed
+  ---
+  duration_ms: 17.024194
+  type: 'test'
+  ...
+# Subtest: wordpiece: known words, continuations, unknowns, and the wrapper tokens
+ok 85 - wordpiece: known words, continuations, unknowns, and the wrapper tokens
+  ---
+  duration_ms: 0.751381
+  type: 'test'
+  ...
+# Subtest: wordpiece truncates to the model limit rather than emitting a longer sequence
+ok 86 - wordpiece truncates to the model limit rather than emitting a longer sequence
+  ---
+  duration_ms: 0.422425
+  type: 'test'
+  ...
+# Subtest: mean pooling over the attention mask, then normalisation
+ok 87 - mean pooling over the attention mask, then normalisation
+  ---
+  duration_ms: 0.307424
+  type: 'test'
+  ...
+# Subtest: the stub session path produces a unit vector of the right dimension
+ok 88 - the stub session path produces a unit vector of the right dimension
+  ---
+  duration_ms: 1.426083
+  type: 'test'
+  ...
+# Subtest: the minilm profile keeps the contract the rest of the pipeline relies on
+ok 89 - the minilm profile keeps the contract the rest of the pipeline relies on
+  ---
+  duration_ms: 0.349086
+  type: 'test'
+  ...
+# Subtest: the floor used by search comes from the encoder, not a constant here
+ok 90 - the floor used by search comes from the encoder, not a constant here
+  ---
+  duration_ms: 0.694136
+  type: 'test'
+  ...
+# Subtest: markdown keeps headings so chunking can use them
+ok 91 - markdown keeps headings so chunking can use them
+  ---
+  duration_ms: 1.227194
+  type: 'test'
+  ...
+# Subtest: html is stripped, entities decoded and the title kept
+ok 92 - html is stripped, entities decoded and the title kept
+  ---
+  duration_ms: 1.057293
+  type: 'test'
+  ...
+# Subtest: cookies are turned into column-labelled rows
+ok 93 - cookies are turned into column-labelled rows
+  ---
+  duration_ms: 0.395335
+  type: 'test'
+  ...
+# Subtest: json is flattened into key paths
+ok 94 - json is flattened into key paths
+  ---
+  duration_ms: 0.454041
+  type: 'test'
+  ...
+# Subtest: notebooks keep markdown, code and outputs
+ok 95 - notebooks keep markdown, code and outputs
+  ---
+  duration_ms: 1.129509
+  type: 'test'
+  ...
+# Subtest: docx text nodes are extracted from the zip container
+ok 96 - docx text nodes are extracted from the zip container
+  ---
+  duration_ms: 0.940811
+  type: 'test'
+  ...
+# Subtest: pdf text operators are decoded, including hex strings and kerning gaps
+ok 97 - pdf text operators are decoded, including hex strings and kerning gaps
+  ---
+  duration_ms: 1.512075
+  type: 'test'
+  ...
+# Subtest: a non-pdf named .pdf fails cleanly instead of throwing
+ok 98 - a non-pdf named .pdf fails cleanly instead of throwing
+  ---
+  duration_ms: 0.267786
+  type: 'test'
+  ...
+# Subtest: unknown extensions are reported, not guessed
+ok 99 - unknown extensions are reported, not guessed
+  ---
+  duration_ms: 0.394934
+  type: 'test'
+  ...
+# Subtest: the format matrix covers at least 30 extensions
+ok 100 - the format matrix covers at least 30 extensions
+  ---
+  duration_ms: 0.479529
+  type: 'test'
+  ...
+# Subtest: entity decoding handles named, decimal and hex forms
+ok 101 - entity decoding handles named, decimal and hex forms
+  ---
+  duration_ms: 0.219474
+  type: 'test'
+  ...
+# Subtest: a name splits where a number goes, double extensions included
+ok 102 - a name splits where a number goes, double extensions included
+  ---
+  duration_ms: 61.504351
+  type: 'test'
+  ...
+# Subtest: a copy takes the first free name, and two copies never share one
+ok 103 - a copy takes the first free name, and two copies never share one
+  ---
+  duration_ms: 0.583082
+  type: 'test'
+  ...
+# Subtest: a new name is one name, and one Windows allows
+ok 104 - a new name is one name, and one Windows allows
+  ---
+  duration_ms: 0.290009
+  type: 'test'
+  ...
+# Subtest: the first bytes say what a file is
+ok 105 - the first bytes say what a file is
+  ---
+  duration_ms: 0.928833
+  type: 'test'
+  ...
+# Subtest: a name that does not agree is said, with the extension it should have
+ok 106 - a name that does not agree is said, with the extension it should have
+  ---
+  duration_ms: 0.310569
+  type: 'test'
+  ...
+# Subtest: text and the unknown are not judged
+ok 107 - text and the unknown are not judged
+  ---
+  duration_ms: 0.632025
+  type: 'test'
+  ...
+# Subtest: duplicate makes "name (2)" beside the original, then (3), and undo takes it away
+ok 108 - duplicate makes "name (2)" beside the original, then (3), and undo takes it away
+  ---
+  duration_ms: 73.665047
+  type: 'test'
+  ...
+# Subtest: a named archive is made where asked, and never written over another file
+ok 109 - a named archive is made where asked, and never written over another file
+  ---
+  duration_ms: 34.34745
+  type: 'test'
+  ...
+# Subtest: dates and read-only are set, read back, and undone
+ok 110 - dates and read-only are set, read back, and undone
+  ---
+  duration_ms: 47.799665
+  type: 'test'
+  ...
+# Subtest: dates outside what file systems hold, and empty changes, are refused
+ok 111 - dates outside what file systems hold, and empty changes, are refused
+  ---
+  duration_ms: 5.682309
+  type: 'test'
+  ...
+# Subtest: the file-type route reads the first bytes of a file under the root
+ok 112 - the file-type route reads the first bytes of a file under the root
+  ---
+  duration_ms: 9.810231
+  type: 'test'
+  ...
+# Subtest: size and date words come out of a filter, and the rest is the name
+ok 113 - size and date words come out of a filter, and the rest is the name
+  ---
+  duration_ms: 7.967487
+  type: 'test'
+  ...
+# Subtest: the filter route keeps what meets the words, and says what does not read
+ok 114 - the filter route keeps what meets the words, and says what does not read
+  ---
+  duration_ms: 79.443518
+  type: 'test'
+  ...
+# Subtest: a name that claims a format the bytes do not start with is said too
+ok 115 - a name that claims a format the bytes do not start with is said too
+  ---
+  duration_ms: 0.488072
+  type: 'test'
+  ...
+# Subtest: a filter pattern that runs away is stopped, and the server answers meanwhile
+ok 116 - a filter pattern that runs away is stopped, and the server answers meanwhile
+  ---
+  duration_ms: 1858.362067
+  type: 'test'
+  ...
+# Subtest: a pasted sum is read bare, from a SHA256SUMS list, or BSD style
+ok 117 - a pasted sum is read bare, from a SHA256SUMS list, or BSD style
+  ---
+  duration_ms: 90.371972
+  type: 'test'
+  ...
+# Subtest: a file is hashed as the hash itself would
+ok 118 - a file is hashed as the hash itself would
+  ---
+  duration_ms: 13.897452
+  type: 'test'
+  ...
+# Subtest: parts are named as other tools read them
+ok 119 - parts are named as other tools read them
+  ---
+  duration_ms: 0.305842
+  type: 'test'
+  ...
+# Subtest: a split joins back to the same bytes, proved by its sum
+ok 120 - a split joins back to the same bytes, proved by its sum
+  ---
+  duration_ms: 57.40319
+  type: 'test'
+  ...
+# Subtest: a damaged part is caught by the sum, and nothing is kept
+ok 121 - a damaged part is caught by the sum, and nothing is kept
+  ---
+  duration_ms: 17.6165
+  type: 'test'
+  ...
+# Subtest: a split or a join never writes over a file that is there
+ok 122 - a split or a join never writes over a file that is there
+  ---
+  duration_ms: 14.9381
+  type: 'test'
+  ...
+# Subtest: text files merge in the order given, with the separator chosen
+ok 123 - text files merge in the order given, with the separator chosen
+  ---
+  duration_ms: 10.962985
+  type: 'test'
+  ...
+# Subtest: the routes hash, check a pasted sum, and refuse what is not a file
+ok 124 - the routes hash, check a pasted sum, and refuse what is not a file
+  ---
+  duration_ms: 26.578877
+  type: 'test'
+  ...
+# Subtest: split and join through the queue, and undo takes away what they made
+ok 125 - split and join through the queue, and undo takes away what they made
+  ---
+  duration_ms: 42.474824
+  type: 'test'
+  ...
+# Subtest: merge through the queue, with a name that is refused when taken
+ok 126 - merge through the queue, with a name that is refused when taken
+  ---
+  duration_ms: 13.821138
+  type: 'test'
+  ...
+# Subtest: a theme file is checked as a paste is, and comes back the same
+ok 127 - a theme file is checked as a paste is, and comes back the same
+  ---
+  duration_ms: 1.216669
+  type: 'test'
+  ...
+# Subtest: themes are kept, shared as a file in a folder, and not written over another
+ok 128 - themes are kept, shared as a file in a folder, and not written over another
+  ---
+  duration_ms: 7.575878
+  type: 'test'
+  ...
+# Subtest: the icon routes serve the real files
+ok 129 - the icon routes serve the real files
+  ---
+  duration_ms: 47.890429
+  type: 'test'
+  ...
+# Subtest: the icon routes cannot be walked out of the assets directory
+ok 130 - the icon routes cannot be walked out of the assets directory
+  ---
+  duration_ms: 9.115423
+  type: 'test'
+  ...
+# Subtest: the icon set covers every size Windows and the browser ask for
+ok 131 - the icon set covers every size Windows and the browser ask for
+  ---
+  duration_ms: 2.740351
+  type: 'test'
+  ...
+# Subtest: icons keep an alpha channel, so they sit on any wallpaper
+ok 132 - icons keep an alpha channel, so they sit on any wallpaper
+  ---
+  duration_ms: 1.080548
+  type: 'test'
+  ...
+# Subtest: the .ico carries the sizes Explorer actually picks from
+ok 133 - the .ico carries the sizes Explorer actually picks from
+  ---
+  duration_ms: 0.309508
+  type: 'test'
+  ...
+# Subtest: the web manifest references files that exist, at the sizes they claim
+ok 134 - the web manifest references files that exist, at the sizes they claim
+  ---
+  duration_ms: 1.066757
+  type: 'test'
+  ...
+# Subtest: index.html links every declared icon size
+ok 135 - index.html links every declared icon size
+  ---
+  duration_ms: 0.360292
+  type: 'test'
+  ...
+# Subtest: the native shell reads the one icon set rather than a copy
+ok 136 - the native shell reads the one icon set rather than a copy
+  ---
+  duration_ms: 0.302437
+  type: 'test'
+  ...
+# Subtest: the pinned CrimsonInstall is one file, named completely
+ok 137 - the pinned CrimsonInstall is one file, named completely
+  ---
+  duration_ms: 0.975752
+  type: 'test'
+  ...
+# Subtest: a known fault of the setup program says what it is, and whether it blocks a release
+ok 138 - a known fault of the setup program says what it is, and whether it blocks a release
+  ---
+  duration_ms: 0.299913
+  type: 'test'
+  ...
+# Subtest: the description of Sift is one CrimsonInstall can read, and says what Sift is
+ok 139 - the description of Sift is one CrimsonInstall can read, and says what Sift is
+  ---
+  duration_ms: 0.599276
+  type: 'test'
+  ...
+# Subtest: the portable form of Sift is described in the same manifest
+ok 140 - the portable form of Sift is described in the same manifest
+  ---
+  duration_ms: 0.917105
+  type: 'test'
+  ...
+# Subtest: the setup program has one name, in every place that spells it
+ok 141 - the setup program has one name, in every place that spells it
+  ---
+  duration_ms: 0.391739
+  type: 'test'
+  ...
+# Subtest: the portable installer has one name, in every place that spells it
+ok 142 - the portable installer has one name, in every place that spells it
+  ---
+  duration_ms: 0.368505
+  type: 'test'
+  ...
+# Subtest: a release is published with both installers and their sums, as a draft first
+ok 143 - a release is published with both installers and their sums, as a draft first
+  ---
+  duration_ms: 408.73688
+  type: 'test'
+  ...
+# Subtest: no release is made while the setup program has a fault that blocks one
+ok 144 - no release is made while the setup program has a fault that blocks one
+  ---
+  duration_ms: 547.970771
+  type: 'test'
+  ...
+# Subtest: the sums must be about the files being published
+ok 145 - the sums must be about the files being published
+  ---
+  duration_ms: 158.007337
+  type: 'test'
+  ...
+# Subtest: the portable installer is the one file in the folder, whatever its version part
+ok 146 - the portable installer is the one file in the folder, whatever its version part
+  ---
+  duration_ms: 434.44823
+  type: 'test'
+  ...
+# Subtest: two portable installers in the folder is refused
+ok 147 - two portable installers in the folder is refused
+  ---
+  duration_ms: 31.355667
+  type: 'test'
+  ...
+# Subtest: a release that exists already is given the files, and published if it was a draft
+ok 148 - a release that exists already is given the files, and published if it was a draft
+  ---
+  duration_ms: 528.156083
+  type: 'test'
+  ...
+# Subtest: what is pinned today
+ok 149 - what is pinned today
+  ---
+  duration_ms: 1.27855
+  type: 'test'
+  ...
+# Subtest: nested tags are one first-class tag with ancestors created
+ok 150 - nested tags are one first-class tag with ancestors created
+  ---
+  duration_ms: 17.077433
+  type: 'test'
+  ...
+# Subtest: the same tag path is idempotent
+ok 151 - the same tag path is idempotent
+  ---
+  duration_ms: 7.684349
+  type: 'test'
+  ...
+# Subtest: tag assignments are per path and survive key normalisation
+ok 152 - tag assignments are per path and survive key normalisation
+  ---
+  duration_ms: 10.317036
+  type: 'test'
+  ...
+# Subtest: a folder colour is inherited by descendants and the deepest match wins
+ok 153 - a folder colour is inherited by descendants and the deepest match wins
+  ---
+  duration_ms: 12.434949
+  type: 'test'
+  ...
+# Subtest: tags travel with the file through the portable metadata layer
+ok 154 - tags travel with the file through the portable metadata layer
+  ---
+  duration_ms: 212.277511
+  type: 'test'
+  ...
+# Subtest: portability reporting is explicit about the mechanism
+ok 155 - portability reporting is explicit about the mechanism
+  ---
+  duration_ms: 0.450105
+  type: 'test'
+  ...
+# Subtest: settings round-trip as JSON and stats are queryable
+ok 156 - settings round-trip as JSON and stats are queryable
+  ---
+  duration_ms: 7.291373
+  type: 'test'
+  ...
+# Subtest: the database is in WAL mode so reads never block writes
+ok 157 - the database is in WAL mode so reads never block writes
+  ---
+  duration_ms: 6.665457
+  type: 'test'
+  ...
+# Subtest: rebuild dedupes repeated names and search ranks prefix matches first
+ok 158 - rebuild dedupes repeated names and search ranks prefix matches first
+  ---
+  duration_ms: 25.089095
+  type: 'test'
+  ...
+# Subtest: incremental update reflects a new file and a deleted file
+ok 159 - incremental update reflects a new file and a deleted file
+  ---
+  duration_ms: 13.379812
+  type: 'test'
+  ...
+# Subtest: search honours the limit and returns nothing for an empty query
+ok 160 - search honours the limit and returns nothing for an empty query
+  ---
+  duration_ms: 14.115104
+  type: 'test'
+  ...
+# Subtest: tags and folder colours from the engine database reach the native listing
+ok 161 - tags and folder colours from the engine database reach the native listing # SKIP the native binary is not built (cargo build in native/, or set SIFT_BIN)
+  ---
+  duration_ms: 0.542682
+  type: 'test'
+  ...
+# Subtest: a folder that does not exist is an error with a reason, not an empty listing
+ok 162 - a folder that does not exist is an error with a reason, not an empty listing # SKIP the native binary is not built (cargo build in native/, or set SIFT_BIN)
+  ---
+  duration_ms: 0.138524
+  type: 'test'
+  ...
+# Subtest: round-trips through the binary encoding without losing anything
+ok 163 - round-trips through the binary encoding without losing anything
+  ---
+  duration_ms: 16.940855
+  type: 'test'
+  ...
+# Subtest: every section is counted, so the tail is never silently dropped
+ok 164 - every section is counted, so the tail is never silently dropped
+  ---
+  duration_ms: 9.420244
+  type: 'test'
+  ...
+# Subtest: folders lead and names sort numerically, matching the shell
+ok 165 - folders lead and names sort numerically, matching the shell
+  ---
+  duration_ms: 8.298837
+  type: 'test'
+  ...
+# Subtest: colour rules name the ancestor that holds the colour, once
+ok 166 - colour rules name the ancestor that holds the colour, once
+  ---
+  duration_ms: 9.975245
+  type: 'test'
+  ...
+# Subtest: sizes are exact and unknown is distinguishable from empty
+ok 167 - sizes are exact and unknown is distinguishable from empty
+  ---
+  duration_ms: 9.533032
+  type: 'test'
+  ...
+# Subtest: kind classification covers the documented extensions
+ok 168 - kind classification covers the documented extensions
+  ---
+  duration_ms: 0.284791
+  type: 'test'
+  ...
+# Subtest: hierarchical tags survive as one path, and assignments stay ids
+ok 169 - hierarchical tags survive as one path, and assignments stay ids
+  ---
+  duration_ms: 17.922086
+  type: 'test'
+  ...
+# Subtest: the committed fixture still matches the expectation file
+ok 170 - the committed fixture still matches the expectation file
+  ---
+  duration_ms: 0.533278
+  type: 'test'
+  ...
+# Subtest: an unreadable directory is an error, not an empty listing
+ok 171 - an unreadable directory is an error, not an empty listing
+  ---
+  duration_ms: 10.395371
+  type: 'test'
+  ...
+# Subtest: the extension table is the one the native classifier is tested against
+ok 172 - the extension table is the one the native classifier is tested against
+  ---
+  duration_ms: 0.835145
+  type: 'test'
+  ...
+# Subtest: visits are recorded with a count and a last-visit time
+ok 173 - visits are recorded with a count and a last-visit time
+  ---
+  duration_ms: 22.175168
+  type: 'test'
+  ...
+# Subtest: recent visits rank a fresh folder above a stale frequent one, and can exclude the open folder
+ok 174 - recent visits rank a fresh folder above a stale frequent one, and can exclude the open folder
+  ---
+  duration_ms: 7.755013
+  type: 'test'
+  ...
+# Subtest: pins persist in the settings store, keep their order, and dedupe
+ok 175 - pins persist in the settings store, keep their order, and dedupe
+  ---
+  duration_ms: 14.038866
+  type: 'test'
+  ...
+# Subtest: plain filtering is the old substring behaviour, unchanged
+ok 176 - plain filtering is the old substring behaviour, unchanged
+  ---
+  duration_ms: 0.323618
+  type: 'test'
+  ...
+# Subtest: regex filtering matches by pattern, and the case toggle is honoured
+ok 177 - regex filtering matches by pattern, and the case toggle is honoured
+  ---
+  duration_ms: 0.329837
+  type: 'test'
+  ...
+# Subtest: an invalid regex is a result, not a throw, and it does not clear the list
+ok 178 - an invalid regex is a result, not a throw, and it does not clear the list
+  ---
+  duration_ms: 0.207487
+  type: 'test'
+  ...
+# Subtest: every quick-insert snippet is a pattern that compiles
+ok 179 - every quick-insert snippet is a pattern that compiles
+  ---
+  duration_ms: 0.280995
+  type: 'test'
+  ...
+# Subtest: scope resolution: folder is direct-only, subfolders is the subtree, root is the whole root
+ok 180 - scope resolution: folder is direct-only, subfolders is the subtree, root is the whole root
+  ---
+  duration_ms: 8.413756
+  type: 'test'
+  ...
+# Subtest: namesInScope separates direct children from the subtree
+ok 181 - namesInScope separates direct children from the subtree
+  ---
+  duration_ms: 0.67617
+  type: 'test'
+  ...
+# Subtest: the scoped name filter runs over the name index end to end
+ok 182 - the scoped name filter runs over the name index end to end
+  ---
+  duration_ms: 26.62475
+  type: 'test'
+  ...
+# Subtest: content search honours the folder scope directly, not just the subtree
+ok 183 - content search honours the folder scope directly, not just the subtree
+  ---
+  duration_ms: 19.983569
+  type: 'test'
+  ...
+# Subtest: package.json declares no dependency of any kind
+ok 184 - package.json declares no dependency of any kind
+  ---
+  duration_ms: 0.718412
+  type: 'test'
+  ...
+# Subtest: every import is of Node itself or of a file in this repository
+ok 185 - every import is of Node itself or of a file in this repository
+  ---
+  duration_ms: 16.43235
+  type: 'test'
+  ...
+# Subtest: copy leaves the source alone and undo removes only the copy
+ok 186 - copy leaves the source alone and undo removes only the copy
+  ---
+  duration_ms: 28.50531
+  type: 'test'
+  ...
+# Subtest: move is reversible and restores the original location
+ok 187 - move is reversible and restores the original location
+  ---
+  duration_ms: 10.568761
+  type: 'test'
+  ...
+# Subtest: undo refuses to delete a folder that gained content after creation
+ok 188 - undo refuses to delete a folder that gained content after creation
+  ---
+  duration_ms: 31.24227
+  type: 'test'
+  ...
+# Subtest: undo succeeds on an untouched folder and the empty-folder guard is enforced
+ok 189 - undo succeeds on an untouched folder and the empty-folder guard is enforced
+  ---
+  duration_ms: 8.998972
+  type: 'test'
+  ...
+# Subtest: delete moves into the recycle area and restores byte-for-byte
+ok 190 - delete moves into the recycle area and restores byte-for-byte
+  ---
+  duration_ms: 27.637927
+  type: 'test'
+  ...
+# Subtest: a directory delete is restorable with its whole subtree
+ok 191 - a directory delete is restorable with its whole subtree
+  ---
+  duration_ms: 14.200951
+  type: 'test'
+  ...
+# Subtest: operation records expose an inspectable history
+ok 192 - operation records expose an inspectable history
+  ---
+  duration_ms: 10.407383
+  type: 'test'
+  ...
+# Subtest: rename refuses to clobber an existing file
+ok 193 - rename refuses to clobber an existing file
+  ---
+  duration_ms: 14.43385
+  type: 'test'
+  ...
+# Subtest: preview reports destination conflicts instead of overwriting
+ok 194 - preview reports destination conflicts instead of overwriting
+  ---
+  duration_ms: 11.90658
+  type: 'test'
+  ...
+# Subtest: no class in the page defines a method twice
+ok 195 - no class in the page defines a method twice
+  ---
+  duration_ms: 6.219889
+  type: 'test'
+  ...
+# Subtest: directory enumeration runs in a worker and returns a columnar payload
+ok 196 - directory enumeration runs in a worker and returns a columnar payload
+  ---
+  duration_ms: 151.283503
+  type: 'test'
+  ...
+# Subtest: large folders skip eager stats and say so
+ok 197 - large folders skip eager stats and say so
+  ---
+  duration_ms: 48.43249
+  type: 'test'
+  ...
+# Subtest: the pool never runs more jobs at once than it has workers
+ok 198 - the pool never runs more jobs at once than it has workers
+  ---
+  duration_ms: 61.262129
+  type: 'test'
+  ...
+# Subtest: an inaccessible folder is an error result, not a crash
+ok 199 - an inaccessible folder is an error result, not a crash
+  ---
+  duration_ms: 53.606618
+  type: 'test'
+  ...
+# Subtest: preview kinds cover the DirectLook families
+ok 200 - preview kinds cover the DirectLook families
+  ---
+  duration_ms: 0.974681
+  type: 'test'
+  ...
+# Subtest: preview info stats the file and names its kind
+ok 201 - preview info stats the file and names its kind
+  ---
+  duration_ms: 7.176688
+  type: 'test'
+  ...
+# Subtest: address bar: an existing place wins over a program word
+ok 202 - address bar: an existing place wins over a program word
+  ---
+  duration_ms: 1.796706
+  type: 'test'
+  ...
+# Subtest: address bar: a known program plans with an argument array, no shell
+ok 203 - address bar: a known program plans with an argument array, no shell
+  ---
+  duration_ms: 2.911739
+  type: 'test'
+  ...
+# Subtest: address bar: a program that is not installed is an answer, not the end of the server
+ok 204 - address bar: a program that is not installed is an answer, not the end of the server
+  ---
+  duration_ms: 4.399553
+  type: 'test'
+  ...
+# Subtest: address bar: a batch file on Windows goes through cmd.exe, and only with plain arguments
+ok 205 - address bar: a batch file on Windows goes through cmd.exe, and only with plain arguments
+  ---
+  duration_ms: 0.964136
+  type: 'test'
+  ...
+# Subtest: address bar: %VAR% expands before the place check
+ok 206 - address bar: %VAR% expands before the place check
+  ---
+  duration_ms: 0.240666
+  type: 'test'
+  ...
+# Subtest: frecency ranks a repeat pick for the same prefix first
+ok 207 - frecency ranks a repeat pick for the same prefix first
+  ---
+  duration_ms: 7.832518
+  type: 'test'
+  ...
+# Subtest: a text chunk reads a page and says where the next one starts
+ok 208 - a text chunk reads a page and says where the next one starts
+  ---
+  duration_ms: 9.298745
+  type: 'test'
+  ...
+# Subtest: chunks join back into the whole file, multi-byte characters intact
+ok 209 - chunks join back into the whole file, multi-byte characters intact
+  ---
+  duration_ms: 60.015545
+  type: 'test'
+  ...
+# Subtest: a chunk of a binary file says so
+ok 210 - a chunk of a binary file says so
+  ---
+  duration_ms: 2.882256
+  type: 'test'
+  ...
+# Subtest: a hex page carries offsets, bytes and printable ASCII
+ok 211 - a hex page carries offsets, bytes and printable ASCII
+  ---
+  duration_ms: 3.953874
+  type: 'test'
+  ...
+# Subtest: a hex page past the end is empty, not an error
+ok 212 - a hex page past the end is empty, not an error
+  ---
+  duration_ms: 2.014118
+  type: 'test'
+  ...
+# Subtest: a diff names added, removed and kept lines with their numbers
+ok 213 - a diff names added, removed and kept lines with their numbers
+  ---
+  duration_ms: 0.545957
+  type: 'test'
+  ...
+# Subtest: identical texts diff to all-same, and a huge diff is refused in words
+ok 214 - identical texts diff to all-same, and a huge diff is refused in words
+  ---
+  duration_ms: 0.341715
+  type: 'test'
+  ...
+# Subtest: compare: two text files get a diff; two binaries get an honest answer
+ok 215 - compare: two text files get a diff; two binaries get an honest answer
+  ---
+  duration_ms: 11.178113
+  type: 'test'
+  ...
+# Subtest: highlighting escapes the source and colours keywords and strings
+ok 216 - highlighting escapes the source and colours keywords and strings
+  ---
+  duration_ms: 1.275075
+  type: 'test'
+  ...
+# Subtest: the edit guards refuse binary, oversize and read-only files
+ok 217 - the edit guards refuse binary, oversize and read-only files
+  ---
+  duration_ms: 14.195863
+  type: 'test'
+  ...
+# Subtest: a save writes the new text and leaves no temporary file behind
+ok 218 - a save writes the new text and leaves no temporary file behind
+  ---
+  duration_ms: 2.78033
+  type: 'test'
+  ...
+# Subtest: a save over a file that changed since it was opened is refused
+ok 219 - a save over a file that changed since it was opened is refused
+  ---
+  duration_ms: 2.393157
+  type: 'test'
+  ...
+# Subtest: a refused save (read-only) writes nothing
+ok 220 - a refused save (read-only) writes nothing
+  ---
+  duration_ms: 5.326543
+  type: 'test'
+  ...
+# Subtest: an image copy is a new file; a taken name is refused, never overwritten
+ok 221 - an image copy is a new file; a taken name is refused, never overwritten
+  ---
+  duration_ms: 4.899276
+  type: 'test'
+  ...
+# Subtest: with no limit nothing is removed; with one, the oldest go first until the rest fits
+ok 222 - with no limit nothing is removed; with one, the oldest go first until the rest fits
+  ---
+  duration_ms: 230.578838
+  type: 'test'
+  ...
+# Subtest: by age: deletions older than the limit go, newer ones stay
+ok 223 - by age: deletions older than the limit go, newer ones stay
+  ---
+  duration_ms: 11.055231
+  type: 'test'
+  ...
+# Subtest: a limit out of range is refused
+ok 224 - a limit out of range is refused
+  ---
+  duration_ms: 3.831544
+  type: 'test'
+  ...
+# Subtest: a rule is created disabled by default; enable and delete work
+ok 225 - a rule is created disabled by default; enable and delete work
+  ---
+  duration_ms: 26.809398
+  type: 'test'
+  ...
+# Subtest: condition matching: glob, ext, kind, size and age all AND together
+ok 226 - condition matching: glob, ext, kind, size and age all AND together
+  ---
+  duration_ms: 0.639245
+  type: 'test'
+  ...
+# Subtest: dry run returns the step list and touches nothing
+ok 227 - dry run returns the step list and touches nothing
+  ---
+  duration_ms: 26.377164
+  type: 'test'
+  ...
+# Subtest: move-template builds the folder from {ext} and date tokens
+ok 228 - move-template builds the folder from {ext} and date tokens
+  ---
+  duration_ms: 96.014782
+  type: 'test'
+  ...
+# Subtest: apply moves files through the engine and the run is undoable
+ok 229 - apply moves files through the engine and the run is undoable
+  ---
+  duration_ms: 91.31758
+  type: 'test'
+  ...
+# Subtest: apply with a recycle action deletes through the engine (restorable)
+ok 230 - apply with a recycle action deletes through the engine (restorable)
+  ---
+  duration_ms: 16.156872
+  type: 'test'
+  ...
+# Subtest: a new database is given the current schema number
+ok 231 - a new database is given the current schema number
+  ---
+  duration_ms: 46.676994
+  type: 'test'
+  ...
+# Subtest: the tables are the ones this schema number stands for
+ok 232 - the tables are the ones this schema number stands for
+  ---
+  duration_ms: 14.645824
+  type: 'test'
+  ...
+# Subtest: a database of the same version is opened as it is, with what was in it
+ok 233 - a database of the same version is opened as it is, with what was in it
+  ---
+  duration_ms: 12.065836
+  type: 'test'
+  ...
+# Subtest: an older database is taken up one version at a time, and keeps what was in it
+ok 234 - an older database is taken up one version at a time, and keeps what was in it
+  ---
+  duration_ms: 90.690483
+  type: 'test'
+  ...
+# Subtest: a step that fails leaves the database at the version before it
+ok 235 - a step that fails leaves the database at the version before it
+  ---
+  duration_ms: 16.40864
+  type: 'test'
+  ...
+# Subtest: where a step is missing, the database is refused and left at its version
+ok 236 - where a step is missing, the database is refused and left at its version
+  ---
+  duration_ms: 87.699801
+  type: 'test'
+  ...
+# Subtest: a database from a newer Sift is refused, and nothing in it is changed
+ok 237 - a database from a newer Sift is refused, and nothing in it is changed
+  ---
+  duration_ms: 7.358087
+  type: 'test'
+  ...
+# Subtest: a version that is not a number is refused, not guessed at
+ok 238 - a version that is not a number is refused, not guessed at
+  ---
+  duration_ms: 6.89408
+  type: 'test'
+  ...
+# Subtest: placeholders become quoted variables, never the name itself
+ok 239 - placeholders become quoted variables, never the name itself
+  ---
+  duration_ms: 91.324887
+  type: 'test'
+  ...
+# Subtest: a file named to run a second command is only a name
+ok 240 - a file named to run a second command is only a name
+  ---
+  duration_ms: 33.369574
+  type: 'test'
+  ...
+# Subtest: a batch item that runs too long is stopped; a batch can be stopped; one at a time
+ok 241 - a batch item that runs too long is stopped; a batch can be stopped; one at a time
+  ---
+  duration_ms: 742.946078
+  type: 'test'
+  ...
+# Subtest: schedules: checked, and due when they should be
+ok 242 - schedules: checked, and due when they should be
+  ---
+  duration_ms: 0.767976
+  type: 'test'
+  ...
+# Subtest: through the API: save a script, run it over files, read the run, schedule it
+ok 243 - through the API: save a script, run it over files, read the run, schedule it
+  ---
+  duration_ms: 143.568223
+  type: 'test'
+  ...
+# Subtest: a schedule that is due runs, once, and says how it went
+ok 244 - a schedule that is due runs, once, and says how it went
+  ---
+  duration_ms: 32.556523
+  type: 'test'
+  ...
+# Subtest: chunking splits on headings and carries the heading with each chunk
+ok 245 - chunking splits on headings and carries the heading with each chunk
+  ---
+  duration_ms: 1.494128
+  type: 'test'
+  ...
+# Subtest: chunking keeps very small documents as one chunk
+ok 246 - chunking keeps very small documents as one chunk
+  ---
+  duration_ms: 0.221868
+  type: 'test'
+  ...
+# Subtest: embeddings are unit vectors of the documented dimension
+ok 247 - embeddings are unit vectors of the documented dimension
+  ---
+  duration_ms: 0.978926
+  type: 'test'
+  ...
+# Subtest: similar text embeds closer than unrelated text
+ok 248 - similar text embeds closer than unrelated text
+  ---
+  duration_ms: 1.312931
+  type: 'test'
+  ...
+# Subtest: embeddings are deterministic across calls (rebuildable index)
+ok 249 - embeddings are deterministic across calls (rebuildable index)
+  ---
+  duration_ms: 0.963614
+  type: 'test'
+  ...
+# Subtest: fts query terms drop stopwords and strip syntax
+ok 250 - fts query terms drop stopwords and strip syntax
+  ---
+  duration_ms: 0.930074
+  type: 'test'
+  ...
+# Subtest: hybrid search finds by keyword and by paraphrase, and says which
+ok 251 - hybrid search finds by keyword and by paraphrase, and says which
+  ---
+  duration_ms: 61.796754
+  type: 'test'
+  ...
+# Subtest: re-indexing a changed file replaces rather than duplicates its chunks
+ok 252 - re-indexing a changed file replaces rather than duplicates its chunks
+  ---
+  duration_ms: 101.340866
+  type: 'test'
+  ...
+# Subtest: the indexer skips bulk folders and records failures per file
+ok 253 - the indexer skips bulk folders and records failures per file
+  ---
+  duration_ms: 102.820553
+  type: 'test'
+  ...
+# Subtest: a query with no relevant document does not report a confident hit
+ok 254 - a query with no relevant document does not report a confident hit
+  ---
+  duration_ms: 11.508576
+  type: 'test'
+  ...
+# Subtest: a compare says what is where, and which side is newer
+ok 255 - a compare says what is where, and which side is newer
+  ---
+  duration_ms: 208.49198
+  type: 'test'
+  ...
+# Subtest: the plan copies what is missing, replaces what differs, and leaves clashes to a person
+ok 256 - the plan copies what is missing, replaces what differs, and leaves clashes to a person
+  ---
+  duration_ms: 10.297843
+  type: 'test'
+  ...
+# Subtest: a sync replaces through the recycle area, and undo puts both sides back
+ok 257 - a sync replaces through the recycle area, and undo puts both sides back
+  ---
+  duration_ms: 45.872726
+  type: 'test'
+  ...
+# Subtest: folders inside each other, and nothing to do, are said
+ok 258 - folders inside each other, and nothing to do, are said
+  ---
+  duration_ms: 2.815241
+  type: 'test'
+  ...
+# Subtest: the machine is described, and processor use needs two samples
+ok 259 - the machine is described, and processor use needs two samples
+  ---
+  duration_ms: 121.150367
+  type: 'test'
+  ...
+# Subtest: the drives answer with their size and free space
+ok 260 - the drives answer with their size and free space
+  ---
+  duration_ms: 2.992273
+  type: 'test'
+  ...
+# Subtest: cleanup finds leftovers, empty folders and large old files, and removes nothing
+ok 261 - cleanup finds leftovers, empty folders and large old files, and removes nothing
+  ---
+  duration_ms: 5.360163
+  type: 'test'
+  ...
+# Subtest: the mechanism: a transaction that has read cannot write once another connection has committed
+ok 262 - the mechanism: a transaction that has read cannot write once another connection has committed
+  ---
+  duration_ms: 48.994069
+  type: 'test'
+  ...
+# Subtest: while a change is being made nothing else can be saved, so what it has read stays true
+ok 263 - while a change is being made nothing else can be saved, so what it has read stays true
+  ---
+  duration_ms: 5.68272
+  type: 'test'
+  ...
+# Subtest: all of it or none of it, and a change inside another is a part of that one
+ok 264 - all of it or none of it, and a change inside another is a part of that one
+  ---
+  duration_ms: 5.495843
+  type: 'test'
+  ...
+# Subtest: a change that reads and then writes goes through while another connection keeps committing
+ok 265 - a change that reads and then writes goes through while another connection keeps committing
+  ---
+  duration_ms: 1250.909759
+  type: 'test'
+  ...
+# Subtest: a renamed file keeps its tags
+ok 266 - a renamed file keeps its tags
+  ---
+  duration_ms: 48.217156
+  type: 'test'
+  ...
+# Subtest: a moved folder takes with it the tags of everything inside, its colour and its exclusion
+ok 267 - a moved folder takes with it the tags of everything inside, its colour and its exclusion
+  ---
+  duration_ms: 79.375689
+  type: 'test'
+  ...
+# Subtest: a deleted file takes its tags into the recycle area, and brings them back out
+ok 268 - a deleted file takes its tags into the recycle area, and brings them back out
+  ---
+  duration_ms: 32.080158
+  type: 'test'
+  ...
+# Subtest: a copy has the tags of the original, and undoing the copy takes them away again
+ok 269 - a copy has the tags of the original, and undoing the copy takes them away again
+  ---
+  duration_ms: 124.587188
+  type: 'test'
+  ...
+# Subtest: the range of "everything under a path" is exact
+ok 270 - the range of "everything under a path" is exact
+  ---
+  duration_ms: 0.450106
+  type: 'test'
+  ...
+# Subtest: moving onto a place the database remembers something about replaces what it remembers
+ok 271 - moving onto a place the database remembers something about replaces what it remembers
+  ---
+  duration_ms: 8.13914
+  type: 'test'
+  ...
+# Subtest: a file another program moved is found with its tags
+ok 272 - a file another program moved is found with its tags
+  ---
+  duration_ms: 99.82807
+  type: 'test'
+  ...
+# Subtest: a lost database is rebuilt from the files: names, nesting, colours, and which file has which
+ok 273 - a lost database is rebuilt from the files: names, nesting, colours, and which file has which
+  ---
+  duration_ms: 141.564102
+  type: 'test'
+  ...
+# Subtest: a tag that is in the database keeps the database's colour
+ok 274 - a tag that is in the database keeps the database's colour
+  ---
+  duration_ms: 155.181069
+  type: 'test'
+  ...
+# Subtest: a file that lost its own copy, as an editor's save can do, is given it again
+ok 275 - a file that lost its own copy, as an editor's save can do, is given it again
+  ---
+  duration_ms: 199.165975
+  type: 'test'
+  ...
+# Subtest: where the database and the file disagree, neither is changed
+ok 276 - where the database and the file disagree, neither is changed
+  ---
+  duration_ms: 96.633487
+  type: 'test'
+  ...
+# Subtest: a deleted tag stays deleted
+ok 277 - a deleted tag stays deleted
+  ---
+  duration_ms: 187.437634
+  type: 'test'
+  ...
+# Subtest: a tag taken off a file whose own copy could not be changed does not come back
+ok 278 - a tag taken off a file whose own copy could not be changed does not come back
+  ---
+  duration_ms: 343.860559
+  type: 'test'
+  ...
+# Subtest: a file being looked at is read on the spot
+ok 279 - a file being looked at is read on the spot
+  ---
+  duration_ms: 136.791127
+  type: 'test'
+  ...
+# Subtest: a move to another volume writes the file's copy again where it lands
+ok 280 - a move to another volume writes the file's copy again where it lands
+  ---
+  duration_ms: 61.931679
+  type: 'test'
+  ...
+# Subtest: the pass over a tree stays out of .git and out of what it is told to skip, and reads folders too
+ok 281 - the pass over a tree stays out of .git and out of what it is told to skip, and reads folders too
+  ---
+  duration_ms: 101.889442
+  type: 'test'
+  ...
+# Subtest: what a file says is read with suspicion
+ok 282 - what a file says is read with suspicion
+  ---
+  duration_ms: 0.776208
+  type: 'test'
+  ...
+# Subtest: the name says which archive
+ok 283 - the name says which archive
+  ---
+  duration_ms: 0.986608
+  type: 'test'
+  ...
+# Subtest: a tar holds the folder whole, long names and bytes alike
+ok 284 - a tar holds the folder whole, long names and bytes alike
+  ---
+  duration_ms: 13.432905
+  type: 'test'
+  ...
+# Subtest: a gzipped tar holds the folder whole, long names and bytes alike
+ok 285 - a gzipped tar holds the folder whole, long names and bytes alike
+  ---
+  duration_ms: 7.627164
+  type: 'test'
+  ...
+# Subtest: a tar program that is not Sift reads it
+ok 286 - a tar program that is not Sift reads it
+  ---
+  duration_ms: 65.377227
+  type: 'test'
+  ...
+# Subtest: the keyword index ignores case and accents, however the accent is written
+ok 287 - the keyword index ignores case and accents, however the accent is written
+  ---
+  duration_ms: 42.085978
+  type: 'test'
+  ...
+# Subtest: outside Latin letters the keyword index does not join the two spellings
+ok 288 - outside Latin letters the keyword index does not join the two spellings
+  ---
+  duration_ms: 10.212225
+  type: 'test'
+  ...
+# Subtest: the fuzzy retriever reads unaccented Latin letters and digits, and nothing else
+ok 289 - the fuzzy retriever reads unaccented Latin letters and digits, and nothing else
+  ---
+  duration_ms: 3.235984
+  type: 'test'
+  ...
+# Subtest: a tag is its name, letter for letter
+ok 290 - a tag is its name, letter for letter
+  ---
+  duration_ms: 11.229519
+  type: 'test'
+  ...
+# Subtest: a path is matched as written, except for case on Windows
+ok 291 - a path is matched as written, except for case on Windows
+  ---
+  duration_ms: 0.338821
+  type: 'test'
+  ...
+# Subtest: the catalogue is complete: groups, names, and a parameter list per transform
+ok 292 - the catalogue is complete: groups, names, and a parameter list per transform
+  ---
+  duration_ms: 1.560246
+  type: 'test'
+  ...
+# Subtest: every transform in the registry runs on a sample and returns text
+ok 293 - every transform in the registry runs on a sample and returns text
+  ---
+  duration_ms: 11.339451
+  type: 'test'
+  ...
+# Subtest: an unknown transform is refused by name
+ok 294 - an unknown transform is refused by name
+  ---
+  duration_ms: 0.450456
+  type: 'test'
+  ...
+# Subtest: split and join are inverse, and split by length keeps every character
+ok 295 - split and join are inverse, and split by length keeps every character
+  ---
+  duration_ms: 0.206145
+  type: 'test'
+  ...
+# Subtest: sorting: alphabetical, natural, by date, and duplicates
+ok 296 - sorting: alphabetical, natural, by date, and duplicates
+  ---
+  duration_ms: 0.378349
+  type: 'test'
+  ...
+# Subtest: a shuffle with a seeded random keeps every line and can be repeated
+ok 297 - a shuffle with a seeded random keeps every line and can be repeated
+  ---
+  duration_ms: 0.713135
+  type: 'test'
+  ...
+# Subtest: columns swap and transpose
+ok 298 - columns swap and transpose
+  ---
+  duration_ms: 0.223741
+  type: 'test'
+  ...
+# Subtest: trim, pad and align measure the longest line
+ok 299 - trim, pad and align measure the longest line
+  ---
+  duration_ms: 0.222008
+  type: 'test'
+  ...
+# Subtest: slicing counts characters and lines as it says
+ok 300 - slicing counts characters and lines as it says
+  ---
+  duration_ms: 0.398349
+  type: 'test'
+  ...
+# Subtest: case transforms
+ok 301 - case transforms
+  ---
+  duration_ms: 0.31807
+  type: 'test'
+  ...
+# Subtest: morse goes there and back
+ok 302 - morse goes there and back
+  ---
+  duration_ms: 0.187277
+  type: 'test'
+  ...
+# Subtest: rot13 and rot47 undo themselves
+ok 303 - rot13 and rot47 undo themselves
+  ---
+  duration_ms: 0.09478
+  type: 'test'
+  ...
+# Subtest: url, html and slash escapes go there and back
+ok 304 - url, html and slash escapes go there and back
+  ---
+  duration_ms: 0.1622
+  type: 'test'
+  ...
+# Subtest: unicode code points go there and back, accents come off
+ok 305 - unicode code points go there and back, accents come off
+  ---
+  duration_ms: 0.2369
+  type: 'test'
+  ...
+# Subtest: grep, find and replace, and extraction
+ok 306 - grep, find and replace, and extraction
+  ---
+  duration_ms: 0.6358
+  type: 'test'
+  ...
+# Subtest: counts, frequency, n-grams, palindrome and entropy answer about the text
+ok 307 - counts, frequency, n-grams, palindrome and entropy answer about the text
+  ---
+  duration_ms: 0.359532
+  type: 'test'
+  ...
+# Subtest: diff marks what only one side holds
+ok 308 - diff marks what only one side holds
+  ---
+  duration_ms: 0.126627
+  type: 'test'
+  ...
+# Subtest: a pipeline runs its steps in order, each on the last one’s output
+ok 309 - a pipeline runs its steps in order, each on the last one’s output
+  ---
+  duration_ms: 0.145365
+  type: 'test'
+  ...
+# Subtest: a pipeline stops at the step that fails and names it
+ok 310 - a pipeline stops at the step that fails and names it
+  ---
+  duration_ms: 0.167117
+  type: 'test'
+  ...
+# Subtest: the pattern generator makes text the pattern would match
+ok 311 - the pattern generator makes text the pattern would match
+  ---
+  duration_ms: 0.479169
+  type: 'test'
+  ...
+# Subtest: novelty transforms change the text and keep its letters
+ok 312 - novelty transforms change the text and keep its letters
+  ---
+  duration_ms: 0.160367
+  type: 'test'
+  ...
+# Subtest: parseCd reads a cd line and nothing else
+ok 313 - parseCd reads a cd line and nothing else
+  ---
+  duration_ms: 0.166186
+  type: 'test'
+  ...
+# Subtest: the terminal runs a command in the root and reads its output back
+ok 314 - the terminal runs a command in the root and reads its output back
+  ---
+  duration_ms: 60.731761
+  type: 'test'
+  ...
+# Subtest: the terminal moves only inside the root, and says no at the fence
+ok 315 - the terminal moves only inside the root, and says no at the fence
+  ---
+  duration_ms: 9.458025
+  type: 'test'
+  ...
+# Subtest: the terminal refuses a second command and stop ends the first
+ok 316 - the terminal refuses a second command and stop ends the first
+  ---
+  duration_ms: 262.197438
+  type: 'test'
+  ...
+# Subtest: a theme paste is read as variables, and only the variables there are
+ok 317 - a theme paste is read as variables, and only the variables there are
+  ---
+  duration_ms: 0.902424
+  type: 'test'
+  ...
+# Subtest: a theme paste that is not only colours is refused whole, by name
+ok 318 - a theme paste that is not only colours is refused whole, by name
+  ---
+  duration_ms: 0.218102
+  type: 'test'
+  ...
+# Subtest: the built-in themes set only variables a theme may set
+ok 319 - the built-in themes set only variables a theme may set
+  ---
+  duration_ms: 0.464336
+  type: 'test'
+  ...
+# Subtest: the environment mask hides a secret’s value and shows the rest
+ok 320 - the environment mask hides a secret’s value and shows the rest
+  ---
+  duration_ms: 0.489333
+  type: 'test'
+  ...
+# Subtest: a licence expression is met only by licences that ask for a notice and no more
+ok 321 - a licence expression is met only by licences that ask for a notice and no more
+  ---
+  duration_ms: 1.266623
+  type: 'test'
+  ...
+# Subtest: whether one licence alone is enough is the same question with a shorter list
+ok 322 - whether one licence alone is enough is the same question with a shorter list
+  ---
+  duration_ms: 0.258822
+  type: 'test'
+  ...
+# Subtest: one licence text is one text, whatever line endings it was saved with
+ok 323 - one licence text is one text, whatever line endings it was saved with
+  ---
+  duration_ms: 0.265293
+  type: 'test'
+  ...
+# Subtest: what only the tests use is not in the program, and is not credited
+ok 324 - what only the tests use is not in the program, and is not credited
+  ---
+  duration_ms: 0.741336
+  type: 'test'
+  ...
+# Subtest: a graph that names a package and does not describe it is refused
+ok 325 - a graph that names a package and does not describe it is refused
+  ---
+  duration_ms: 0.436445
+  type: 'test'
+  ...
+# Subtest: every package's own licence files are found, under the names people give them
+ok 326 - every package's own licence files are found, under the names people give them
+  ---
+  duration_ms: 8.5646
+  type: 'test'
+  ...
+# Subtest: a package found by path outside the workspace is somebody else's
+ok 327 - a package found by path outside the workspace is somebody else's
+  ---
+  duration_ms: 0.363737
+  type: 'test'
+  ...
+# Subtest: a package published without a licence text stops the build, and says what to do
+ok 328 - a package published without a licence text stops the build, and says what to do
+  ---
+  duration_ms: 0.37192
+  type: 'test'
+  ...
+# Subtest: texts kept in the repository stand in for a package that has none, by name and version
+ok 329 - texts kept in the repository stand in for a package that has none, by name and version
+  ---
+  duration_ms: 1.116481
+  type: 'test'
+  ...
+# Subtest: a package with texts of its own does not get the kept ones as well
+ok 330 - a package with texts of its own does not get the kept ones as well
+  ---
+  duration_ms: 0.631914
+  type: 'test'
+  ...
+# Subtest: with no text anywhere, a package that offers Apache-2.0 is credited under its one standard text
+ok 331 - with no text anywhere, a package that offers Apache-2.0 is credited under its one standard text
+  ---
+  duration_ms: 1.233683
+  type: 'test'
+  ...
+# Subtest: a licence that asks for more than a notice stops the build
+ok 332 - a licence that asks for more than a notice stops the build
+  ---
+  duration_ms: 0.246033
+  type: 'test'
+  ...
+# Subtest: the fonts' licences are taken from beside the fonts, and the two that demand it must be there
+ok 333 - the fonts' licences are taken from beside the fonts, and the two that demand it must be there
+  ---
+  duration_ms: 1.606324
+  type: 'test'
+  ...
+# Subtest: a page of HTML becomes text, and what it kept preformatted is kept exactly
+ok 334 - a page of HTML becomes text, and what it kept preformatted is kept exactly
+  ---
+  duration_ms: 2.055008
+  type: 'test'
+  ...
+# Subtest: the standard library is credited from the toolchain that built the program
+ok 335 - the standard library is credited from the toolchain that built the program
+  ---
+  duration_ms: 1.602228
+  type: 'test'
+  ...
+# Subtest: a paragraph is broken into lines between words, and never inside one
+ok 336 - a paragraph is broken into lines between words, and never inside one
+  ---
+  duration_ms: 0.136101
+  type: 'test'
+  ...
+# Subtest: with the record of what cargo compiled, the list is exactly that
+ok 337 - with the record of what cargo compiled, the list is exactly that
+  ---
+  duration_ms: 0.81222
+  type: 'test'
+  ...
+# Subtest: a text shared by several packages is printed once, with every package it is for
+ok 338 - a text shared by several packages is printed once, with every package it is for
+  ---
+  duration_ms: 0.553798
+  type: 'test'
+  ...
+# Subtest: the file says what the setup program is, and that its own notices are not here
+ok 339 - the file says what the setup program is, and that its own notices are not here
+  ---
+  duration_ms: 1.568969
+  type: 'test'
+  ...
+# Subtest: the report counts what was found and repeats every problem
+ok 340 - the report counts what was found and repeats every problem
+  ---
+  duration_ms: 0.305842
+  type: 'test'
+  ...
+# Subtest: every kept licence text is named in the index, and every package named is one the build uses
+ok 341 - every kept licence text is named in the index, and every package named is one the build uses
+  ---
+  duration_ms: 1.303887
+  type: 'test'
+  ...
+# Subtest: parses a synthetic USN_RECORD_V2 including the UTF-16 name
+ok 342 - parses a synthetic USN_RECORD_V2 including the UTF-16 name
+  ---
+  duration_ms: 1.445848
+  type: 'test'
+  ...
+# Subtest: parses a synthetic USN_RECORD_V3 with 128-bit references
+ok 343 - parses a synthetic USN_RECORD_V3 with 128-bit references
+  ---
+  duration_ms: 0.356947
+  type: 'test'
+  ...
+# Subtest: parses a journal buffer of concatenated records and honours offsets
+ok 344 - parses a journal buffer of concatenated records and honours offsets
+  ---
+  duration_ms: 0.484246
+  type: 'test'
+  ...
+# Subtest: truncated or invalid records throw
+ok 345 - truncated or invalid records throw
+  ---
+  duration_ms: 1.63693
+  type: 'test'
+  ...
+# Subtest: readUsnChanges is an honest stub, never fabricated records
+ok 346 - readUsnChanges is an honest stub, never fabricated records
+  ---
+  duration_ms: 0.793693
+  type: 'test'
+  ...
+# Subtest: the version is three numbers, and is the same in every place it is written
+ok 347 - the version is three numbers, and is the same in every place it is written
+  ---
+  duration_ms: 2.385596
+  type: 'test'
+  ...
+# Subtest: every one of our packages is in a lockfile, at this version
+ok 348 - every one of our packages is in a lockfile, at this version
+  ---
+  duration_ms: 1.139624
+  type: 'test'
+  ...
+# Subtest: the version being built has release notes
+ok 349 - the version being built has release notes
+  ---
+  duration_ms: 0.80532
+  type: 'test'
+  ...
+# Subtest: setting a version writes it to every place and to nothing else
+ok 350 - setting a version writes it to every place and to nothing else
+  ---
+  duration_ms: 192.135854
+  type: 'test'
+  ...
+# Subtest: a version that is not three numbers is refused before any file is written
+ok 351 - a version that is not three numbers is refused before any file is written
+  ---
+  duration_ms: 2.510561
+  type: 'test'
+  ...
+1..351
+# tests 351
+# suites 0
+# pass 349
+# fail 0
+# cancelled 0
+# skipped 2
+# todo 0
+# duration_ms 8582.695258
+=== npm run seed ===
+
+generating 100,000 files in Archive/bulk-100k (benchmark fixture)…
+workspace: /home/runner/work/Sift-File-Manager/Sift-File-Manager/workspace
+nothing was deleted. `npm run seed -- --reset` deletes the folder and builds the demo again.
+=== npm run bench ===
+
+> sift-file-manager@1.11.0 bench
+> node --no-warnings=ExperimentalWarning tools/bench-cli.mjs
+
+
+Sift headless benchmarks
+  root: /home/runner/work/Sift-File-Manager/Sift-File-Manager/workspace
+  db:   /home/runner/work/Sift-File-Manager/Sift-File-Manager/.siftdata/sift.db
+
+  PASS  Open a 100,000-entry folder                  111 ms  (budget < 200)  100,000 rows · worker 77 ms · 2.2 MB payload
+        decode 3.43 ms, sort 33 ms (cached Intl.Collator)
+  n/a   New tab in an existing window           browser-only   (in-app: 0.1-0.2 ms incl. strip repaint)
+  n/a   Build a context menu                    browser-only   (in-app: 0.7-1.3 ms, no disk on the UI thread)
+  PASS  Server heap after listing 100,000           13.7 MB  (budget < 80)  rss 275 MB incl. runtime · rows materialised lazily
+  PASS  Paint path p99 (34 rows/frame)              0.23 ms  (budget < 8)  row materialisation only; in-app with real DOM: ~3 ms p99
+
+  3/3 headless-measurable budgets met (2 browser-only budgets are in the app panel)
+
+  written to /home/runner/work/Sift-File-Manager/Sift-File-Manager/.siftdata/bench-latest.json; npm run bench:check holds the documents to it
+
+=== npm run bench:check -- --require-results --tolerance 300 ===
+
+> sift-file-manager@1.11.0 bench:check
+> node --no-warnings=ExperimentalWarning tools/check-readme-bench.mjs --require-results --tolerance 300
+
+
+Benchmark tables
+
+  Open a 100,000-entry folder                    75–98 ms   budget < 200 ms
+  New tab in an existing window                0.1–0.2 ms   budget < 150 ms
+  Build a context menu                         0.8–1.1 ms   budget < 50 ms
+  Memory after listing 100,000 entries           11–20 MB   budget < 80 MB
+  Frame work during background churn           5.8–6.2 ms   budget < 8 ms
+
+Against the run of 2026-12-05T04:29:39.910Z (linux, 4 CPUs, Node v22.23.5), within 300%
+
+  ok     Open a 100,000-entry folder          ran  111.302 ms   documented 48–65 ms   allowed 10.00–262.00
+  ok     Server heap after listing 100,000    ran   13.675 MB   documented 41–42 MB   allowed 5.25–173.00
+  ok     Paint path p99 (34 rows/frame)       ran    0.228 ms   documented 0.17–0.31 ms   allowed -1.96–3.24
+
+  The tables agree with each other, with the code, and with what was run.
+
+=== results ===
+  tests      success
+  tables     success
+every step passed
