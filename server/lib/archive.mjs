@@ -492,3 +492,78 @@ export function createZip(sources, destZip) {
   fs.writeFileSync(dest, Buffer.concat([...chunks, ...central, eocd]));
   return dest;
 }
+
+// ----------------------------------------------------------------- tar out
+// A tar (POSIX ustar), plain or gzipped: the other archive Sift makes. A name
+// longer than the header's 100 bytes is carried in a pax header before its
+// entry, which every tar since 2001 reads, and so does parseTar above.
+
+function octal(value, width) {
+  // width - 1 octal digits and a NUL, as ustar asks.
+  return `${Math.floor(value).toString(8).padStart(width - 1, '0')}\0`;
+}
+
+function tarHeader({ name, size, mtimeMs, mode, type }) {
+  const h = Buffer.alloc(512, 0);
+  h.write(name, 0, 100, 'utf8');
+  h.write(octal(mode & 0o7777, 8), 100, 8, 'ascii');
+  h.write(octal(0, 8), 108, 8, 'ascii'); // uid
+  h.write(octal(0, 8), 116, 8, 'ascii'); // gid
+  h.write(octal(size, 12), 124, 12, 'ascii');
+  h.write(octal(Math.max(0, mtimeMs / 1000), 12), 136, 12, 'ascii');
+  h.write('        ', 148, 8, 'ascii'); // the checksum counts itself as spaces
+  h.write(type, 156, 1, 'ascii');
+  h.write('ustar\u000000', 257, 8, 'latin1');
+  let sum = 0;
+  for (const b of h) sum += b;
+  h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+  return h;
+}
+
+/** A pax record: "<length> <key>=<value>\n", the length counting itself. */
+function paxRecord(key, value) {
+  const body = ` ${key}=${value}\n`;
+  let len = Buffer.byteLength(body) + 1;
+  while (String(len).length + Buffer.byteLength(body) !== len) len = String(len).length + Buffer.byteLength(body);
+  return `${len}${body}`;
+}
+
+const pad512 = (n) => Buffer.alloc((512 - (n % 512)) % 512, 0);
+
+/**
+ * Write `sources` (files and folders, folders whole) as a tar at `dest`;
+ * gzipped when `gzip`. Links are left out, as in a ZIP.
+ */
+export function createTar(sources, dest, { gzip = false } = {}) {
+  const list = Array.isArray(sources) ? sources : [sources];
+  if (!list.length) throw new Error('createTar needs at least one source');
+  const items = collectSources(list);
+  const parts = [];
+  for (const item of items) {
+    const isDir = item.name.endsWith('/');
+    const body = isDir ? Buffer.alloc(0) : fs.readFileSync(item.abs);
+    const st = item.st || fs.lstatSync(item.abs);
+    let name = item.name;
+    if (Buffer.byteLength(name) > 100) {
+      const pax = Buffer.from(paxRecord('path', name), 'utf8');
+      parts.push(tarHeader({ name: 'PaxHeader', size: pax.length, mtimeMs: st.mtimeMs, mode: 0o644, type: 'x' }), pax, pad512(pax.length));
+      name = name.slice(0, 99);
+    }
+    parts.push(tarHeader({ name, size: body.length, mtimeMs: st.mtimeMs, mode: isDir ? 0o755 : 0o644, type: isDir ? '5' : '0' }), body, pad512(body.length));
+  }
+  parts.push(Buffer.alloc(1024, 0)); // two empty blocks end the archive
+  const tar = Buffer.concat(parts);
+  const out = path.resolve(String(dest));
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, gzip ? zlib.gzipSync(tar, { level: 6 }) : tar, { flag: 'wx' });
+  return out;
+}
+
+/** The kind of archive a name asks for: 'zip', 'tar' or 'tar.gz', or null. */
+export function archiveKindOf(name) {
+  const n = String(name).toLowerCase();
+  if (n.endsWith('.zip')) return 'zip';
+  if (n.endsWith('.tar.gz') || n.endsWith('.tgz')) return 'tar.gz';
+  if (n.endsWith('.tar')) return 'tar';
+  return null;
+}

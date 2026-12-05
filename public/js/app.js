@@ -1353,16 +1353,16 @@ class App {
     const first = paths[0].split(/[\\/]/).pop();
     const suggested = paths.length === 1 ? first.replace(/\.[^.]+$/, '') || first : (tab?.rel && tab.rel !== '/' ? tab.rel.split('/').pop() : 'archive');
     const name = await this.prompt({
-      title: `Create a ZIP of ${paths.length === 1 ? first : `${paths.length} items`}`,
-      label: 'Name of the archive (made in this folder)',
+      title: `Create an archive of ${paths.length === 1 ? first : `${paths.length} items`}`,
+      label: 'Name of the archive, made in this folder: end it in .zip, .tar or .tar.gz',
       value: `${suggested}.zip`,
       confirm: 'Create',
     });
     if (!name) return;
     try {
       const r = await this.api('/api/archive/create', { method: 'POST', body: { sources: paths, folder: tab?.cwd || '/', name } });
-      if (r.op.status !== 'done') return this.toast('err', 'ZIP failed', r.op.error || 'it did not finish');
-      this.toast('ok', 'ZIP created', `${r.path} — undo from Ctrl+Z.`);
+      if (r.op.status !== 'done') return this.toast('err', 'Archive not made', r.op.error || 'it did not finish');
+      this.toast('ok', 'Archive created', `${r.path} — undo from Ctrl+Z.`);
       await this.shell.navigate(tab.cwd, { fromTab: true });
       this.shell.revealName?.(r.path.split('/').pop());
     } catch (e) {
@@ -2709,7 +2709,7 @@ class App {
         : []),
       ...(paths.length
         ? [
-            { label: 'Create ZIP…', icon: 'archive', run: () => this.createArchiveDialog(paths) },
+            { label: 'Create archive (ZIP or tar)…', icon: 'archive', run: () => this.createArchiveDialog(paths) },
           ]
         : []),
       { separator: true },

@@ -18,7 +18,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { normKey } from './db.mjs';
 import { rekeyPaths, copyPaths, dropPaths, restream } from './tagsync.mjs';
-import { extractEntry, listArchive, createZip } from './archive.mjs';
+import { extractEntry, listArchive, createZip, createTar, archiveKindOf } from './archive.mjs';
 import { splitFile, joinParts, mergeFiles } from './pieces.mjs';
 import { encryptFile, decryptFile } from './crypt.mjs';
 
@@ -951,7 +951,10 @@ export class OperationEngine extends EventEmitter {
   // the sources are never touched.
   async _archiveCreate(op) {
     if (!op.dest) throw new Error('archive-create requires a destination .zip path');
-    createZip(op.sources, op.dest);
+    // The name says which: .zip, .tar, or .tar.gz / .tgz.
+    const kind = archiveKindOf(op.dest);
+    if (kind === 'tar' || kind === 'tar.gz') createTar(op.sources, op.dest, { gzip: kind === 'tar.gz' });
+    else createZip(op.sources, op.dest);
     const st = await fsp.lstat(op.dest);
     this._addStep(op, 0, 'remove', { path: op.dest }, { path: op.dest, expect: await fingerprint(op.dest) });
     this._progress(op, { done_bytes: st.size, done_items: op.sources.length, current: path.basename(op.dest) });
