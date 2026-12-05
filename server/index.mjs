@@ -35,6 +35,12 @@ import { freeCopyName, checkNewName } from './lib/names.mjs';
 import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
 import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
+import { compareFolders, planSync } from './lib/foldercompare.mjs';
+import { checkPassword, decryptedName, ENC_EXT } from './lib/crypt.mjs';
+import { machine, drives, findCleanup } from './lib/system.mjs';
+import { loadToken, hasToken, sameToken, tokenCookie, signInPage, takeLock } from './lib/auth.mjs';
+import { ScriptRunner, PLACEHOLDERS, expandTemplate, checkSchedule, nextDue } from './lib/scripts.mjs';
+import { randomUUID } from 'node:crypto';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
@@ -58,6 +64,8 @@ const guard = makeGuard({ bind: HOST, extraHosts: parseAllowedHosts(process.env.
 
 fs.mkdirSync(DATA, { recursive: true });
 const DB_FILE = path.join(DATA, 'sift.db');
+// Whoever has this may use the API (server/lib/auth.mjs).
+const AUTH = loadToken(DATA);
 
 const db = openDb(DB_FILE);
 const ops = new OperationEngine({ db, root: ROOT, dataDir: DATA });
@@ -1221,6 +1229,270 @@ route('POST', '/api/merge', async (q, req) => {
   return { accepted: true, op, made: madeBy(op) };
 });
 
+// --- folder compare and sync -------------------------------------------------
+// Group 3 of the plan to replace OneCommander offline (foldercompare.mjs).
+// The plan is always made here, from the folders as they are now: the page
+// says which folders, which way, and which rows were ticked, never the steps.
+async function syncPair(body) {
+  const left = safe(body.left);
+  const right = safe(body.right);
+  for (const [p, side] of [[left, 'left'], [right, 'right']]) {
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st?.isDirectory()) throw Object.assign(new Error(`the ${side} side is not a folder`), { status: 400 });
+  }
+  if (isInside(left, right) || isInside(right, left)) {
+    throw Object.assign(new Error('one folder is inside the other: they cannot be compared or synced with each other'), { status: 400 });
+  }
+  return { left, right, content: body.content === 'hash' ? 'hash' : 'quick' };
+}
+
+const COMPARE_ROWS_SENT = 10_000;
+
+route('POST', '/api/compare-folders', async (q, req) => {
+  const body = await readBody(req);
+  const { left, right, content } = await syncPair(body);
+  const t0 = performance.now();
+  const cmp = await compareFolders(left, right, { content, skip: tagSyncSkip() });
+  const slim = (e) => (e ? { size: e.size, mtime: e.mtime, dir: e.dir } : null);
+  return {
+    left: rel(left),
+    right: rel(right),
+    content,
+    counts: cmp.counts,
+    truncated: cmp.truncated,
+    rows_cut: cmp.rows.length > COMPARE_ROWS_SENT,
+    rows: cmp.rows.slice(0, COMPARE_ROWS_SENT).map((r) => ({ rel: r.rel, status: r.status, newer: r.newer, left: slim(r.left), right: slim(r.right) })),
+    took_ms: round(performance.now() - t0),
+  };
+});
+
+async function syncPlan(body) {
+  const pair = await syncPair(body);
+  const cmp = await compareFolders(pair.left, pair.right, { content: pair.content, skip: tagSyncSkip() });
+  const direction = ['to-right', 'to-left', 'both'].includes(body.direction) ? body.direction : 'to-right';
+  const plan = planSync(cmp, { direction, removeExtra: body.remove_extra === true && direction !== 'both', only: Array.isArray(body.only) ? body.only : null });
+  return { ...pair, direction, plan, truncated: cmp.truncated };
+}
+
+route('POST', '/api/sync/plan', async (q, req) => {
+  const body = await readBody(req);
+  const { direction, plan, truncated } = await syncPlan(body);
+  return { direction, steps: plan.steps, skipped: plan.skipped, truncated };
+});
+
+route('POST', '/api/sync', async (q, req) => {
+  const body = await readBody(req);
+  const { left, right, direction, plan, truncated } = await syncPlan(body);
+  if (truncated) throw Object.assign(new Error('one side has more entries than a compare reads: sync a smaller folder'), { status: 400 });
+  if (!plan.steps.length) return { accepted: false, note: 'nothing to do: the folders already agree, as far as what was chosen goes', skipped: plan.skipped };
+  const op = await ops.submit({ kind: 'sync', sources: [left, right], dest: null, options: { left, right, direction, steps: plan.steps } });
+  return { accepted: true, op, steps: plan.steps.length, skipped: plan.skipped };
+});
+
+// --- encryption ---------------------------------------------------------------
+// Group 4 of the plan to replace OneCommander offline (crypt.mjs). The
+// password is in the request's body only: never in an address, never stored,
+// never written to the log or to the operation's record.
+route('POST', '/api/encrypt', async (q, req) => {
+  const body = await readBody(req);
+  const src = safe(body.path);
+  const ok = checkPassword(body.password);
+  if (!ok.ok) throw Object.assign(new Error(ok.error), { status: 400 });
+  const name = body.name != null ? checkNewName(body.name) : { ok: true, name: `${path.basename(src)}${ENC_EXT}` };
+  if (!name.ok) throw Object.assign(new Error(name.error), { status: 400 });
+  const target = safe(path.join(path.dirname(src), name.name));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${name.name} already exists: choose another name`), { status: 409 });
+  const op = await ops.submit({ kind: 'encrypt', sources: [src], dest: null, options: { target }, secret: String(body.password) });
+  return { accepted: true, op, made: op.status === 'done' ? [rel(target)] : [] };
+});
+
+route('POST', '/api/decrypt', async (q, req) => {
+  const body = await readBody(req);
+  const src = safe(body.path);
+  const name = body.name != null ? checkNewName(body.name) : { ok: true, name: decryptedName(path.basename(src)) };
+  if (!name.ok) throw Object.assign(new Error(name.error), { status: 400 });
+  const target = safe(path.join(path.dirname(src), name.name));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${name.name} already exists: choose another name, or move it away first`), { status: 409 });
+  const op = await ops.submit({ kind: 'decrypt', sources: [src], dest: null, options: { target }, secret: String(body.password ?? '') });
+  return { accepted: true, op, made: op.status === 'done' ? [rel(target)] : [] };
+});
+
+// --- system, drives, cleanup ----------------------------------------------------
+// Group 5 of the plan to replace OneCommander offline (system.mjs).
+route('GET', '/api/system', async () => {
+  const [drv, trash] = await Promise.all([drives({ root: ROOT }), ops.trashInfo().catch(() => null)]);
+  return { machine: machine(), drives: drv, root: { path: ROOT, label: path.basename(ROOT) }, recycle: trash };
+});
+
+// Defragmenting and trimming are Windows' own job: Sift opens its tool for
+// it and does nothing to a drive itself.
+route('POST', '/api/system/optimize-drives', async () => {
+  if (process.platform !== 'win32') throw Object.assign(new Error('Optimize Drives is a Windows tool; this system looks after its drives itself'), { status: 400 });
+  const r = await launchProgram({ kind: 'program', program: 'dfrgui.exe', args: [], cwd: null });
+  return { launched: true, ...r };
+});
+
+// What could go, inside Sift's root only. Nothing is removed here: the page
+// sends what a person ticks to the ordinary delete, into the recycle area.
+route('GET', '/api/cleanup', async (q) => {
+  const largeMb = Math.max(1, Number(q.large_mb) || 100);
+  const days = Math.max(1, Number(q.older_days) || 365);
+  const t0 = performance.now();
+  const r = await findCleanup(ROOT, { largeBytes: largeMb * 1024 * 1024, olderThanMs: days * 86400e3, skip: tagSyncSkip() });
+  return {
+    items: r.items.map((i) => ({ ...i, path: undefined, rel: rel(i.path) })),
+    scanned: r.scanned,
+    truncated: r.truncated,
+    took_ms: round(performance.now() - t0),
+  };
+});
+
+// --- scripts, batches, schedules -------------------------------------------------
+// Group 7 of the plan to replace OneCommander offline (scripts.mjs). Behind
+// the token, like every route: until the API answered only its owner, this
+// would have let any program on the machine run anything.
+const scriptRunner = new ScriptRunner({ root: ROOT });
+
+const savedScripts = () => (Array.isArray(getSetting(db, 'scripts', [])) ? getSetting(db, 'scripts', []) : []);
+const savedSchedules = () => (Array.isArray(getSetting(db, 'schedules', [])) ? getSetting(db, 'schedules', []) : []);
+
+function publicRun(r) {
+  return r && {
+    id: r.id,
+    label: r.label,
+    source: r.source,
+    started: r.started,
+    ended: r.ended,
+    status: r.status,
+    total: r.total,
+    done: r.results.length,
+    results: r.results.map((x) => ({ rel: x.rel, code: x.code, out: x.out, err: x.err, ms: x.ms, timed_out: x.timedOut, cut: x.cut })),
+  };
+}
+
+route('GET', '/api/scripts', async () => ({
+  scripts: savedScripts(),
+  schedules: savedSchedules(),
+  runs: scriptRunner.runs.map((r) => ({ ...publicRun(r), results: undefined })),
+  placeholders: Object.fromEntries(Object.entries(PLACEHOLDERS).map(([k, v]) => [k, v.says])),
+  busy: scriptRunner.busy,
+}));
+
+route('POST', '/api/scripts', async (q, req) => {
+  const body = await readBody(req);
+  const name = String(body.name || '').trim();
+  if (!name) throw Object.assign(new Error('a script needs a name'), { status: 400 });
+  expandTemplate(body.command); // refuses an empty command or an unknown {placeholder}
+  const list = savedScripts();
+  const id = body.id && list.some((s) => s.id === body.id) ? body.id : randomUUID();
+  const next = [...list.filter((s) => s.id !== id), { id, name, command: String(body.command) }].sort((a, b) => a.name.localeCompare(b.name));
+  setSetting(db, 'scripts', next);
+  return { scripts: next, id };
+});
+
+route('DELETE', '/api/scripts/:id', async (q) => {
+  const next = savedScripts().filter((s) => s.id !== q.id);
+  setSetting(db, 'scripts', next);
+  // A schedule of a script that is gone has nothing to run.
+  setSetting(db, 'schedules', savedSchedules().filter((s) => s.script_id !== q.id));
+  return { scripts: next };
+});
+
+route('POST', '/api/scripts/run', async (q, req) => {
+  const body = await readBody(req);
+  const script = body.script_id ? savedScripts().find((s) => s.id === body.script_id) : null;
+  if (body.script_id && !script) throw Object.assign(new Error('no such script'), { status: 404 });
+  const template = script ? script.command : String(body.command || '');
+  const paths = Array.isArray(body.paths) ? body.paths.map(safe) : [];
+  for (const p of paths) {
+    if (!(await fsp.stat(p).catch(() => null))) throw Object.assign(new Error(`${rel(p)} is not there`), { status: 400 });
+  }
+  const cwd = body.folder ? safe(body.folder) : null;
+  const run = scriptRunner.start({ template, paths, cwd, label: script?.name || null, source: 'manual' });
+  return publicRun(run);
+});
+
+route('GET', '/api/scripts/runs/:id', async (q) => {
+  const r = scriptRunner.get(q.id);
+  if (!r) throw Object.assign(new Error('no such run (only the last 20 are kept, while Sift runs)'), { status: 404 });
+  return publicRun(r);
+});
+
+route('POST', '/api/scripts/stop', async () => ({ stopped: scriptRunner.stop() }));
+
+route('POST', '/api/schedules', async (q, req) => {
+  const body = await readBody(req);
+  const script = savedScripts().find((s) => s.id === body.script_id);
+  if (!script) throw Object.assign(new Error('choose a saved script to schedule'), { status: 400 });
+  const when = checkSchedule(body);
+  if (!when.ok) throw Object.assign(new Error(when.error), { status: 400 });
+  // Run once in a folder: only {dir} means anything there.
+  const { used } = expandTemplate(script.command);
+  if (used.some((k) => k !== 'dir')) throw Object.assign(new Error(`a scheduled script runs once in its folder, so it can use {dir} only; "${script.name}" uses ${used.map((k) => `{${k}}`).join(' ')}`), { status: 400 });
+  const folder = safe(body.folder || '/');
+  const list = savedSchedules();
+  const id = body.id && list.some((s) => s.id === body.id) ? body.id : randomUUID();
+  const old = list.find((s) => s.id === id);
+  const entry = { id, script_id: script.id, folder: rel(folder), every_minutes: when.every_minutes, daily_at: when.daily_at, enabled: body.enabled !== false, last_run: old?.last_run ?? null, last_status: old?.last_status ?? null };
+  setSetting(db, 'schedules', [...list.filter((s) => s.id !== id), entry]);
+  return { schedules: savedSchedules() };
+});
+
+route('DELETE', '/api/schedules/:id', async (q) => {
+  setSetting(db, 'schedules', savedSchedules().filter((s) => s.id !== q.id));
+  return { schedules: savedSchedules() };
+});
+
+// Twice a minute, while Sift runs: a schedule that is due runs, when no other
+// batch is running; one that waited runs at the next look. Nothing runs while
+// Sift is not running, and the page says so.
+let scheduleTimer = null;
+const scheduleRuns = new Map(); // schedule id -> run id
+function scheduleTick(now = Date.now()) {
+  const list = savedSchedules();
+  let changed = false;
+  for (const s of list) {
+    const runId = scheduleRuns.get(s.id);
+    const done = runId && scriptRunner.get(runId);
+    if (done && done.status !== 'running') {
+      s.last_status = done.status;
+      scheduleRuns.delete(s.id);
+      changed = true;
+    }
+    if (!s.enabled || scriptRunner.busy || scheduleRuns.has(s.id)) continue;
+    if (now < nextDue(s, s.last_run, now)) continue;
+    const script = savedScripts().find((x) => x.id === s.script_id);
+    if (!script) continue;
+    try {
+      const run = scriptRunner.start({ template: script.command, cwd: safe(s.folder), label: `${script.name} (scheduled)`, source: 'schedule' });
+      scheduleRuns.set(s.id, run.id);
+      s.last_run = now;
+      s.last_status = 'running';
+    } catch (e) {
+      s.last_run = now;
+      s.last_status = `not run: ${e.message}`;
+    }
+    changed = true;
+  }
+  if (changed) setSetting(db, 'schedules', list);
+}
+function startScheduler() {
+  if (scheduleTimer) return;
+  scheduleTimer = setInterval(() => {
+    try {
+      scheduleTick();
+    } catch (e) {
+      pushLog(`schedules: ${e.message}`);
+    }
+  }, 30_000);
+  scheduleTimer.unref?.();
+}
+function stopScheduler() {
+  clearInterval(scheduleTimer);
+  scheduleTimer = null;
+  scriptRunner.stop();
+}
+
 // --- duplicate in place ------------------------------------------------------
 // A copy beside each original, named "name (2).ext", then (3) and on: the
 // first name that is free. Undone like a copy; nothing is ever replaced.
@@ -1540,6 +1812,27 @@ export async function startServer() {
       const refused = guard(req, url.pathname);
       if (refused) return json(res, refused.status, { error: refused.error });
       if (!ready) return json(res, 503, { error: 'Sift is still starting' });
+      // The token (auth.mjs). The link Sift prints carries it once; it is
+      // swapped for a cookie and taken out of the address. Without it the
+      // page says how to get in, and the API answers nothing.
+      const isPage = url.pathname === '/' || url.pathname === '/index.html';
+      if (isPage && url.searchParams.has('token')) {
+        if (sameToken(url.searchParams.get('token'), AUTH.token)) {
+          res.writeHead(302, { location: '/', 'set-cookie': tokenCookie(AUTH.token, boundPort), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+          return res.end();
+        }
+        res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+        return res.end(signInPage({ wrong: true, tokenFile: AUTH.from }));
+      }
+      if (!hasToken(req, AUTH.token, boundPort)) {
+        if (url.pathname.startsWith('/api/')) {
+          return json(res, 401, { error: 'Sift answers only whoever started it: open the link it printed, or send its token in the X-Sift-Token header' });
+        }
+        if (isPage) {
+          res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+          return res.end(signInPage({ tokenFile: AUTH.from }));
+        }
+      }
       if (url.pathname.startsWith('/api/')) {
         let matched = null;
         for (const r of routes) {
@@ -1577,6 +1870,10 @@ export async function startServer() {
     }
   });
   server.keepAliveTimeout = 65_000;
+  // One Sift to a data folder: a second is refused before it touches anything.
+  const releaseLock = takeLock(DATA, { port: PORT });
+  process.once('exit', releaseLock);
+  let boundPort = PORT;
   // The port is taken before anything is touched. A second Sift pointed at the
   // same data used to get as far as marking the first one's running operations
   // "interrupted by restart" before it found the port in use and died.
@@ -1584,14 +1881,21 @@ export async function startServer() {
     server.once('error', reject);
     server.listen(PORT, HOST, () => {
       server.off('error', reject);
+      boundPort = server.address().port;
+      // The lock says the port it is on, now that it is known.
+      takeLock(DATA, { port: boundPort });
       resolve();
     });
+  }).catch((e) => {
+    releaseLock();
+    throw e;
   });
   try {
     await ensureWorkspace();
     await ops.init();
     watcher.start();
     startTagSync();
+    startScheduler();
   } catch (e) {
     server.close();
     throw e;
@@ -1604,6 +1908,7 @@ export async function startServer() {
   // up as a test run that passes and then never exits.
   server.shutdown = async () => {
     term.kill();
+    stopScheduler();
     try {
       watcher.stopAll();
     } catch {
@@ -1618,7 +1923,9 @@ export async function startServer() {
       /* never started */
     }
     await new Promise((resolve) => server.close(resolve));
+    releaseLock();
   };
+  server.token = AUTH.token;
   return server;
 }
 
@@ -1708,8 +2015,10 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
     .then((s) => {
       const shown = HOST === '127.0.0.1' ? 'localhost' : HOST.includes(':') ? `[${HOST}]` : HOST;
       console.log(`Sift ${pkg.version} listening on http://${shown}:${s.address().port}`);
+      console.log(`  open:  http://${shown}:${s.address().port}/?token=${AUTH.token}`);
+      console.log(`         (the token is also in ${AUTH.from}; only someone who has it can use Sift)`);
       if (isExposed(HOST)) {
-        console.log(`  HOST=${HOST}: other machines can reach this port, and the API has no password.`);
+        console.log(`  HOST=${HOST}: other machines can reach this port. Only someone with the token can use the API.`);
         console.log('  It answers only to the names in SIFT_ALLOWED_HOSTS. See docs/OPERATING.md.');
       }
       console.log(`  root:  ${ROOT}`);
@@ -1734,6 +2043,8 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
       if (e?.code === 'EADDRINUSE') {
         console.error(`Port ${PORT} is in use on ${HOST}. Is Sift already running? Nothing was started or changed.`);
         console.error('Set PORT to use another port. Two Sifts on one data folder are not supported: docs/OPERATING.md.');
+      } else if (e?.code === 'SIFT_LOCKED') {
+        console.error(`${e.message[0].toUpperCase()}${e.message.slice(1)} Nothing was started or changed.`);
       } else {
         console.error('failed to start:', e);
       }
@@ -1741,4 +2052,4 @@ if (process.argv[1] && process.argv[1].endsWith('index.mjs')) {
     });
 }
 
-export { ops, db, scanPool, searchPool };
+export { ops, db, scanPool, searchPool, scheduleTick, scriptRunner };

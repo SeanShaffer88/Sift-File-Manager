@@ -26,6 +26,10 @@ const COMMANDS = [
   { id: 'layout-dual', label: 'Layout: dual pane', keys: 'Ctrl 3', icon: 'panes' },
   { id: 'toggle-tree', label: 'Toggle folder tree', keys: 'Ctrl B', icon: 'tree' },
   { id: 'search-folder', label: 'Filter this folder', keys: 'Ctrl F', icon: 'filter' },
+  { id: 'compare-folders', label: 'Compare and sync folders…', keys: '', icon: 'panes' },
+  { id: 'system-info', label: 'System and drives', keys: '', icon: 'cpu' },
+  { id: 'scripts', label: 'Scripts, batches and schedules…', keys: '', icon: 'code' },
+  { id: 'disk-cleanup', label: 'Disk cleanup…', keys: '', icon: 'trash' },
   { id: 'search-all', label: 'Search all indexed files', keys: 'Ctrl Shift F', icon: 'search' },
   { id: 'pin-folder', label: 'Pin / unpin current folder', keys: '', icon: 'pin' },
   { id: 'open-queue', label: 'Operation queue', keys: 'Ctrl J', icon: 'queue' },
@@ -306,6 +310,20 @@ class App {
         s.toggleTree();
         this.applyLayoutClasses();
         break;
+      case 'scripts':
+        this.scriptsDialog(this.selectedPaths());
+        break;
+      case 'system-info':
+        this.systemDialog();
+        break;
+      case 'disk-cleanup':
+        this.cleanupDialog();
+        break;
+      case 'compare-folders': {
+        const right = s.layout === 'dual' && s.rightPane?.rel ? s.rightPane.rel : null;
+        this.compareFoldersDialog(tab?.rel || '/', right);
+        break;
+      }
       case 'search-folder':
         this.openSearch('folder');
         break;
@@ -681,6 +699,435 @@ class App {
   }
 
   // ------------------------------------------------------------- operations
+  /**
+   * Two folders side by side: what is only on one side, what differs, and a
+   * sync that is shown step by step before it runs. Through the queue, so
+   * the whole sync can be undone; nothing is overwritten or deleted, only
+   * sent to the recycle area first.
+   */
+  compareFoldersDialog(left, right) {
+    const relOf = (p) => {
+      if (!p) return '';
+      const root = this.shell.activeTab()?.listing?.breadcrumbs?.[0]?.path;
+      return root && p.startsWith(root) ? `/${p.slice(root.length).replace(/^[\\/]+/, '').split(/[\\/]/).join('/')}`.replace(/\/$/, '') || '/' : p;
+    };
+    const STATUS = { left: ['Only left', 'var(--accent)'], right: ['Only right', 'var(--accent-2)'], different: ['Different', 'var(--warn)'], type: ['File vs folder', 'var(--danger)'], same: ['Same', 'var(--text-3)'] };
+    const body = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>Left folder</label><input class="input" id="cf-l" value="${escapeHtml(relOf(left))}" spellcheck="false" /></div>
+        <div class="field"><label>Right folder</label><input class="input" id="cf-r" value="${escapeHtml(relOf(right) || '')}" placeholder="/Clients/Acme backup" spellcheck="false" /></div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:4px 0 8px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cf-hash" /> Compare contents (slower: reads every file of the same size)</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cf-same" /> Show what is the same</label>
+        <button class="btn small" id="cf-go">Compare</button>
+        <span class="hint" id="cf-sum" aria-live="polite"></span>
+      </div>
+      <div id="cf-rows" class="mono" style="font-size:11.5px;max-height:44vh;overflow:auto;border:1px solid var(--stroke-soft);border-radius:8px"></div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px">
+        <label>Sync <select class="input" id="cf-dir" style="display:inline-block;width:auto">
+          <option value="to-right">left → right (the right becomes like the left)</option>
+          <option value="to-left">right → left (the left becomes like the right)</option>
+          <option value="both">both ways (each gets what it lacks; the newer wins)</option></select></label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cf-extra" /> Send what is only on the other side to the recycle area</label>
+      </div>
+      <div id="cf-plan" class="hint" style="margin-top:8px"></div>`;
+    let cmp = null;
+    const sheet = this.sheet({
+      title: 'Compare and sync folders',
+      body,
+      wide: true,
+      foot: [
+        { label: 'Show the steps', keepOpen: true, action: (h) => plan(h) },
+        { spacer: true },
+        { label: 'Close', ghost: true },
+        { label: 'Sync', primary: true, keepOpen: true, action: (h) => run(h) },
+      ],
+    });
+    const args = (h) => ({ left: h.querySelector('#cf-l').value.trim(), right: h.querySelector('#cf-r').value.trim(), content: h.querySelector('#cf-hash').checked ? 'hash' : 'quick' });
+    const ticked = (h) => [...h.querySelectorAll('.cf-tick:checked')].map((x) => x.dataset.rel);
+    const paint = (h) => {
+      const host = h.querySelector('#cf-rows');
+      if (!cmp) return;
+      const showSame = h.querySelector('#cf-same').checked;
+      const rows = cmp.rows.filter((r) => showSame || r.status !== 'same');
+      const side = (e) => (e ? (e.dir ? 'folder' : `${fmtSize(e.size)} · ${fmtDate(e.mtime)}`) : '—');
+      host.innerHTML = rows.length
+        ? rows
+            .map((r) => {
+              const [label, color] = STATUS[r.status];
+              const can = r.status !== 'same' && r.status !== 'type';
+              return `<div style="display:grid;grid-template-columns:22px 1fr 110px 190px 190px;gap:8px;padding:3px 8px;border-bottom:1px solid var(--stroke-soft);align-items:center">
+                <input type="checkbox" class="cf-tick" data-rel="${escapeHtml(r.rel)}" ${can ? 'checked' : 'disabled'} aria-label="Include ${escapeHtml(r.rel)}" />
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(r.rel)}">${escapeHtml(r.rel)}</span>
+                <span style="color:${color}">${label}${r.newer ? ` · ${r.newer} newer` : ''}</span>
+                <span class="hint">${side(r.left)}</span><span class="hint">${side(r.right)}</span></div>`;
+            })
+            .join('')
+        : `<div class="hint" style="padding:12px">${cmp.counts.same ? 'The two folders agree.' : 'Both folders are empty.'}</div>`;
+    };
+    const compare = async (h) => {
+      const sum = h.querySelector('#cf-sum');
+      sum.textContent = 'comparing…';
+      h.querySelector('#cf-plan').textContent = '';
+      try {
+        cmp = await this.api('/api/compare-folders', { method: 'POST', body: args(h) });
+        const c = cmp.counts;
+        sum.textContent = `${c.left} only left · ${c.right} only right · ${c.different} different · ${c.type} file vs folder · ${c.same} the same · ${cmp.took_ms} ms${cmp.truncated ? ' · stopped at 50,000 entries' : ''}${cmp.rows_cut ? ' · first 10,000 rows shown' : ''}`;
+      } catch (e) {
+        cmp = null;
+        sum.textContent = e.message;
+        h.querySelector('#cf-rows').innerHTML = '';
+        return;
+      }
+      paint(h);
+    };
+    const planBody = (h) => ({ ...args(h), direction: h.querySelector('#cf-dir').value, remove_extra: h.querySelector('#cf-extra').checked, only: ticked(h) });
+    const plan = async (h) => {
+      if (!cmp) return compare(h);
+      const out = h.querySelector('#cf-plan');
+      try {
+        const p = await this.api('/api/sync/plan', { method: 'POST', body: planBody(h) });
+        const verb = { copy: 'copy', replace: 'replace (the old one to the recycle area first)', recycle: 'to the recycle area' };
+        out.innerHTML = p.steps.length
+          ? `<b>${p.steps.length} step(s):</b><div class="mono" style="max-height:120px;overflow:auto">${p.steps.map((st) => `<div>${escapeHtml(st.rel)} — ${escapeHtml(verb[st.action])}${st.action === 'recycle' ? ` (${st.from})` : `, ${st.from} → ${st.to}`}</div>`).join('')}</div>${p.skipped.length ? `<div>${p.skipped.length} left alone: ${escapeHtml(p.skipped.slice(0, 3).map((x) => `${x.rel} (${x.reason})`).join('; '))}${p.skipped.length > 3 ? '…' : ''}</div>` : ''}`
+          : 'Nothing to do with what is ticked.';
+      } catch (e) {
+        out.textContent = e.message;
+      }
+    };
+    const run = async (h) => {
+      if (!cmp) return compare(h);
+      const body = planBody(h);
+      const p = await this.api('/api/sync/plan', { method: 'POST', body }).catch((e) => ({ error: e.message }));
+      if (p.error) return this.toast('err', 'Not synced', p.error);
+      if (!p.steps.length) return this.toast('info', 'Nothing to do', 'The folders already agree, as far as what is ticked goes.');
+      const recycled = p.steps.filter((st) => st.action !== 'copy').length;
+      const ok = await this.confirmSheet({
+        title: `Sync ${p.steps.length} item(s)?`,
+        details: p.steps.map((st) => `${st.action === 'recycle' ? '→ recycle' : st.action}  ${st.rel}`),
+        note: `${recycled ? `${recycled} file(s) on the target side go to the recycle area first. ` : ''}The whole sync can be undone from Ctrl+Z.`,
+        confirm: 'Sync',
+      });
+      if (!ok) return this.compareFoldersDialog(body.left, body.right);
+      try {
+        const r = await this.api('/api/sync', { method: 'POST', body });
+        if (!r.accepted) return this.toast('info', 'Nothing to do', r.note || '');
+        if (r.op.status !== 'done') return this.toast('err', 'Sync stopped', r.op.error || 'it did not finish');
+        this.toast('ok', `Synced ${r.steps} item(s)`, 'Undo from Ctrl+Z.');
+        this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+      } catch (e) {
+        this.toast('err', 'Not synced', e.message);
+      }
+    };
+    sheet.querySelector('#cf-go').addEventListener('click', () => compare(sheet));
+    sheet.querySelector('#cf-same').addEventListener('change', () => paint(sheet));
+    if (right) compare(sheet);
+    else sheet.querySelector('#cf-r').focus();
+  }
+
+  /**
+   * Encrypt into a new file with a password (AES-256-GCM), or decrypt one.
+   * The original is left as it is; the password goes in the request's body
+   * and is kept nowhere.
+   */
+  cryptDialog(path, mode) {
+    const name = path.split(/[\\/]/).pop();
+    const enc = mode === 'encrypt';
+    const out = enc ? `${name}.enc` : name.replace(/\.enc$/i, '') || `${name}.decrypted`;
+    const body = `
+      <div class="hint" style="margin-bottom:10px">${
+        enc
+          ? `A new file, <b>${escapeHtml(out)}</b>, is made beside it, encrypted with AES-256. ${escapeHtml(name)} itself is left as it is: remove it yourself once you have checked the new one opens. <b>Without the password, nothing can open it again</b> — not Sift, not anyone.`
+          : `A new file is made beside it. A wrong password, or a damaged file, leaves nothing.`
+      }</div>
+      <div class="field"><label>Password${enc ? ' (at least 8 characters)' : ''}</label><input class="input" type="password" id="cr-pw" autocomplete="${enc ? 'new-password' : 'current-password'}" /></div>
+      ${enc ? '<div class="field"><label>The same password again</label><input class="input" type="password" id="cr-pw2" autocomplete="new-password" /></div>' : ''}
+      <div class="field"><label>Name of the new file</label><input class="input" id="cr-name" value="${escapeHtml(out)}" spellcheck="false" /></div>
+      <div id="cr-msg" class="hint" style="color:var(--danger)" aria-live="polite"></div>`;
+    const sheet = this.sheet({
+      title: `${enc ? 'Encrypt' : 'Decrypt'} ${name}`,
+      body,
+      foot: [
+        { spacer: true },
+        { label: 'Cancel', ghost: true },
+        {
+          label: enc ? 'Encrypt' : 'Decrypt',
+          primary: true,
+          keepOpen: true,
+          action: async (h) => {
+            const pw = h.querySelector('#cr-pw').value;
+            const msg = h.querySelector('#cr-msg');
+            if (enc && pw.length < 8) return (msg.textContent = 'The password needs at least 8 characters.');
+            if (enc && pw !== h.querySelector('#cr-pw2').value) return (msg.textContent = 'The two passwords are not the same.');
+            msg.textContent = enc ? 'Encrypting…' : 'Decrypting…';
+            msg.style.color = 'var(--text-3)';
+            try {
+              const r = await this.api(`/api/${mode}`, { method: 'POST', body: { path, password: pw, name: h.querySelector('#cr-name').value } });
+              h.querySelectorAll('input[type=password]').forEach((i) => (i.value = ''));
+              if (r.op.status !== 'done') {
+                msg.style.color = 'var(--danger)';
+                msg.textContent = r.op.error || 'It did not finish.';
+                return;
+              }
+              this.closeOverlay();
+              this.toast('ok', enc ? 'Encrypted' : 'Decrypted', `${r.made[0]} — undo from Ctrl+Z.`);
+              await this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+              this.shell.revealName?.(r.made[0].split('/').pop());
+            } catch (e) {
+              msg.style.color = 'var(--danger)';
+              msg.textContent = e.message;
+            }
+          },
+        },
+      ],
+    });
+    sheet.querySelector('#cr-pw').focus();
+  }
+
+  /**
+   * A command over the selection, or once in this folder; scripts saved by
+   * name; and schedules. A file's name reaches the command as a quoted
+   * variable, never as text the shell reads.
+   */
+  async scriptsDialog(paths = []) {
+    const tab = this.shell.activeTab();
+    const here = tab?.rel || '/';
+    let data;
+    try {
+      data = await this.api('/api/scripts');
+    } catch (e) {
+      return this.toast('err', 'Scripts', e.message);
+    }
+    const names = paths.map((p) => p.split(/[\\/]/).pop());
+    const ph = Object.entries(data.placeholders).map(([k, v]) => `<code>{${k}}</code> ${escapeHtml(v)}`).join(' · ');
+    const when = (s) => (s.every_minutes ? `every ${s.every_minutes} min` : `daily at ${s.daily_at}`);
+    const body = `
+      <div class="field"><label>Command — run by this machine's shell, as you</label>
+        <input class="input" id="sc-cmd" spellcheck="false" style="font-family:var(--mono)" placeholder='e.g.  copy {path} "{dir}\\backup"' /></div>
+      <div class="hint" style="margin:-4px 0 8px;font-size:11.5px">${ph}. Each becomes a quoted variable, so no file name can become part of the command.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        ${paths.length ? `<button class="btn small primary" id="sc-run-sel">Run on ${paths.length === 1 ? escapeHtml(names[0]) : `the ${paths.length} selected`}</button>` : ''}
+        <button class="btn small" id="sc-run-here">Run once in ${escapeHtml(here)}</button>
+        <button class="btn small ghost" id="sc-save">Save as a script…</button>
+        <span class="hint" id="sc-msg" aria-live="polite"></span>
+      </div>
+      <div class="pv-section">Saved scripts</div>
+      <div id="sc-list" style="margin-bottom:12px">${
+        data.scripts.length
+          ? data.scripts.map((s) => `<div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:3px 0">
+              <div><b>${escapeHtml(s.name)}</b> <code style="font-size:11px">${escapeHtml(s.command)}</code></div>
+              <div style="display:flex;gap:6px"><button class="btn small ghost" data-use="${s.id}">Use</button><button class="btn small ghost" data-del="${s.id}">Delete</button></div></div>`).join('')
+          : '<div class="hint">None yet. Type a command above and save it.</div>'
+      }</div>
+      <div class="pv-section">Schedules — they run only while Sift is running</div>
+      <div id="sc-sched">${
+        data.schedules.length
+          ? data.schedules.map((s) => {
+              const sc = data.scripts.find((x) => x.id === s.script_id);
+              return `<div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:3px 0">
+                <div><b>${escapeHtml(sc?.name || '?')}</b> in ${escapeHtml(s.folder)}, ${escapeHtml(when(s))}${s.enabled ? '' : ' (off)'}<span class="hint"> · ${s.last_run ? `last ${fmtDate(s.last_run)}: ${escapeHtml(s.last_status || '')}` : 'not run yet'}</span></div>
+                <button class="btn small ghost" data-unsched="${s.id}">Remove</button></div>`;
+            }).join('')
+          : '<div class="hint">None.</div>'
+      }</div>
+      ${data.scripts.length
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+            <select class="input" id="sc-s-script" style="width:auto">${data.scripts.map((s) => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select>
+            <span>in ${escapeHtml(here)},</span>
+            <select class="input" id="sc-s-kind" style="width:auto"><option value="every">every</option><option value="daily">daily at</option></select>
+            <input class="input" id="sc-s-val" style="width:90px" value="60" aria-label="Minutes, or a time like 07:30" />
+            <span class="hint" id="sc-s-unit">minutes</span>
+            <button class="btn small" id="sc-s-add">Schedule it</button></div>`
+        : ''}
+      <div class="pv-section" style="margin-top:12px">Output</div>
+      <div id="sc-out" class="mono" style="font-size:11.5px;max-height:30vh;overflow:auto;white-space:pre-wrap;background:var(--surf-1);border:1px solid var(--stroke-soft);border-radius:8px;padding:8px">${data.busy ? 'A batch is running.' : 'Nothing run yet.'}</div>`;
+    const sheet = this.sheet({
+      title: 'Scripts and batches',
+      sub: 'Commands run on this machine, in folders inside the root, one batch at a time, five minutes at most for each file.',
+      body,
+      wide: true,
+      foot: [{ label: 'Stop the batch', danger: true, keepOpen: true, action: () => this.api('/api/scripts/stop', { method: 'POST', body: {} }) }, { spacer: true }, { label: 'Close', primary: true }],
+    });
+    const msg = sheet.querySelector('#sc-msg');
+    const cmd = sheet.querySelector('#sc-cmd');
+    const show = async (run) => {
+      const out = sheet.querySelector('#sc-out');
+      for (;;) {
+        if (!sheet.isConnected) return;
+        out.textContent = `${run.label} — ${run.status}, ${run.done} of ${run.total}\n\n${run.results
+          .map((r) => `${r.rel ? `▸ ${r.rel}` : '▸ in the folder'}  (exit ${r.code}${r.timed_out ? ', stopped after five minutes' : ''}, ${r.ms} ms)\n${r.out}${r.err ? `\n${r.err}` : ''}${r.cut ? '\n… (more output was cut)' : ''}`)
+          .join('\n')}`;
+        if (run.status !== 'running') break;
+        await new Promise((res) => setTimeout(res, 400));
+        run = await this.api(`/api/scripts/runs/${run.id}`).catch(() => ({ ...run, status: 'unknown' }));
+      }
+      if (run.status === 'done' || run.status === 'failed') this.shell.navigate(this.shell.activeTab().cwd, { fromTab: true });
+    };
+    const start = async (body) => {
+      msg.textContent = '';
+      try {
+        show(await this.api('/api/scripts/run', { method: 'POST', body }));
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.style.color = 'var(--danger)';
+      }
+    };
+    sheet.querySelector('#sc-run-sel')?.addEventListener('click', () => start({ command: cmd.value, paths }));
+    sheet.querySelector('#sc-run-here').addEventListener('click', () => start({ command: cmd.value, folder: here }));
+    sheet.querySelector('#sc-save').addEventListener('click', async () => {
+      const name = await this.prompt({ title: 'Save the command as a script', label: 'Name', value: '', confirm: 'Save' });
+      if (!name) return this.scriptsDialog(paths);
+      try {
+        await this.api('/api/scripts', { method: 'POST', body: { name, command: cmd.value } });
+        this.toast('ok', 'Script saved', name);
+      } catch (e) {
+        this.toast('err', 'Not saved', e.message);
+      }
+      this.scriptsDialog(paths);
+    });
+    sheet.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => {
+      cmd.value = data.scripts.find((s) => s.id === b.dataset.use)?.command || '';
+      cmd.focus();
+    }));
+    sheet.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      await this.api(`/api/scripts/${b.dataset.del}`, { method: 'DELETE' }).catch((e) => this.toast('err', 'Not deleted', e.message));
+      this.scriptsDialog(paths);
+    }));
+    sheet.querySelectorAll('[data-unsched]').forEach((b) => b.addEventListener('click', async () => {
+      await this.api(`/api/schedules/${b.dataset.unsched}`, { method: 'DELETE' }).catch((e) => this.toast('err', 'Not removed', e.message));
+      this.scriptsDialog(paths);
+    }));
+    const kind = sheet.querySelector('#sc-s-kind');
+    kind?.addEventListener('change', () => {
+      sheet.querySelector('#sc-s-unit').textContent = kind.value === 'every' ? 'minutes' : '';
+      sheet.querySelector('#sc-s-val').value = kind.value === 'every' ? '60' : '07:30';
+    });
+    sheet.querySelector('#sc-s-add')?.addEventListener('click', async () => {
+      const v = sheet.querySelector('#sc-s-val').value.trim();
+      const body = { script_id: sheet.querySelector('#sc-s-script').value, folder: here, ...(kind.value === 'every' ? { every_minutes: Number(v) } : { daily_at: v }) };
+      try {
+        await this.api('/api/schedules', { method: 'POST', body });
+        this.toast('ok', 'Scheduled', 'It runs while Sift is running.');
+        this.scriptsDialog(paths);
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.style.color = 'var(--danger)';
+      }
+    });
+    cmd.focus();
+  }
+
+  /** The machine and its drives, read again every two seconds while open. */
+  async systemDialog() {
+    const bar = (part, whole, warn = 0.9) => {
+      const f = whole > 0 ? Math.max(0, Math.min(1, part / whole)) : 0;
+      return `<div style="height:8px;border-radius:4px;background:var(--surf-3);overflow:hidden"><div style="height:100%;width:${(f * 100).toFixed(1)}%;background:${f >= warn ? 'var(--danger)' : 'var(--accent)'}"></div></div>`;
+    };
+    const hours = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
+    const paint = (h, d) => {
+      const m = d.machine;
+      const used = m.memory.total - m.memory.free;
+      h.querySelector('#sys-body').innerHTML = `
+        <div class="pv-section">This machine</div>
+        <div class="hint" style="margin-bottom:8px">${escapeHtml(m.os)} · ${escapeHtml(m.arch)} · up ${hours(m.uptime_s)} · Node ${escapeHtml(m.node)}</div>
+        <div style="display:grid;grid-template-columns:120px 1fr 170px;gap:8px 12px;align-items:center">
+          <span>Processor</span>${bar(m.cpu.use ?? 0)}<span class="hint">${m.cpu.use == null ? 'measuring…' : `${Math.round(m.cpu.use * 100)}% in use`}</span>
+          <span></span><span class="hint" style="grid-column:2/4">${escapeHtml(m.cpu.model)} · ${m.cpu.count} threads</span>
+          <span>Memory</span>${bar(used, m.memory.total)}<span class="hint">${fmtSize(used)} of ${fmtSize(m.memory.total)}</span>
+          <span>Sift itself</span><span class="hint" style="grid-column:2/4">${fmtSize(m.sift.rss)} in memory · running ${hours(m.sift.uptime_s)}</span>
+        </div>
+        <div class="pv-section" style="margin-top:14px">Drives</div>
+        <div style="display:grid;grid-template-columns:120px 1fr 210px;gap:8px 12px;align-items:center">
+          ${d.drives.map((v) => `<span>${escapeHtml(v.name)}${v.holds_root ? ' <span class="hint">(Sift\'s root)</span>' : ''}</span>${bar(v.total - v.free, v.total)}<span class="hint">${fmtSize(v.free)} free of ${fmtSize(v.total)}</span>`).join('') || '<span class="hint">No drives answered.</span>'}
+        </div>
+        ${d.recycle ? `<div class="hint" style="margin-top:12px">Sift's recycle area holds ${fmtSize(d.recycle.bytes || 0)} in ${(d.recycle.files || 0).toLocaleString()} file(s).</div>` : ''}`;
+    };
+    const win = this.bootstrap?.platform === 'win32' || /win/i.test(navigator.platform || '');
+    const sheet = this.sheet({
+      title: 'System and drives',
+      sub: 'Read from this machine by Sift. Nothing is sent anywhere.',
+      body: '<div id="sys-body"><div class="hint">Reading…</div></div>',
+      wide: true,
+      foot: [
+        ...(win ? [{ label: 'Optimize Drives (Windows)', keepOpen: true, action: () => this.optimizeDrives() }] : []),
+        { label: 'Disk cleanup…', action: () => this.cleanupDialog() },
+        { spacer: true },
+        { label: 'Close', primary: true },
+      ],
+    });
+    const tick = async () => {
+      if (!sheet.isConnected) return;
+      try {
+        paint(sheet, await this.api('/api/system'));
+      } catch (e) {
+        sheet.querySelector('#sys-body').textContent = e.message;
+      }
+      if (sheet.isConnected) setTimeout(tick, 2000);
+    };
+    tick();
+  }
+
+  async optimizeDrives() {
+    try {
+      await this.api('/api/system/optimize-drives', { method: 'POST', body: {} });
+      this.toast('ok', 'Optimize Drives opened', "Windows' own tool. Sift does nothing to a drive itself.");
+    } catch (e) {
+      this.toast('err', 'Not opened', e.message);
+    }
+  }
+
+  /** What could go from Sift's root, ticked by a person, then to the recycle area. */
+  async cleanupDialog() {
+    const KIND = { leftover: 'Left behind by programs', 'empty-folder': 'Empty folders', 'large-old': 'Large, and not changed for a long time' };
+    const sheet = this.sheet({
+      title: 'Disk cleanup',
+      sub: 'Inside the folder Sift manages. Nothing is removed until you choose; what you choose goes to the recycle area and can be undone.',
+      body: `
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+          <label>Large means over <input class="input" id="cl-mb" type="number" min="1" value="100" style="width:80px;display:inline-block" /> MB</label>
+          <label>not changed for <input class="input" id="cl-days" type="number" min="1" value="365" style="width:80px;display:inline-block" /> days</label>
+          <button class="btn small" id="cl-go">Look again</button>
+          <span class="hint" id="cl-sum" aria-live="polite"></span>
+        </div>
+        <div id="cl-list" style="max-height:50vh;overflow:auto"></div>`,
+      wide: true,
+      foot: [{ spacer: true }, { label: 'Close', ghost: true }, { label: 'Send the ticked to the recycle area', primary: true, keepOpen: true, action: (h) => send(h) }],
+    });
+    let found = [];
+    const look = async () => {
+      const sum = sheet.querySelector('#cl-sum');
+      sum.textContent = 'looking…';
+      try {
+        const r = await this.api(`/api/cleanup?large_mb=${encodeURIComponent(sheet.querySelector('#cl-mb').value)}&older_days=${encodeURIComponent(sheet.querySelector('#cl-days').value)}`);
+        found = r.items;
+        const bytes = found.reduce((a, i) => a + (i.size || 0), 0);
+        sum.textContent = `${found.length} found, ${fmtSize(bytes)} · ${r.scanned.toLocaleString()} looked at in ${r.took_ms} ms${r.truncated ? ' · stopped early' : ''}`;
+      } catch (e) {
+        sum.textContent = e.message;
+        found = [];
+      }
+      const groups = Object.keys(KIND).map((k) => [k, found.filter((i) => i.kind === k)]).filter(([, l]) => l.length);
+      sheet.querySelector('#cl-list').innerHTML = groups.length
+        ? groups
+            .map(([k, list]) => `<div class="pv-section">${KIND[k]} (${list.length})</div>${list
+              .map((i) => `<label style="display:grid;grid-template-columns:22px 1fr 90px;gap:8px;padding:3px 4px;align-items:center;font-size:12px">
+                <input type="checkbox" class="cl-tick" data-rel="${escapeHtml(i.rel)}" ${k === 'large-old' ? '' : 'checked'} />
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(i.why)}">${escapeHtml(i.rel)} <span class="hint">— ${escapeHtml(i.why)}</span></span>
+                <span class="hint" style="text-align:right">${i.size ? fmtSize(i.size) : ''}</span></label>`)
+              .join('')}`)
+            .join('')
+        : '<div class="hint" style="padding:12px">Nothing to clear.</div>';
+    };
+    const send = async (h) => {
+      const paths = [...h.querySelectorAll('.cl-tick:checked')].map((x) => x.dataset.rel);
+      if (!paths.length) return this.toast('info', 'Nothing ticked', 'Tick what should go first.');
+      await this.deletePaths(paths);
+    };
+    sheet.querySelector('#cl-go').addEventListener('click', look);
+    look();
+  }
+
   /** SHA-256 at once, the others on asking, and a pasted sum checked. */
   checksumDialog(path) {
     const name = path.split(/[\\/]/).pop();
@@ -2046,6 +2493,16 @@ class App {
       const idx = items.push({ kind: 'path', rel: r.path, is_dir: r.is_dir, label: r.path, hint: r.is_dir ? 'folder' : 'file' }) - 1;
       groupsHtml.push(`<div class="pal-item${idx === 0 ? ' active' : ''}" data-idx="${idx}"><span style="color:var(--accent)">${r.is_dir ? icons.folder : icons.file}</span><div class="pi-main"><div class="pi-label">Open ${escapeHtml(r.path)}</div><div class="pi-hint">${r.is_dir ? 'folder' : 'file'}</div></div></div>`);
     }
+    // The server knows a few commands; the page knows them all. Every word
+    // typed must be in the label, so "sync folders" finds "Compare and sync
+    // folders…".
+    const words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const local = words.length
+      ? COMMANDS.filter((c) => words.every((w) => c.label.toLowerCase().includes(w))).map((c) => ({ id: c.id, label: c.label, hint: c.keys, icon: c.icon }))
+      : [];
+    const actions = [...(r.actions || [])];
+    for (const c of local) if (!actions.some((a) => a.id === c.id)) actions.push(c);
+    r = { ...r, actions: actions.slice(0, 8) };
     if (r.actions?.length) {
       groupsHtml.push(`<div class="pal-group">Commands</div>`);
       for (const a of r.actions) {
@@ -2171,6 +2628,7 @@ class App {
     const items = [
       { label: row.dir ? 'Open' : 'Preview', icon: row.dir ? 'folderOpen' : 'eye', run: () => (row.dir ? (side === 'right' ? this.shell.navigateRight(path) : this.shell.navigate(path)) : this.openFile(path)) },
       ...(row.dir ? [{ label: 'Open in new tab', icon: 'plus', run: () => this.shell.newTab(path) }] : []),
+      ...(row.dir ? [{ label: 'Compare and sync with…', icon: 'panes', run: () => this.compareFoldersDialog(path, this.shell.layout === 'dual' && this.shell.rightPane?.rel ? this.shell.rightPane.rel : null) }] : []),
       ...(row.dir
         ? [
             {
@@ -2239,9 +2697,13 @@ class App {
       { label: 'Copy path', icon: 'copy', run: () => this.copyText(path) },
       { label: paths.length > 1 ? `Duplicate ${paths.length} items` : 'Duplicate', icon: 'copy', keys: 'Ctrl D', run: () => this.duplicatePaths(paths) },
       { label: 'Dates and read-only…', icon: 'clock', run: () => this.attrsDialog(paths) },
+      { label: paths.length > 1 ? `Run a command on ${paths.length} items…` : 'Run a command on it…', icon: 'code', run: () => this.scriptsDialog(paths) },
       ...(!row.dir && paths.length === 1
         ? [
             { label: 'Checksums…', icon: 'shield', run: () => this.checksumDialog(path) },
+            /\.enc$/i.test(row.name)
+              ? { label: 'Decrypt…', icon: 'lock', run: () => this.cryptDialog(path, 'decrypt') }
+              : { label: 'Encrypt with a password…', icon: 'lock', run: () => this.cryptDialog(path, 'encrypt') },
             /\.\d{3,}$/.test(row.name)
               ? { label: 'Join the parts', icon: 'archive', run: () => this.joinParts(path) }
               : { label: 'Split into parts…', icon: 'archive', run: () => this.splitDialog(path, row) },
@@ -2543,7 +3005,9 @@ class App {
         if (f.keepOpen) await f.action?.(sheet);
         else {
           const r = await f.action?.(sheet);
-          if (r !== false) this.closeOverlay();
+          // Only this sheet: an action that opened another (Disk cleanup…
+          // from System and drives) must not have it closed under it.
+          if (r !== false && this.overlay === ov) this.closeOverlay();
         }
       });
       footEl?.appendChild(b);

@@ -160,28 +160,65 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
      break, a blank line, a header with each name, or nothing between them.
      A file of bytes is refused: that is what Join is for.
    - Each is an operation with undo that removes what it made.
-3. *Folder compare and sync.* Two folders side by side: only in one, only
-   in the other, different, the same. Sync copies what is chosen, one way or
-   both. What it would remove goes to the recycle area, and nothing is
-   overwritten without a copy. Every step is shown first, as the rules do.
-4. *Encryption.* A file encrypted with a password into a new file
-   (AES-256-GCM, with the key from scrypt, both in Node itself), and
-   decrypted the same way. The original stays until a person removes it. A
-   wrong password says so and writes nothing.
-5. *System and drives.* The machine's processor, memory and drives, and each
-   drive's free space, from Node's own `os` and `statfs`; live use of
-   processor and memory. Disk cleanup that finds what can go (temporary
-   files, the recycle area, large old files) and sends it to the recycle
-   area after showing it. Defragmenting is the system's own job: Sift opens
-   Windows' *Optimize Drives* and does not do it itself.
+3. *Folder compare and sync.* **Built, on a branch, not released.**
+   - *Compare and sync folders…*, from the palette (the two panes of dual
+     pane) or a folder's menu: only left, only right, different (and which
+     side is newer), a file against a folder, and the same if asked; by size
+     and date, or by contents.
+   - Sync one way or both, with each row ticked or not; both ways, the newer
+     wins, and two that differ with neither newer are left to a person.
+   - A file that would be replaced, and what is only on the target when
+     asked, go to the recycle area first; nothing is overwritten or deleted.
+     The steps are shown before anything runs, and the whole sync is one
+     operation with undo.
+   - A file against a folder is never synced, nor what is in that folder;
+     two folders inside each other are refused.
+4. *Encryption.* **Built, on a branch, not released.**
+   - *Encrypt with a password…* makes `name.ext.enc` beside the file
+     (AES-256-GCM, the key from scrypt at 32 MB of memory a guess, both in
+     Node itself); *Decrypt…* makes a new file again. The original stays
+     until a person removes it.
+   - A wrong password, or one changed byte anywhere in the file or its
+     header, is said and keeps nothing: the result is written under a
+     temporary name and kept only when GCM's check passes.
+   - The password is in the request's body only. It is not in the
+     operation's record, the history, the live list or the database, and a
+     test reads all four for it.
+5. *System and drives.* **Built, on a branch, not released.**
+   - *System and drives* (palette): the processor and its use, memory, how
+     long the machine has been up, what Sift itself takes, and every drive
+     with its free space, read again every two seconds while open, from
+     Node's own `os` and `statfs`.
+   - *Disk cleanup…*: what programs leave behind (`.tmp`, Office and
+     LibreOffice lock files, `Thumbs.db`, `.DS_Store`, unfinished
+     downloads), empty folders, and large files not changed for a long time,
+     with the size and age chosen. Inside Sift's root only. Nothing goes
+     until it is ticked, and then to the recycle area, with undo.
+   - Defragmenting is the system's own job: on Windows the panel opens
+     *Optimize Drives*, and Sift does nothing to a drive itself. Not pressed
+     in a test: it opens a window on the desktop.
 6. *Themes and layout, further.* A theme saved and shared as a file, and the
    panes and density kept with it.
-7. *Scripts and batches.* A command run over a selection, with `{path}` and
-   `{name}` filled in; scripts saved by name; scripts run on a schedule.
-   **Not before item 1 of the engine list below** (a token for the API).
-   The terminal already lets the API run programs as the person, as 1.9.0's
-   notes say; a script runner, and above all a schedule, would make that
-   worse until the API answers only its owner.
+7. *Scripts and batches.* **Built, on a branch, not released.**
+   - *Run a command on it…* (a file's menu) and *Scripts, batches and
+     schedules…* (palette): a command over the selection, once per file in
+     its own folder, or once in the folder on screen; the output of each,
+     with its exit code, as it runs.
+   - `{path}`, `{name}`, `{stem}`, `{ext}`, `{dir}` and `{rel}` reach the
+     command as quoted environment variables, never as text the shell reads:
+     a file named to run a second command is a name and nothing else, and a
+     test names one so.
+   - One batch at a time, five minutes at most for each file, *Stop the
+     batch* stops the program as well as its shell (on Windows with
+     `taskkill /T`, which the 1.9.0 terminal now does too), and Sift's token
+     is not in a command's environment, nor the terminal's.
+   - Scripts saved by name; schedules every so many minutes or daily at a
+     time, in a folder. They run only while Sift is running, and say when
+     they last ran and how it went. A scheduled script runs once, in its
+     folder, so it may use `{dir}` only.
+   - It waited for the token (item 1 of the engine list below), which is now
+     built: until then the API answered any program and any user of the
+     machine, and a script runner would have let them run anything.
 
 **Not taken as written:** the list also named a command-line file explorer,
 which OneCommander is not; "file signature setting", which would rewrite a
@@ -388,9 +425,13 @@ file, hidden files are hidden, a link is shown as one and is no way out of
 the root, the recycle area can be emptied, and a copy that fails removes what
 it wrote. What they left undone is here with the rest.
 
-1. **Another user of the machine cannot use the API.** A token, or a socket
-   only its owner can open. And a lock file in the data folder, so that a
-   second Sift on the same data is refused instead of run.
+1. **Another user of the machine cannot use the API.** **Built, on a branch,
+   not released.** Every request to `/api/` needs Sift's token, kept in the
+   data folder as `token` and printed in the start-up link; the link swaps it
+   for an HttpOnly, SameSite=Strict cookie and leaves the address, and a script
+   sends it as `X-Sift-Token`. And a lock, `sift.lock`: a second Sift on the
+   same data is refused and names the first. A program running as the same
+   person can still read the token file, as it can read their files.
 2. **The engine run somewhere other than Linux.** On Windows, where tags go
    into NTFS streams and neither writing them nor reading them back has ever
    run; on macOS, where file names come back with their accents written the
