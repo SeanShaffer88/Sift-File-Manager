@@ -32,6 +32,7 @@ import { planBulkRename, executeBulkRename } from './lib/bulkrename.mjs';
 import { ensureRulesTables, createRule, getRule, listRules, deleteRule, setRuleEnabled, dryRunRule, applyRule } from './lib/rules.mjs';
 import { makeGuard, parseAllowedHosts, isExposed } from './lib/guard.mjs';
 import { freeCopyName, checkNewName } from './lib/names.mjs';
+import { archiveKindOf } from './lib/archive.mjs';
 import { parseConditions, meets, CONDITION_SNIPPETS } from './lib/conditions.mjs';
 import { regexMatches, REGEX_DEADLINE_MS } from './lib/regexrun.mjs';
 import { hashFile, readExpectedSum, partCount, MAX_PARTS, findParts, SEPARATORS } from './lib/pieces.mjs';
@@ -44,7 +45,7 @@ import { randomUUID } from 'node:crypto';
 import { detectType, SNIFF_BYTES } from './lib/filetype.mjs';
 import { textlabCatalog, runTextlabPipeline } from './lib/textlab.mjs';
 import { Terminal } from './lib/terminal.mjs';
-import { THEME_VARS, BUILTIN_THEMES, parseThemeCss, varsToCss } from './lib/themes.mjs';
+import { THEME_VARS, BUILTIN_THEMES, parseThemeCss, varsToCss, parseThemeFile, themeFileText, themeFileName } from './lib/themes.mjs';
 import { maskEnv } from './lib/env.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1152,7 +1153,8 @@ route('POST', '/api/archive/create', async (q, req) => {
   if (body.name != null) {
     const n = checkNewName(body.name);
     if (!n.ok) throw Object.assign(new Error(n.error), { status: 400 });
-    const name = n.name.toLowerCase().endsWith('.zip') ? n.name : `${n.name}.zip`;
+    // .zip, .tar, .tar.gz or .tgz, as the name says; .zip when it says none.
+    const name = archiveKindOf(n.name) ? n.name : `${n.name}.zip`;
     dest = safe(path.join(safe(body.folder || path.dirname(sources[0])), name));
   } else dest = safe(body.dest);
   // A new archive never takes the place of a file that is there: until now
@@ -1493,6 +1495,58 @@ function stopScheduler() {
   scriptRunner.stop();
 }
 
+// --- the recycle area's limit -----------------------------------------------------
+// Off unless a person sets one (Settings): an age, a size, or both. Kept after
+// every operation and every six hours while Sift runs, oldest deletions first,
+// and written in the log when it removes anything.
+function recycleLimits() {
+  const days = Number(getSetting(db, 'recycle_max_days', 0)) || 0;
+  const gb = Number(getSetting(db, 'recycle_max_gb', 0)) || 0;
+  return { maxAgeMs: days > 0 ? days * 86400e3 : 0, maxBytes: gb > 0 ? Math.round(gb * 1024 ** 3) : 0, days, gb };
+}
+
+async function keepRecycleLimit(reason) {
+  const lim = recycleLimits();
+  if (!lim.maxAgeMs && !lim.maxBytes) return { ok: true, removed: 0, skipped: 'no limit' };
+  const r = await ops.trimTrash(lim);
+  if (r.removed) pushLog(`recycle area kept within ${[lim.days ? `${lim.days} days` : '', lim.gb ? `${lim.gb} GB` : ''].filter(Boolean).join(' and ')} (${reason}): ${r.removed} deletion(s), ${humanBytes(r.bytes)} removed for good`);
+  return r;
+}
+
+let recycleTimer = null;
+let recycleSoon = null;
+function startRecycleLimit() {
+  keepRecycleLimit('start').catch((e) => pushLog(`recycle limit: ${e.message}`));
+  recycleTimer = setInterval(() => keepRecycleLimit('every six hours').catch((e) => pushLog(`recycle limit: ${e.message}`)), 6 * 3600e3);
+  recycleTimer.unref?.();
+  // After an operation, a moment later: a delete may just have added to it.
+  ops.on('op-done', () => {
+    clearTimeout(recycleSoon);
+    recycleSoon = setTimeout(() => keepRecycleLimit('after an operation').catch((e) => pushLog(`recycle limit: ${e.message}`)), 1500);
+    recycleSoon.unref?.();
+  });
+}
+function stopRecycleLimit() {
+  clearInterval(recycleTimer);
+  clearTimeout(recycleSoon);
+}
+
+route('GET', '/api/trash/limit', async () => {
+  const lim = recycleLimits();
+  return { days: lim.days, gb: lim.gb };
+});
+
+route('POST', '/api/trash/limit', async (q, req) => {
+  const body = await readBody(req);
+  const days = Number(body.days) || 0;
+  const gb = Number(body.gb) || 0;
+  if (days < 0 || days > 3650 || gb < 0 || gb > 100_000) throw Object.assign(new Error('days 0 to 3650, and gigabytes 0 to 100000; 0 is no limit'), { status: 400 });
+  setSetting(db, 'recycle_max_days', days);
+  setSetting(db, 'recycle_max_gb', gb);
+  const r = await keepRecycleLimit('the limit was set');
+  return { days, gb, applied: r };
+});
+
 // --- duplicate in place ------------------------------------------------------
 // A copy beside each original, named "name (2).ext", then (3) and on: the
 // first name that is free. Undone like a copy; nothing is ever replaced.
@@ -1725,7 +1779,43 @@ route('POST', '/api/textlab/save', async (q, req) => {
   return { ok: true, path: rel(target) };
 });
 
-route('GET', '/api/themes', async () => ({ vars: THEME_VARS, builtin: BUILTIN_THEMES }));
+route('GET', '/api/themes', async () => ({ vars: THEME_VARS, builtin: BUILTIN_THEMES, saved: savedThemes() }));
+
+// --- saved themes, and theme files ---------------------------------------------
+// Group 6 of the plan to replace OneCommander offline (themes.mjs).
+const savedThemes = () => (Array.isArray(getSetting(db, 'saved_themes', [])) ? getSetting(db, 'saved_themes', []) : []);
+
+route('GET', '/api/themes/saved', async () => ({ themes: savedThemes() }));
+
+// A theme to keep: the text of a theme file (imported), or one made here.
+route('POST', '/api/themes/saved', async (q, req) => {
+  const body = await readBody(req);
+  const text = body.text != null ? String(body.text) : themeFileText({ ...body.theme, vars: body.theme?.vars || {} });
+  const r = parseThemeFile(text);
+  if (!r.ok) throw Object.assign(new Error(r.error), { status: 400 });
+  const next = [...savedThemes().filter((t) => t.name.toLowerCase() !== r.theme.name.toLowerCase()), r.theme].sort((a, b) => a.name.localeCompare(b.name));
+  setSetting(db, 'saved_themes', next);
+  return { theme: r.theme, themes: next };
+});
+
+route('DELETE', '/api/themes/saved/:name', async (q) => {
+  const next = savedThemes().filter((t) => t.name !== q.name);
+  setSetting(db, 'saved_themes', next);
+  return { themes: next };
+});
+
+// Shared as a file: written into a folder under the root, as a new file.
+route('POST', '/api/themes/export', async (q, req) => {
+  const body = await readBody(req);
+  const theme = savedThemes().find((t) => t.name === body.name);
+  if (!theme) throw Object.assign(new Error('no saved theme by that name'), { status: 404 });
+  const target = safe(path.join(safe(body.folder || '/'), themeFileName(theme.name)));
+  if (fs.existsSync(target)) throw Object.assign(new Error(`${path.basename(target)} already exists in that folder`), { status: 409 });
+  await fsp.writeFile(target, themeFileText(theme), { flag: 'wx' });
+  return { path: rel(target) };
+});
+
+
 
 route('POST', '/api/themes/validate', async (q, req) => {
   const body = await readBody(req);
@@ -1896,6 +1986,7 @@ export async function startServer() {
     watcher.start();
     startTagSync();
     startScheduler();
+    startRecycleLimit();
   } catch (e) {
     server.close();
     throw e;
@@ -1909,6 +2000,7 @@ export async function startServer() {
   server.shutdown = async () => {
     term.kill();
     stopScheduler();
+    stopRecycleLimit();
     try {
       watcher.stopAll();
     } catch {

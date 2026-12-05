@@ -5,6 +5,10 @@
 // named encoders, each carrying its own dimension and its own cosine floor,
 // and one active encoder per process, chosen from the environment:
 //
+//   SIFT_EMBED=auto    (the default) bge-small when its model and onnxruntime-node
+//                      are both there, the hashed encoder when either is not
+//   SIFT_EMBED=bge     bge-small, and say so if it cannot be loaded
+//   SIFT_EMBED=hashed  the built-in encoder, whatever is installed
 //   SIFT_EMBED=minilm  SIFT_EMBED_MODEL=/path/to/dir-with-model.onnx-and-vocab.txt
 //
 // Nothing else about the pipeline changes — chunking, FTS5, RRF and the UI are
@@ -23,9 +27,11 @@
 // encoder is emptied and rebuilt from source. Vectors from two encoders are
 // not comparable, and mixing them silently would be a quiet corruption.
 import { encode as encodeHashed, EMBED_DIM } from './chunk.mjs';
+import { BGE_ENCODER_ID, bgeDir, bgePresent, ortAvailable } from './bge.mjs';
 
 export const HASHED_ENCODER_ID = 'hashed-v1';
 export const MINILM_ENCODER_ID = 'minilm-l6-v2';
+export { BGE_ENCODER_ID };
 
 /**
  * The encoders that exist. `floor` is the cosine above which a semantic hit
@@ -46,13 +52,29 @@ export const ENCODERS = {
     floor: 0.35,
     description: 'all-MiniLM-L6-v2 via ONNX (minilm.mjs)',
   },
+  [BGE_ENCODER_ID]: {
+    dim: 384,
+    // Provisional. bge-v1.5 puts unrelated text higher than MiniLM does (its
+    // cosines are compressed toward the top), so MiniLM's floor would call
+    // everything confident. Measure it with `npm run measure:floor` on a real
+    // corpus and correct this from the table it prints.
+    floor: 0.6,
+    description: 'BAAI/bge-small-en-v1.5, quantized ONNX, CLS-pooled (bge.mjs)',
+  },
 };
 
 let cached = null;
 let cachedFor = null;
 
 function requested() {
-  const name = (process.env.SIFT_EMBED || '').trim().toLowerCase();
+  const name = (process.env.SIFT_EMBED || 'auto').trim().toLowerCase();
+  if (name === 'bge') return { id: BGE_ENCODER_ID, model: bgeDir() };
+  if (name === 'auto' || name === '') {
+    // The test runner sets NODE_TEST_CONTEXT: tests keep the built-in encoder,
+    // whatever this machine has installed, unless they ask for another.
+    if (!process.env.NODE_TEST_CONTEXT && bgePresent() && ortAvailable()) return { id: BGE_ENCODER_ID, model: bgeDir() };
+    return { id: HASHED_ENCODER_ID };
+  }
   if (name !== 'minilm') return { id: HASHED_ENCODER_ID };
   const model = (process.env.SIFT_EMBED_MODEL || '').trim();
   if (!model) {
@@ -74,6 +96,10 @@ export async function activeEncoder() {
   if (req.id === MINILM_ENCODER_ID) {
     const { loadMinilm } = await import('./minilm.mjs');
     enc = await loadMinilm(req.model);
+  } else if (req.id === BGE_ENCODER_ID) {
+    const { loadBge } = await import('./bge.mjs');
+    enc = await loadBge(req.model);
+    enc.floor = ENCODERS[BGE_ENCODER_ID].floor;
   } else {
     enc = {
       id: HASHED_ENCODER_ID,

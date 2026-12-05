@@ -123,3 +123,55 @@ export const BUILTIN_THEMES = [
     },
   },
 ];
+
+// --------------------------------------------------------------- theme files
+// A theme saved and shared as a file: the variables, which built-in theme it
+// starts from, and the look around it (density, layout, the preview pane).
+// Group 6 of the plan to replace OneCommander offline. A file is checked as
+// a paste is: every variable known, every value a plain colour, and what the
+// page applies is rebuilt from the checked values.
+
+export const THEME_FILE_EXT = '.sift-theme.json';
+const BASES = new Set(['dark', 'light']);
+const DENSITIES = new Set(['comfortable', 'compact']);
+const LAYOUTS = new Set(['list', 'columns', 'dual']);
+
+/** Read a theme file's text. Returns { ok, theme, error }. */
+export function parseThemeFile(text) {
+  let j;
+  try {
+    j = JSON.parse(String(text ?? ''));
+  } catch {
+    return { ok: false, theme: null, error: 'that is not a theme file: it is not JSON' };
+  }
+  if (!j || typeof j !== 'object' || j.sift_theme !== 1) return { ok: false, theme: null, error: 'that is not a Sift theme file (it has no "sift_theme": 1)' };
+  const name = String(j.name ?? '').trim();
+  if (!name || name.length > 60) return { ok: false, theme: null, error: 'a theme needs a name of 1 to 60 characters' };
+  if (!BASES.has(j.base)) return { ok: false, theme: null, error: '"base" is "dark" or "light"' };
+  if (!j.vars || typeof j.vars !== 'object' || Array.isArray(j.vars)) return { ok: false, theme: null, error: 'a theme needs "vars": the colours it sets' };
+  const css = Object.entries(j.vars).map(([k, v]) => `${k}: ${v};`).join('\n');
+  const checked = parseThemeCss(css);
+  if (!checked.ok) return { ok: false, theme: null, error: checked.error };
+  for (const [key, set] of [['density', DENSITIES], ['layout', LAYOUTS]]) {
+    if (j[key] != null && !set.has(j[key])) return { ok: false, theme: null, error: `"${key}" is one of ${[...set].join(', ')}` };
+  }
+  if (j.preview != null && typeof j.preview !== 'boolean') return { ok: false, theme: null, error: '"preview" is true or false' };
+  return {
+    ok: true,
+    error: null,
+    theme: { name, base: j.base, vars: checked.vars, density: j.density ?? null, layout: j.layout ?? null, preview: j.preview ?? null },
+  };
+}
+
+/** A theme as the text of a file. */
+export function themeFileText(theme) {
+  const out = { sift_theme: 1, name: theme.name, base: theme.base, vars: theme.vars };
+  for (const k of ['density', 'layout', 'preview']) if (theme[k] != null) out[k] = theme[k];
+  return `${JSON.stringify(out, null, 2)}\n`;
+}
+
+/** A file name for a theme: its name, made safe for every system. */
+export function themeFileName(name) {
+  const safe = String(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/, '').trim() || 'theme';
+  return `${safe}${THEME_FILE_EXT}`;
+}

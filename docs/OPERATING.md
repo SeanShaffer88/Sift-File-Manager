@@ -41,7 +41,8 @@ something was not tried, it says that instead.
 | Other names it answers to | none | `SIFT_ALLOWED_HOSTS` |
 | How often the index is compared with the disk | every 5000 ms | `SIFT_POLL_MS` |
 | How often tags are read back from the files | every 120000 ms; `0` for only when asked | `SIFT_TAG_SYNC_MS` |
-| What turns text into vectors for the second retriever | the hashed encoder that is built in; `minilm`, with a model you supply, since 1.8.0 ([SEARCH.md](SEARCH.md)). An index made by one is emptied and built again under another | `SIFT_EMBED`, `SIFT_EMBED_MODEL` |
+| What turns text into vectors for the second retriever | `auto`: bge-small when `npm run fetch-model` has put it in the model folder and `onnxruntime-node` is installed, the built-in hashed encoder otherwise; `bge`, `hashed`, or `minilm` with a model you supply ([SEARCH.md](SEARCH.md)). An index made by one is emptied and built again under another | `SIFT_EMBED`, `SIFT_EMBED_MODEL` |
+| Where the model is kept | `models/` beside Sift, so a portable copy carries it | `SIFT_MODELS` |
 
 `npm start` prints the root, the data folder and the database when it starts.
 Git ignores `.siftdata/`.

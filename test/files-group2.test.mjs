@@ -216,3 +216,41 @@ test('merge through the queue, with a name that is refused when taken', async ()
   assert.equal((await post('/api/merge', { paths: ['/docs/two.md', '/docs/one.md'], name: 'both.md' })).status, 409);
   assert.equal((await post('/api/merge', { paths: ['/docs/two.md'], name: 'x.md' })).status, 400);
 });
+
+// ------------------------------------------------------------------- themes
+// (Group 6: themes as files. Here because this file already runs a server.)
+import { parseThemeFile, themeFileText, themeFileName } from '../server/lib/themes.mjs';
+
+test('a theme file is checked as a paste is, and comes back the same', () => {
+  const t = { name: 'Harbour', base: 'light', vars: { '--accent': '#0b74c4', '--surf-1': 'rgb(240, 244, 248)' }, density: 'compact', layout: 'dual', preview: false };
+  const r = parseThemeFile(themeFileText(t));
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.theme, t);
+  assert.equal(themeFileName('a/b:c?'), 'a-b-c-.sift-theme.json');
+  for (const [bad, why] of [
+    ['not json', /not JSON/],
+    [JSON.stringify({ name: 'x', base: 'dark', vars: {} }), /sift_theme/],
+    [JSON.stringify({ sift_theme: 1, name: 'x', base: 'blue', vars: { '--accent': 'red' } }), /dark.*light/],
+    [JSON.stringify({ sift_theme: 1, name: 'x', base: 'dark', vars: { '--accent': 'url(http://x)' } }), /not a plain colour/],
+    [JSON.stringify({ sift_theme: 1, name: 'x', base: 'dark', vars: { '--evil': 'red' } }), /not a variable/],
+    [JSON.stringify({ sift_theme: 1, name: 'x', base: 'dark', vars: { '--accent': 'red' }, layout: 'grid' }), /layout/],
+  ]) {
+    const v = parseThemeFile(bad);
+    assert.equal(v.ok, false, bad);
+    assert.match(v.error, why);
+  }
+});
+
+test('themes are kept, shared as a file in a folder, and not written over another', async () => {
+  const theme = { name: 'Harbour', base: 'light', vars: { '--accent': '#0b74c4' }, layout: 'list' };
+  const saved = await post('/api/themes/saved', { theme });
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(saved.json.themes.length, 1);
+  assert.equal((await post('/api/themes/saved', { text: '{"sift_theme":1}' })).status, 400);
+  const out = await post('/api/themes/export', { name: 'Harbour', folder: '/docs' });
+  assert.equal(out.json.path, '/docs/Harbour.sift-theme.json');
+  assert.equal(parseThemeFile(await fsp.readFile(path.join(root, 'docs/Harbour.sift-theme.json'), 'utf8')).theme.name, 'Harbour');
+  assert.equal((await post('/api/themes/export', { name: 'Harbour', folder: '/docs' })).status, 409);
+  const gone = await call('DELETE', '/api/themes/saved/Harbour');
+  assert.equal(gone.json.themes.length, 0);
+});

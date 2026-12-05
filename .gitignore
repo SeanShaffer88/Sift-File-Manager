@@ -14,3 +14,6 @@ workspace/Archive/bulk-100k/
 # workspaces, so two target directories: the outer one and the std-only one.
 native/target/
 native/nodeps/target/
+
+# The embedding model's cache (npm run fetch-model): 34 MB, fetched, not stored.
+models/

@@ -145,7 +145,9 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - The name filter takes size and date words: `larger:10mb`,
      `smaller:500kb`, `newer:7d`, `older:1y`, `after:2026-11-01`,
      `before:2026-12-01`, alone or with a name.
-   - Not yet: making a tar, which only ZIP is so far.
+   - Making a tar, plain or gzipped, as well as a ZIP: the name chosen says
+     which (`.zip`, `.tar`, `.tar.gz`, `.tgz`). Long names go in pax headers;
+     Windows' own `tar.exe` reads and unpacks what Sift writes, in a test.
 2. *Split, merge, checksums.* **Built, on a branch, not released.**
    - Checksums: SHA-256 at once, SHA-1, MD5 and SHA-512 on asking, each
      copied with a click; a pasted sum is checked, bare, as a line or a
@@ -197,8 +199,18 @@ sets; the Text Lab; a one-command-at-a-time terminal; the environment.
    - Defragmenting is the system's own job: on Windows the panel opens
      *Optimize Drives*, and Sift does nothing to a drive itself. Not pressed
      in a test: it opens a window on the desktop.
-6. *Themes and layout, further.* A theme saved and shared as a file, and the
-   panes and density kept with it.
+6. *Themes and layout, further.* **Built, on a branch, not released.**
+   - *Save the look as a theme…* (Settings) keeps every colour on screen,
+     whether it starts from the dark or the light, and the density, layout
+     and preview pane, by name.
+   - Shared as a file: `name.sift-theme.json`, written into the folder on
+     screen, never over another file; used from its own menu (*Use this
+     theme*) or imported in Settings. A file is checked as a pasted theme is:
+     known variables, plain colours, and what the page applies is rebuilt
+     from the checked values.
+   - Fixed on the way: a theme's colours lost to the light theme's own, so
+     Sepia, and any theme built on the light, showed the plain light
+     colours. Seen in a browser, before and after.
 7. *Scripts and batches.* **Built, on a branch, not released.**
    - *Run a command on it…* (a file's menu) and *Scripts, batches and
      schedules…* (palette): a command over the selection, once per file in
@@ -450,19 +462,27 @@ it wrote. What they left undone is here with the rest.
    and the position announced, and then tried with one. Contrast checked in
    both themes, and a style for Windows' high-contrast mode.
 6. **The recycle area has a limit**, of size or of age, kept without being
-   asked. Perhaps the system's trash as a choice.
+   asked. **Built, on a branch, not released**, and off unless set in
+   Settings: what goes is gone for good. When set it is kept after every
+   operation and every six hours, oldest deletions first, and written in the
+   log; the deletions that went can no longer be undone, and undo says so.
+   Not done: the system's trash as a choice.
 7. **Windows' hidden attribute**, which the list does not read. And a link to
    a folder opened as a folder, where it leads inside the root.
 8. **The root held against a link put in place during a request.** The check
    is made when the request arrives and the file is opened after.
-9. **A real embedding model** in place of the feature-hashed one, or at least
-   one that reads scripts other than unaccented Latin. 1.8.0 has the place
-   for one: the encoder is chosen by name (`SIFT_EMBED`), and an adapter for
-   MiniLM is written. It has not been run with a real model
-   ([SEARCH.md](docs/SEARCH.md)); that run, and the floor measured from it,
-   is what is left.
+9. **A real embedding model** in place of the feature-hashed one. **Built, on
+   a branch, not released:** BAAI/bge-small-en-v1.5, quantized ONNX, on the
+   CPU in the workers, from a model folder beside Sift that `npm run
+   fetch-model` fills once, checked against pinned sums; onnxruntime-node and
+   sqlite-vec as optional add-ons; a trigram index over names and paths fused
+   into search as a third list ([SEARCH.md](docs/SEARCH.md)). What is left: a
+   run with the real weights, and the floor measured from it. It reads English
+   only; scripts other than Latin still want a multilingual model.
 10. **An approximate index** for a million chunks, and the list looked at
-    above half a million rows.
+    above half a million rows. sqlite-vec, when installed, answers in SQLite
+    instead of a scan in JavaScript; it is exact, not approximate, and has not
+    been measured at that size.
 11. **The browser tests committed**, run in CI, and the pictures taken again.
     Nothing tests the page: the commands 1.7.0 added to it were checked by
     reading them and by the routes they call.

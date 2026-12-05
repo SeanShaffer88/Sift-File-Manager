@@ -154,6 +154,13 @@ export class Indexer {
     }
 
     const chunks = chunkText(ex.text, { name, ext });
+    // Every vector is made before the database is asked to write. A model
+    // encoder takes tens of milliseconds a chunk; made inside the transaction,
+    // a long file held the write lock for seconds, and everything else Sift
+    // writes (a tag, a setting, an operation's record) waited behind it.
+    const encoder = await activeEncoder();
+    const vectors = [];
+    for (const c of chunks) vectors.push(await encoder.encode(`${c.heading || ''}\n${c.text}`));
     const now = Date.now();
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -183,13 +190,11 @@ export class Indexer {
       const insChunk = this.db.prepare('INSERT INTO chunk(file_id,ord,heading,text) VALUES(?,?,?,?)');
       const insFts = this.db.prepare('INSERT INTO chunk_fts(rowid,heading,text) VALUES(?,?,?)');
       const insVec = this.db.prepare('INSERT INTO vec(chunk_id,file_id,dim,data) VALUES(?,?,?,?)');
-      const encoder = await activeEncoder();
       for (const [i, c] of chunks.entries()) {
         const res = insChunk.run(fileId, i, c.heading || '', c.text);
         const cid = Number(res.lastInsertRowid);
         insFts.run(cid, c.heading || '', c.text);
-        const v = await encoder.encode(`${c.heading || ''}\n${c.text}`);
-        insVec.run(cid, fileId, v.length, toBlob(v));
+        insVec.run(cid, fileId, vectors[i].length, toBlob(vectors[i]));
         this.stats.chunks++;
       }
       this.db.exec('COMMIT');
