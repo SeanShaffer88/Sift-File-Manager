@@ -1,6 +1,22 @@
 // Indexer worker: owns the write side of the index database.
 import { parentPort, workerData } from 'node:worker_threads';
 import { Indexer } from '../lib/indexer.mjs';
+import { syncKnn } from '../lib/vecstore.mjs';
+
+// sqlite-vec's KNN table follows the vectors a moment after they are written:
+// once after a build, not after every one of its files.
+let knnTimer = null;
+function knnSoon(db) {
+  if (!db?.siftVec) return;
+  clearTimeout(knnTimer);
+  knnTimer = setTimeout(() => {
+    try {
+      syncKnn(db);
+    } catch {
+      /* search scans until the next sync */
+    }
+  }, 1500);
+}
 
 const { dbFile, root } = workerData || {};
 let indexer = null;
@@ -50,6 +66,7 @@ parentPort.on('message', async (msg) => {
     } else {
       throw new Error(`unknown index job ${type}`);
     }
+    if (['build', 'sync', 'indexFile', 'removeFile', 'clear'].includes(type)) knnSoon(ix.db);
     parentPort.postMessage({ __job: id, result });
   } catch (e) {
     parentPort.postMessage({ __job: id, error: { message: String(e?.message || e), stack: e?.stack } });

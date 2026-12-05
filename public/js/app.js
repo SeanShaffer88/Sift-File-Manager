@@ -3,7 +3,7 @@ import { Shell, escapeHtml, tagChip } from './shell.js';
 import { icons } from './icons.js';
 import { perf } from './perf.js';
 import { fmtSize, fmtDate } from './vlist.js';
-import { DENSE_LABEL, DENSE_TITLE, retrieverLabel, hitBadge } from './labels.js';
+import { DENSE_LABEL, DENSE_TITLE, retrieverLabel, hitBadge, denseLabel } from './labels.js';
 
 export const COLORS = [
   { hex: '#7c8cff', name: 'Indigo' },
@@ -2392,7 +2392,7 @@ class App {
       <div class="rowline" style="padding:2px 6px 10px;border:none">
         <div class="rl-main">
           <div class="rl-title">${res.hits.length} result${res.hits.length === 1 ? '' : 's'} <span class="hint">for “${escapeHtml(res.query)}”</span></div>
-          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword} · ${DENSE_LABEL} ${res.retriever.semantic} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${{ folder: 'this folder only', subfolders: 'this folder and below', root: 'the whole root' }[res.scope] || (res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files')}</div>
+          <div class="rl-sub">${res.took_ms} ms · keyword ${res.retriever.keyword}${res.retriever.name != null ? ` · name ${res.retriever.name}` : ''} · ${denseLabel(res.encoder)} ${res.retriever.semantic}${res.vector_index === 'sqlite-vec' ? ' (sqlite-vec)' : ''} · fused with RRF${res.reranked ? ' + rerank' : ''} · ${{ folder: 'this folder only', subfolders: 'this folder and below', root: 'the whole root' }[res.scope] || (res.mode === 'filtered' ? 'filtered to this folder' : 'all indexed files')}</div>
         </div>
       </div>`;
     if (!res.hits.length) {
@@ -2404,7 +2404,7 @@ class App {
         // is labelled "weak" rather than presented with the same authority as a
         // real match. Saying "this is the least bad row I have" is more useful
         // than a number. The words, and what each means, are in labels.js.
-        const badge = hitBadge(h);
+        const badge = hitBadge(h, res.encoder);
         const why = `<span class="why ${badge.kind}${badge.weak ? ' weak' : ''}" title="${escapeHtml(badge.title)}">${badge.text}</span>`;
         const rel = h.path.startsWith(this.bootstrap.root) ? h.path.slice(this.bootstrap.root.length) : h.path;
         const dir = rel.split('/').slice(0, -1).join('/') || '/';

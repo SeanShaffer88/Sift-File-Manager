@@ -29,11 +29,58 @@ CREATE TABLE IF NOT EXISTS name_entry (
 );
 CREATE INDEX IF NOT EXISTS name_entry_name ON name_entry(name_id);
 CREATE INDEX IF NOT EXISTS name_entry_parent ON name_entry(parent);
+
+-- Names and paths in a trigram full-text index: any three letters of a name
+-- or a folder find it, in any case, ranked by BM25. Kept in step with
+-- name_entry by these triggers, whatever writes it.
+CREATE VIRTUAL TABLE IF NOT EXISTS name_fts USING fts5(name, path, tokenize='trigram');
+CREATE TRIGGER IF NOT EXISTS name_fts_ai AFTER INSERT ON name_entry BEGIN
+  INSERT INTO name_fts(rowid, name, path) VALUES (new.rowid, (SELECT name FROM name_dict WHERE id = new.name_id), new.path);
+END;
+CREATE TRIGGER IF NOT EXISTS name_fts_ad AFTER DELETE ON name_entry BEGIN
+  DELETE FROM name_fts WHERE rowid = old.rowid;
+END;
+CREATE TRIGGER IF NOT EXISTS name_fts_au AFTER UPDATE ON name_entry BEGIN
+  DELETE FROM name_fts WHERE rowid = old.rowid;
+  INSERT INTO name_fts(rowid, name, path) VALUES (new.rowid, (SELECT name FROM name_dict WHERE id = new.name_id), new.path);
+END;
 `;
 
 export function ensureNameIndexTables(db) {
   db.exec(SCHEMA);
+  // An index made before the trigram table existed is filled once from it.
+  const fts = db.prepare('SELECT COUNT(*) n FROM name_fts').get().n;
+  if (!fts) {
+    const rows = db.prepare('SELECT COUNT(*) n FROM name_entry').get().n;
+    if (rows) db.exec('INSERT INTO name_fts(rowid, name, path) SELECT e.rowid, d.name, e.path FROM name_entry e JOIN name_dict d ON d.id = e.name_id');
+  }
   return db;
+}
+
+/** Text for an FTS5 MATCH: each term a quoted phrase, so nothing in it is syntax. */
+export function ftsPhrase(text) {
+  return `"${String(text).replace(/"/g, '""')}"`;
+}
+
+/**
+ * Files and folders whose name or path holds any of `terms` (three
+ * characters or more each, as trigrams need), best first: a match in the
+ * name counts five times one in the path. [{ path, path_key, name, is_dir, score }]
+ */
+export function matchNamesAndPaths(db, terms, { limit = 200 } = {}) {
+  ensureNameIndexTables(db);
+  const usable = [...new Set(terms.map((t) => String(t).trim()).filter((t) => t.length >= 3))];
+  if (!usable.length) return [];
+  return db
+    .prepare(
+      `SELECT e.path AS path, e.path_key AS path_key, f.name AS name, e.is_dir AS is_dir, bm25(name_fts, 5.0, 1.0) AS score
+         FROM name_fts f JOIN name_entry e ON e.rowid = f.rowid
+        WHERE name_fts MATCH ?
+        ORDER BY score
+        LIMIT ?`
+    )
+    .all(usable.map(ftsPhrase).join(' OR '), Math.max(1, Math.min(2000, limit | 0)))
+    .map((r) => ({ path: r.path, path_key: r.path_key, name: r.name, is_dir: Boolean(r.is_dir), score: r.score }));
 }
 
 function dictId(db, cache, name) {
@@ -206,6 +253,20 @@ export function searchNames(db, query, { limit = 50 } = {}) {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return [];
   const lim = Math.max(1, Math.min(1000, Math.trunc(limit) || 50));
+  // Three characters or more: the trigram index, in the name only, best
+  // first, a name that starts with them before one that holds them.
+  if (q.length >= 3) {
+    const rows = db
+      .prepare(
+        `SELECT e.path AS path, f.name AS name, e.is_dir AS is_dir
+           FROM name_fts f JOIN name_entry e ON e.rowid = f.rowid
+          WHERE name_fts MATCH ?
+          ORDER BY CASE WHEN lower(f.name) LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, bm25(name_fts), length(f.name), e.path
+          LIMIT ?`
+      )
+      .all(`name : ${ftsPhrase(q)}`, `${escapeLike(q)}%`, lim);
+    return rows.map((r) => ({ path: r.path, name: r.name, is_dir: Boolean(r.is_dir) }));
+  }
   const rows = db
     .prepare(
       `SELECT e.path AS path, d.name AS name, e.is_dir AS is_dir
