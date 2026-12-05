@@ -1,0 +1,30 @@
+job: native / release
+event: push (refs/tags/v1.11.0)
+commit: 2c015443f624f1f65be091e7e16a479125031b4d
+when: 2026-12-05T04:53:03Z
+---
+=== release v1.11.0: dist/Sift-v1.11.0-x64-Setup.exe ===
+total 8992
+-rw-r--r-- 1 runner runner     187 Dec  5 04:52 SHA256SUMS.txt
+-rw-r--r-- 1 runner runner 5749832 Dec  5 04:52 Sift-v1.11.0-x64-Setup.exe
+-rw-r--r-- 1 runner runner 3452197 Dec  5 04:52 SiftPortable_1.11.0.paf.exe
+Sift-v1.11.0-x64-Setup.exe: 5749832 bytes, sha256 dd60b80f91f871bcf4fa2e3c9b0a0d6925758460eecc020f7b206c2014b9602f
+SiftPortable_1.11.0.paf.exe: 3452197 bytes, sha256 e01b08f21fec784e98b334b88e410aa6191ea2991d93b0358fb0fc3533025f80
+released with a known fault of the setup program: CrimsonInstall 0.8.1, uninstaller-forgets-its-name: Uninstall.exe removes Sift's files and leaves Sift in the list of installed apps and its folder in the Start menu, both pointing at files that are gone. Asked beforehand (--uninstall --dry-run), it says it will remove them.
+1.11.0     package.json  (the browser shell, and the number the server reports)
+1.11.0     native/Cargo.toml  (sift.exe and the crates beside it)
+1.11.0     native/nodeps/Cargo.toml  (the std-only crates)
+1.11.0     native/Cargo.lock  (the outer lockfile: our own packages in it)
+1.11.0     native/nodeps/Cargo.lock  (the std-only lockfile)
+1.11.0     native/installer.toml  (what the setup program is packed from)
+https://github.com/SeanShaffer88/Sift-File-Manager/releases/tag/untagged-de513506c262fe5e62b7
+attached: 5749832 uploaded
+attached: SiftPortable_1.11.0.paf.exe, 3452197 uploaded
+attached: SHA256SUMS.txt, 187 uploaded
+https://github.com/SeanShaffer88/Sift-File-Manager/releases/tag/v1.11.0
+published: https://github.com/SeanShaffer88/Sift-File-Manager/releases/tag/v1.11.0
+  Sift 1.11.0, tag v1.11.0, draft false
+  SHA256SUMS.txt  187 bytes  sha256:5bee8539ebe23eb39c04a17708627487255dab8322d97a8bc6e5eec4f2c8b630
+  Sift-v1.11.0-x64-Setup.exe  5749832 bytes  sha256:dd60b80f91f871bcf4fa2e3c9b0a0d6925758460eecc020f7b206c2014b9602f
+  SiftPortable_1.11.0.paf.exe  3452197 bytes  sha256:e01b08f21fec784e98b334b88e410aa6191ea2991d93b0358fb0fc3533025f80
+OK: v1.11.0 is published with Sift-v1.11.0-x64-Setup.exe (5749832 bytes, sha256 dd60b80f91f871bcf4fa2e3c9b0a0d6925758460eecc020f7b206c2014b9602f) and SiftPortable_1.11.0.paf.exe (3452197 bytes, sha256 e01b08f21fec784e98b334b88e410aa6191ea2991d93b0358fb0fc3533025f80)
