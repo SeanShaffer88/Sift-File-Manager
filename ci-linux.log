@@ -1,0 +1,802 @@
+job: native / linux
+event: push (refs/heads/main)
+commit: 6040349f91277d785a07b9c4ea86d77d1db0ab77
+when: 2026-12-05T04:54:32Z
+---
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+clippy 0.1.100 (20ddd01716 2026-11-25)
+=== nodeps: test (empty CARGO_HOME, offline, locked, warnings are errors) ===
+   Compiling sift-core v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/core)
+   Compiling sift-resgen v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/resgen)
+   Compiling sift-fs v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/fs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.69s
+     Running unittests src/lib.rs (target/debug/build/sift-core/ee132e42fa3a8b4f/out/sift_core-ee132e42fa3a8b4f)
+
+running 110 tests
+test command::tests::every_command_is_registered_exactly_once_in_index_order ... ok
+test command::tests::every_listed_command_can_show_a_title_and_most_show_a_chord ... ok
+test command::tests::list_keys_stand_down_while_a_text_field_has_the_keyboard ... ok
+test command::tests::motions_are_bound_to_the_key_they_are_named_for ... ok
+test command::tests::ids_and_titles_are_unique_and_well_formed ... ok
+test command::tests::no_chord_is_bound_twice ... ok
+test diag::tests::a_zero_capacity_log_still_holds_the_latest_record ... ok
+test diag::tests::records_are_numbered_in_order_and_old_ones_fall_off_the_front ... ok
+test command::tests::the_palette_ranks_what_was_typed ... ok
+test driver::tests::every_refusal_settles_without_asking_for_more ... ok
+test entry::tests::a_directory_never_has_a_size ... ok
+test driver::tests::more_effects_than_one_call_may_route_wait_for_the_next_call ... ok
+test entry::tests::a_name_that_is_not_unicode_keeps_its_exact_bytes ... ok
+test entry::tests::every_kind_survives_the_byte_round_trip ... ok
+test driver::tests::a_backlog_is_reported_so_the_window_knows_to_come_back ... ok
+test entry::tests::extension_rules_match_the_engine ... ok
+test entry::tests::the_os_name_is_the_display_name_unless_it_had_to_be_repaired ... ok
+test geom::tests::inset_and_intersect_never_go_negative ... ok
+test input::tests::chords_print_the_way_a_menu_would ... ok
+test geom::tests::an_empty_rect_contains_nothing ... ok
+test geom::tests::containment_is_half_open_so_shared_edges_belong_to_one_rect ... ok
+test geom::tests::hex_and_mix ... ok
+test meta::tests::a_rule_on_the_root_reaches_everything ... ok
+test meta::tests::the_most_specific_colour_wins_and_inheritance_is_reported ... ok
+test meta::tests::keys_are_normalised_once_on_the_way_in ... ok
+test meta::tests::tags_resolve_by_exact_path_sorted_by_leaf ... ok
+test meta::tests::two_tags_with_the_same_leaf_show_once ... ok
+test ops::tests::a_taken_name_is_numbered_before_its_extension ... ok
+test ops::tests::an_outcome_counts_every_failure_and_keeps_only_the_first_few ... ok
+test ops::tests::errors_name_the_path_and_classify_what_the_system_said ... ok
+test ops::tests::every_generated_name_is_itself_a_valid_name ... ok
+test ops::tests::names_that_already_mean_something_are_refused_everywhere ... ok
+test ops::tests::names_windows_would_take_for_another_are_recognised ... ok
+test ops::tests::ordinary_names_pass_under_both_sets_of_rules ... ok
+test ops::tests::the_extension_is_what_follows_the_last_dot_of_a_file ... ok
+test ops::tests::unix_allows_what_only_windows_minds ... ok
+test paths::tests::a_backslash_is_part_of_a_name_here_not_a_separator ... ok
+test ops::tests::windows_refuses_what_it_would_otherwise_change_or_misread ... ok
+test paths::tests::a_dot_means_nothing_and_is_removed ... ok
+test paths::tests::a_long_name_keeps_both_ends_in_a_message ... ok
+test paths::tests::a_relative_path_keeps_the_steps_it_cannot_cancel ... ok
+test paths::tests::a_step_up_cancels_the_folder_before_it ... ok
+test paths::tests::above_the_root_there_is_only_the_root ... ok
+test paths::tests::one_folder_holds_another_when_it_is_that_folder_or_an_ancestor_of_it ... ok
+test ops::tests::candidates_keep_the_name_if_they_can_and_never_repeat ... ok
+test paths::tests::a_name_that_is_not_unicode_survives_a_rebuild ... ok
+test paths::tests::one_separator_is_left_between_names_and_none_at_the_end ... ok
+test paths::tests::tidying_twice_changes_nothing_more ... ok
+test paths::tests::two_paths_are_on_one_volume_when_they_are_written_under_one_drive_or_share ... ok
+test perf::tests::a_tail_percentile_is_withheld_until_there_are_enough_samples ... ok
+test paths::tests::what_comes_back_has_no_step_left_that_could_have_been_taken ... ok
+test perf::tests::median_and_percentiles_use_nearest_rank ... ok
+test paths::tests::a_path_that_is_already_tidy_comes_back_as_it_was_written ... ok
+test perf::tests::nothing_recorded_means_nothing_to_report ... ok
+test perf::tests::the_ring_keeps_only_the_most_recent_samples ... ok
+test perf::tests::values_that_are_not_measurements_are_ignored ... ok
+test ports::tests::a_cancel_flag_is_shared_between_clones ... ok
+test ports::tests::every_error_names_the_path_and_most_offer_a_next_step ... ok
+test ports::tests::internal_failures_carry_what_went_wrong ... ok
+test ports::tests::io_errors_are_classified_by_kind_not_by_message ... ok
+test ports::tests::os_codes_are_printed_the_way_each_kind_is_usually_written ... ok
+test ports::tests::a_watch_failure_names_the_folder_or_says_there_is_no_watcher ... ok
+test ports::tests::what_the_recycle_bin_did_not_take_is_named_with_the_reason ... ok
+test scene::tests::empty_and_invisible_things_are_not_emitted ... ok
+test scene::tests::no_room_means_no_text ... ok
+test scene::tests::text_given_exactly_its_own_width_fits_whatever_the_font ... ok
+test scene::tests::text_that_does_not_fit_is_cut_with_an_ellipsis_inside_the_width ... ok
+test scene::tests::text_that_fits_is_borrowed_untouched ... ok
+test scene::tests::the_topmost_region_wins ... ok
+test selection::tests::a_selection_follows_its_entries_through_a_reorder ... ok
+test selection::tests::an_empty_selection_remaps_to_an_empty_one_of_the_new_length ... ok
+test selection::tests::ctrl_click_toggles_and_moves_the_anchor_only_when_adding ... ok
+test selection::tests::equality_is_about_what_is_selected_not_about_how_it_got_there ... ok
+test selection::tests::entries_filtered_out_leave_the_selection ... ok
+test selection::tests::focusing_a_selected_row_moves_the_lead_and_nothing_else ... ok
+test selection::tests::keyboard_movement_clamps_and_does_not_wrap ... ok
+test selection::tests::out_of_range_indices_are_ignored_not_panicked ... ok
+test selection::tests::plain_click_replaces_the_selection ... ok
+test selection::tests::moving_the_cursor_does_not_visit_the_whole_listing ... ok
+test selection::tests::resizing_a_changed_listing_drops_stale_selection ... ok
+test selection::tests::shift_arrow_extends_from_the_anchor ... ok
+test selection::tests::select_all_and_invert ... ok
+test selection::tests::shift_click_selects_the_inclusive_range_and_drops_the_rest ... ok
+test selection::tests::shift_click_without_an_anchor_behaves_as_a_plain_click ... ok
+test textfield::tests::a_selected_field_is_replaced_by_the_first_keystroke ... ok
+test textfield::tests::arrows_move_by_character_and_shift_extends ... ok
+test scene::tests::a_width_worked_back_from_the_text_is_sometimes_a_hair_short ... ok
+test textfield::tests::ctrl_backspace_removes_one_path_segment ... ok
+test textfield::tests::deleting_never_splits_a_character ... ok
+test textfield::tests::keys_that_do_not_edit_are_reported_as_unhandled ... ok
+test textfield::tests::select_all_then_type_replaces_everything ... ok
+test textfield::tests::typing_inserts_at_the_cursor ... ok
+test theme::tests::every_kind_has_an_icon_colour_that_shows_on_the_list ... ok
+test theme::tests::text_is_readable_on_every_background_it_is_drawn_on ... ok
+test theme::tests::the_selected_row_is_distinguishable_from_an_unselected_one ... ok
+test view::tests::age_and_date_take_the_clock_as_an_argument ... ok
+test view::tests::columns_cover_the_row_exactly ... ok
+test view::tests::every_sort_key_orders_and_reverses_with_folders_still_first ... ok
+test view::tests::filtering_handles_names_outside_ascii ... ok
+test view::tests::filtering_narrows_without_touching_the_data ... ok
+test view::tests::folders_lead_and_hidden_entries_stay_out_by_default ... ok
+test view::tests::metadata_reaches_the_rows ... ok
+test view::tests::natural_order_compares_digit_runs_as_numbers ... ok
+test textfield::tests::control_characters_are_dropped_from_pasted_text ... ok
+test view::tests::positions_map_back_to_entries ... ok
+test textfield::tests::part_of_the_text_can_be_selected_and_typed_over ... ok
+test view::tests::rows_are_formatted_once_and_a_folder_is_never_zero_bytes ... ok
+test view::tests::sizes_are_binary ... ok
+test view::tests::what_is_listed_is_counted_apart_from_what_the_folder_holds ... ok
+test selection::tests::the_fast_paths_agree_with_the_flags_under_any_sequence_of_operations ... ok
+
+test result: ok. 110 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/app.rs (target/debug/build/sift-core/79ae7ad25277fa11/out/app-79ae7ad25277fa11)
+
+running 61 tests
+test a_crumb_the_bar_has_no_room_for_is_shortened_not_spilled ... ok
+test a_double_click_opens_and_two_slow_clicks_do_not ... ok
+test a_failed_navigation_keeps_the_listing_reports_why_and_leaves_history_alone ... ok
+test a_filter_with_no_matches_says_so_and_how_to_get_out ... ok
+test a_frame_shows_the_chrome_the_rows_and_the_status_line ... ok
+test a_header_click_sorts_a_second_click_reverses_and_the_selection_follows_the_file ... ok
+test a_folder_reached_the_long_way_round_still_shows_its_tags ... ok
+test a_notice_from_outside_is_shown_and_logged ... ok
+test a_crumb_with_room_is_drawn_as_it_is_named_whatever_the_font ... ok
+test a_partly_scrolled_row_is_clipped_to_the_list_area ... ok
+test a_place_written_the_long_way_round_opens_and_is_known_by_its_own_name ... ok
+test a_right_click_selects_the_row_and_opens_its_menu ... ok
+test a_short_list_has_no_scrollbar_thumb ... ok
+test a_start_folder_written_the_long_way_round_is_opened_under_its_own_name ... ok
+test an_answer_to_a_superseded_request_is_ignored_in_either_order ... ok
+test an_idle_window_is_not_asked_to_wake_and_a_busy_one_is_told_exactly_when ... ok
+test any_window_size_lays_out_without_panicking ... ok
+test a_start_directory_that_cannot_be_read_is_reported_in_place ... ok
+test breadcrumbs_navigate_and_the_current_one_refreshes_without_adding_history ... ok
+test click_ctrl_click_and_shift_click_follow_explorers_rules ... ok
+test commands_that_cannot_apply_do_nothing ... ok
+test clicking_away_from_the_address_bar_abandons_it_but_keeps_an_applied_filter ... ok
+test end_with_nothing_focused_goes_to_the_last_row ... ok
+test escape_abandons_a_load_in_progress_and_its_answer_is_then_stale ... ok
+test enter_goes_in_backspace_comes_out_and_lands_on_the_folder_just_left ... ok
+test escape_peels_one_layer_at_a_time ... ok
+test hidden_entries_appear_on_request_and_an_all_hidden_folder_explains_itself ... ok
+test history_goes_back_and_forward_and_a_new_destination_drops_the_forward_stack ... ok
+test keyboard_selection_extends_with_shift_and_select_all_and_invert_work ... ok
+test messages_expire_and_errors_last_longer ... ok
+test metadata_colours_rows_and_lists_tags_in_the_sidebar ... ok
+test a_large_folder_is_reordered_off_thread_and_keeps_its_old_order_until_then ... ok
+test a_large_folder_gets_its_counts_from_the_worker_that_orders_it ... ok
+test opening_a_file_is_an_effect_and_a_shell_failure_is_reported_not_swallowed ... ok
+test pasting_goes_through_the_clipboard_effect_into_the_focused_field ... ok
+test properties_and_open_with_ask_windows_for_windows_of_its_own ... ok
+test refresh_keeps_the_focused_row_and_picks_up_changes ... ok
+test paging_moves_by_a_viewport_and_keeps_the_focused_row_in_view ... ok
+test reveal_and_copy_path_act_on_the_focused_row_or_else_the_folder ... ok
+test row_text_is_borrowed_from_the_state_not_built_per_frame ... ok
+test the_address_bar_takes_absolute_relative_and_quoted_paths ... ok
+test the_columns_tile_the_row_and_the_narrow_ones_keep_their_room ... ok
+test the_filter_narrows_as_you_type_and_its_keys_edit_text_rather_than_navigate ... ok
+test the_first_listing_arrives_as_an_event_and_is_ordered_folders_first ... ok
+test the_folder_already_shown_written_another_way_is_refreshed_not_revisited ... ok
+test the_loading_notice_waits_before_it_shows ... ok
+test the_log_records_what_happened_in_order ... ok
+test the_mouse_thumb_buttons_are_back_and_forward ... ok
+test the_palette_finds_a_command_by_name_and_runs_it ... ok
+test the_palette_is_navigable_clickable_and_dismissed_by_a_click_outside ... ok
+test the_scrollbar_thumb_can_be_dragged_and_the_track_pages ... ok
+test the_snapshot_describes_the_state_in_stable_text ... ok
+test the_status_bar_counts_what_is_listed_and_says_how_much_is_left_out ... ok
+test the_wheel_scrolls_and_clamps_at_both_ends ... ok
+test two_dots_in_the_address_go_where_up_goes ... ok
+test typing_in_the_list_jumps_to_a_name_and_a_repeated_letter_cycles ... ok
+test unreadable_entries_are_counted_out_loud ... ok
+test what_is_drawn_and_what_is_clickable_agree ... ok
+test every_command_runs_in_every_mode_without_panicking ... ok
+test only_the_visible_rows_are_laid_out_however_long_the_listing ... ok
+test ten_thousand_arbitrary_inputs_keep_the_state_consistent ... ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running tests/drag.rs (target/debug/build/sift-core/b086db4ae1db8fa0/out/drag-b086db4ae1db8fa0)
+
+running 32 tests
+test a_file_let_go_of_over_a_folder_is_moved_into_it ... ok
+test a_drag_let_go_of_as_soon_as_it_began_is_taken_for_a_slip ... ok
+test a_folder_in_the_sidebar_is_copied_by_dragging_and_never_moved ... ok
+test a_folder_is_not_put_into_itself_or_into_anything_inside_it ... ok
+test a_place_in_the_sidebar_takes_what_is_let_go_of_over_it ... ok
+test a_folder_that_is_being_carried_is_not_somewhere_to_put_the_rest ... ok
+test a_press_that_does_not_move_is_still_a_click ... ok
+test a_press_straight_after_a_drag_is_not_the_second_click_of_two ... ok
+test a_folder_the_window_layer_names_stays_put_and_so_does_one_that_holds_it ... ok
+test a_row_taken_out_of_the_selection_with_ctrl_is_not_dragged ... ok
+test a_step_of_the_address_bar_takes_what_is_let_go_of_over_it ... ok
+test a_press_on_one_of_several_selected_rows_keeps_them_until_the_button_comes_up ... ok
+test another_button_during_a_drag_lets_go_of_it_and_does_nothing_else ... ok
+test ctrl_makes_it_a_copy_and_shift_a_move_whenever_they_are_pressed ... ok
+test ctrl_on_a_selected_row_takes_it_out_when_the_button_comes_up_and_not_before ... ok
+test esc_lets_go_of_it_and_no_other_key_reaches_the_list ... ok
+test everything_selected_is_carried_when_one_of_them_is_dragged ... ok
+test files_are_not_taken_while_an_operation_runs_or_into_a_folder_that_was_not_read ... ok
+test files_let_go_of_from_another_program_are_copied_into_the_folder_on_screen ... ok
+test files_taken_away_again_without_being_let_go_of_leave_nothing_behind ... ok
+test held_at_the_bottom_of_a_long_list_a_drag_scrolls_it_to_folders_that_were_off_screen ... ok
+test let_go_of_anywhere_that_is_not_a_folder_nothing_happens ... ok
+test moving_further_than_a_hand_shakes_with_the_button_down_begins_a_drag ... ok
+test opening_a_folder_with_two_clicks_does_not_leave_a_drag_behind ... ok
+test losing_the_window_lets_go_of_it_without_putting_it_down ... ok
+test the_label_stays_inside_the_window ... ok
+test the_folder_things_are_already_in_is_not_somewhere_to_put_them ... ok
+test the_folder_that_would_take_it_is_lit_and_a_label_says_what_letting_go_would_do ... ok
+test rows_that_change_under_a_drag_end_it ... ok
+test what_is_already_in_this_folder_is_not_copied_beside_itself ... ok
+test the_scrolling_stops_at_either_end_and_away_from_the_edges ... ok
+test while_an_operation_runs_a_drop_is_refused_and_says_why ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/driver.rs (target/debug/build/sift-core/353e9e6d33b7a5a4/out/driver-353e9e6d33b7a5a4)
+
+running 10 tests
+test a_backend_with_a_long_queue_does_not_starve_the_others ... ok
+test a_backend_that_never_runs_dry_costs_a_bounded_amount_per_frame ... ok
+test an_effect_nobody_claims_is_answered_with_a_typed_failure ... ok
+test an_effect_goes_to_the_first_backend_that_claims_it ... ok
+test during_a_drag_the_pointer_says_whether_it_can_be_let_go_of_here ... ok
+test input_is_read_against_the_frame_that_was_drawn ... ok
+test quitting_is_the_one_effect_the_driver_keeps ... ok
+test pasted_text_lands_in_the_field_that_has_the_keyboard ... ok
+test starting_asks_for_the_first_listing_and_pumping_delivers_it ... ok
+test the_pointer_shape_follows_what_is_under_it ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fileops.rs (target/debug/build/sift-core/c0c6e58a9ca89e16/out/fileops-c0c6e58a9ca89e16)
+
+running 41 tests
+test a_clipboard_with_no_files_or_no_answer_is_said_and_starts_nothing ... ok
+test a_failed_rename_says_why ... ok
+test a_folder_read_again_arrives_already_filtered ... ok
+test a_filter_stays_on_after_an_operation_unless_it_would_hide_the_result ... ok
+test a_delete_that_was_never_put_to_the_system_changes_nothing ... ok
+test a_filter_that_would_hide_a_new_folder_is_not_sent_with_the_reload ... ok
+test a_folder_that_could_not_be_made_is_said ... ok
+test a_key_with_nothing_to_act_on_stays_quiet_while_an_operation_runs ... ok
+test a_message_too_long_for_its_corner_is_given_the_whole_bar ... ok
+test a_long_name_is_shortened_in_what_is_said_and_whole_in_the_log ... ok
+test a_move_that_did_not_finish_leaves_the_clipboard_alone ... ok
+test a_name_being_typed_is_given_up_when_its_row_is_no_longer_shown ... ok
+test a_name_being_typed_stays_over_its_row_when_the_order_changes ... ok
+test a_paste_lands_in_the_folder_it_was_asked_for_in ... ok
+test a_name_that_cannot_be_used_is_said_and_the_field_stays_open ... ok
+test a_new_folder_is_asked_for_and_then_named_where_it_stands ... ok
+test a_paste_event_in_the_list_is_a_paste_of_files ... ok
+test an_answer_about_another_operation_is_not_taken_for_this_one ... ok
+test a_second_operation_waits_for_the_first_and_says_so ... ok
+test copy_without_a_selection_asks_for_nothing ... ok
+test delete_does_nothing_without_a_selection ... ok
+test clicking_away_from_a_name_keeps_it_and_does_nothing_else ... ok
+test delete_sends_what_is_selected_to_the_recycle_bin ... ok
+test copy_and_cut_put_the_selection_on_the_clipboard ... ok
+test escape_or_an_unchanged_name_asks_for_nothing ... ok
+test f2_types_over_the_name_and_leaves_the_extension_alone ... ok
+test escape_reaches_a_running_operation_after_the_selection ... ok
+test how_a_copy_ended_is_said_in_one_line ... ok
+test pasted_text_goes_into_the_name_being_typed ... ok
+test pasting_what_was_cut_moves_it_and_then_takes_it_off_the_clipboard ... ok
+test only_a_copy_or_a_move_is_offered_to_be_stopped ... ok
+test progress_is_a_line_along_the_status_bar_as_long_as_what_is_done ... ok
+test starting_an_operation_takes_the_status_bar_over ... ok
+test the_list_is_not_read_again_under_someone_who_is_typing ... ok
+test the_name_being_typed_is_drawn_over_its_row ... ok
+test paste_copies_what_the_clipboard_holds_into_the_folder_on_screen ... ok
+test the_notice_that_something_is_running_goes_when_that_is_no_longer_so ... ok
+test the_state_as_text_names_a_rename_and_a_running_operation ... ok
+test the_status_bar_has_a_stop_button_for_as_long_as_there_is_something_to_stop ... ok
+test what_the_recycle_bin_did_not_take_is_said_and_never_called_a_success ... ok
+test everything_a_large_paste_made_is_selected_in_one_pass ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/menu.rs (target/debug/build/sift-core/acdef91a2f6712d5/out/menu-acdef91a2f6712d5)
+
+running 28 tests
+test a_folder_that_arrives_under_an_open_menu_closes_it ... ok
+test a_right_click_elsewhere_moves_the_menu_there ... ok
+test a_long_folder_name_is_cut_short_in_the_entry_that_names_it ... ok
+test a_right_click_on_a_row_selects_it_and_offers_what_can_be_done_with_it ... ok
+test a_folder_that_fills_the_window_has_no_empty_part_and_a_row_offers_what_the_folder_needs ... ok
+test a_right_click_inside_a_selection_keeps_it_and_is_about_the_row_pointed_at ... ok
+test a_right_click_on_the_empty_part_of_the_list_is_about_the_folder ... ok
+test a_right_click_outside_the_list_opens_nothing_and_does_nothing ... ok
+test a_right_click_while_a_name_is_being_typed_keeps_the_name_and_opens_no_menu ... ok
+test cut_copy_and_copy_path_from_the_menu_ask_what_their_keys_ask ... ok
+test either_button_chooses_an_entry ... ok
+test it_is_as_wide_as_its_longest_title_and_its_longest_key_together ... ok
+test an_entry_that_cannot_be_chosen_is_greyed_does_nothing_when_clicked_and_comes_back ... ok
+test escape_closes_it_and_a_click_elsewhere_closes_it_and_is_a_click_there ... ok
+test it_closes_when_the_rows_under_it_change ... ok
+test it_opens_at_the_pointer_and_is_moved_back_to_stay_inside_the_window ... ok
+test no_key_reaches_the_list_under_an_open_menu ... ok
+test open_from_the_menu_opens_the_row_that_was_pointed_at ... ok
+test open_with_is_offered_for_a_file_and_greyed_for_a_folder ... ok
+test on_a_row_paste_names_the_folder_it_pastes_into_which_is_the_one_on_screen ... ok
+test properties_is_about_the_row_in_a_rows_menu_and_about_the_folder_in_the_folders ... ok
+test rename_from_the_menu_names_the_row_that_was_pointed_at ... ok
+test the_menu_is_drawn_with_every_title_and_the_key_that_does_the_same ... ok
+test the_pointer_and_the_keys_move_one_highlight ... ok
+test the_palette_and_the_menu_are_never_open_together ... ok
+test the_arrows_walk_the_entries_that_can_be_chosen_and_enter_chooses_one ... ok
+test up_from_nothing_is_the_last_entry ... ok
+test the_wheel_does_not_move_the_list_under_a_menu ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/profile.rs (target/debug/build/sift-core/94b3c132161fa0d8/out/profile-94b3c132161fa0d8)
+
+running 7 tests
+test an_unknown_kind_or_bad_text_is_an_error_not_a_guess ... ok
+test an_unknown_section_is_skipped_whole ... ok
+test the_decoder_agrees_with_the_writers_own_account_line_for_line ... ok
+test extension_kinds_match_the_engines_table ... ok
+test the_profile_becomes_a_listing_with_its_metadata_applied ... ok
+test every_way_of_damaging_the_file_is_rejected_with_a_reason ... ok
+test flipping_any_single_byte_never_panics ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/watch.rs (target/debug/build/sift-core/74b0152386de1cf6/out/watch-74b0152386de1cf6)
+
+running 10 tests
+test a_change_in_a_folder_that_is_not_on_screen_is_not_read ... ok
+test a_change_that_takes_the_selected_file_takes_the_selection_with_it ... ok
+test a_change_reads_the_folder_again_and_keeps_the_selection_that_is_still_there ... ok
+test a_change_under_a_filter_keeps_the_filter ... ok
+test a_watch_that_failed_is_logged_not_shown_and_refreshing_by_hand_still_works ... ok
+test a_change_waits_for_the_keyboard_like_a_list_left_out_of_date_by_an_operation ... ok
+test changes_that_arrive_while_a_reading_is_on_its_way_collapse_into_one_more ... ok
+test through_the_driver_a_backend_is_asked_and_its_news_is_read_in ... ok
+test too_many_changes_is_a_full_reading_and_is_logged_as_one ... ok
+test the_folder_on_screen_is_the_one_asked_to_be_watched ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/sift-fs/82eaee53c166759b/out/sift_fs-82eaee53c166759b)
+
+running 4 tests
+test operations::tests::a_report_alone_is_handed_on_at_once ... ok
+test operations::tests::reports_waiting_behind_one_another_collapse_into_the_last ... ok
+test operations::tests::reports_on_different_operations_are_not_merged ... ok
+test operations::tests::the_answer_is_never_swallowed_or_overtaken ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fs.rs (target/debug/build/sift-fs/a3d9de54899c13d3/out/fs-a3d9de54899c13d3)
+
+running 14 tests
+test a_folder_without_permission_is_access_denied ... ok
+test a_name_that_is_not_unicode_can_still_be_opened ... ok
+test a_listing_reports_names_kinds_sizes_and_times ... ok
+test a_load_runs_off_thread_and_comes_back_as_an_event ... ok
+test a_newer_load_cancels_the_one_before_it ... ok
+test a_reorder_runs_off_thread_too ... ok
+test effects_that_need_an_operating_system_are_handed_back ... ok
+test an_empty_directory_is_an_empty_listing_not_an_error ... ok
+test a_scanner_that_panics_becomes_an_error_event_and_the_workers_carry_on ... ok
+test dot_files_are_hidden_and_links_show_what_they_point_at ... ok
+test stuck_scans_are_bounded_and_the_overflow_is_refused_not_queued ... ok
+test what_cannot_be_listed_says_which_way_it_failed ... ok
+test the_application_browses_a_real_directory_through_the_workers ... ok
+test ten_thousand_entries_scan_completely ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests/operations.rs (target/debug/build/sift-fs/a91d8d8311960b0e/out/operations-a91d8d8311960b0e)
+
+running 8 tests
+test a_panic_inside_an_operation_is_its_answer ... ok
+test a_stop_for_another_operation_or_a_finished_one_does_nothing ... ok
+test an_operation_reports_as_it_goes_and_answers_exactly_once ... ok
+test effects_that_are_not_file_operations_are_handed_back ... ok
+test stopping_reaches_the_operation_it_names ... ok
+test two_operations_each_answer_under_their_own_number ... ok
+test dropping_the_backend_stops_what_is_running_and_waits_for_it ... ok
+test an_operation_that_will_not_stop_is_not_waited_for_for_ever ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/ops.rs (target/debug/build/sift-fs/05a4c6e5f96a45a1/out/ops-05a4c6e5f96a45a1)
+
+running 32 tests
+test a_change_of_case_does_not_replace_a_different_file ... ok
+test a_copied_file_has_the_contents_and_the_date_and_the_original_stays ... ok
+test a_copy_to_somewhere_that_is_not_a_folder_fails_before_it_starts ... ok
+test a_copy_made_beside_the_original_is_called_a_copy ... ok
+test a_copy_that_meets_its_own_name_keeps_both ... ok
+test a_folder_cannot_be_copied_or_moved_into_itself ... ok
+test a_move_that_meets_its_own_name_keeps_both ... ok
+test a_copied_folder_has_everything_that_was_inside ... ok
+test a_move_to_another_drive_copies_and_then_removes_the_original ... ok
+test a_new_folder_is_not_made_with_a_name_that_cannot_be_used ... ok
+test a_move_to_another_drive_that_meets_its_own_name_keeps_both ... ok
+test a_new_folder_takes_its_name_or_the_next_free_one ... ok
+test a_move_within_a_drive_takes_the_original_away ... ok
+test moving_something_to_the_folder_it_is_in_does_nothing ... ok
+test a_rename_may_change_nothing_but_the_case ... ok
+test a_read_only_file_is_copied_and_the_copy_is_read_only ... ok
+test on_unix::a_copy_is_as_private_as_its_original_and_cannot_run_as_someone_else ... ok
+test on_unix::a_name_that_is_not_text_is_copied_under_exactly_that_name ... ok
+test on_unix::a_folder_nobody_may_write_to_is_still_copied_whole ... ok
+test on_unix::a_file_that_cannot_be_read_fails_alone_and_a_move_then_keeps_the_original ... ok
+test on_unix::under_windows_rules_a_name_it_would_misread_is_left_alone ... ok
+test on_unix::a_folder_holding_such_a_name_is_copied_without_it_and_is_never_moved_away_from_it ... ok
+test one_item_that_is_missing_does_not_stop_the_others ... ok
+test on_unix::links_are_copied_as_links_and_never_followed ... ok
+test renaming_gives_the_new_name_and_keeps_the_contents ... ok
+test renaming_to_the_same_name_does_nothing_and_a_bad_name_is_not_tried ... ok
+test stopping_before_the_first_item_does_nothing_at_all ... ok
+test the_fallback_rename_refuses_to_replace ... ok
+test stopping_a_move_to_another_drive_keeps_every_original ... ok
+test renaming_onto_a_name_that_is_taken_is_refused_and_both_survive ... ok
+test what_was_not_copied_is_not_removed ... ok
+test stopping_part_way_through_a_file_leaves_no_half_file_behind ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/sift-resgen/48735ec9c5c608ba/out/resgen-48735ec9c5c608ba)
+
+running 6 tests
+test ico::tests::a_png_is_not_an_ico_and_says_so ... ok
+test ico::tests::a_stub_shorter_than_the_header_does_not_panic ... ok
+test ico::tests::a_truncated_entry_is_an_error_not_a_slice_past_the_end ... ok
+test ico::tests::a_zero_dimension_means_256_and_is_preserved_through_a_round_trip ... ok
+test ico::tests::an_empty_directory_is_rejected ... ok
+test ico::tests::every_image_is_returned_with_its_own_dimensions_and_bytes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/res_format.rs (target/debug/build/sift-resgen/e6185de568f76d4d/out/res_format-e6185de568f76d4d)
+
+running 13 tests
+test a_group_icon_names_every_image_and_encodes_256_as_zero ... ok
+test a_language_can_differ_from_the_default ... ok
+test a_record_is_data_then_a_header_and_header_size_includes_the_prefix ... ok
+test an_empty_list_still_produces_the_null_entry ... ok
+test an_icon_that_cannot_be_read_is_an_error_not_an_executable_without_one ... ok
+test every_record_in_a_mixed_file_stays_aligned_and_complete ... ok
+test an_executables_resources_are_its_images_then_group_manifest_and_version ... ok
+test even_length_data_is_not_padded ... ok
+test numeric_ids_are_not_written_as_strings ... ok
+test ordinals_use_the_0xffff_sentinel_not_a_string ... ok
+test output_matches_the_checked_in_expectation ... ok
+test the_version_block_is_deterministic ... ok
+test the_version_block_is_walkable_and_reports_the_version_it_was_given ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sift_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sift_fs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests resgen
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== nodeps: clippy, everything it has to say ===
+    Checking sift-core v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/core)
+    Checking sift-resgen v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/resgen)
+    Checking sift-fs v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/fs)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.68s
+=== nodeps: clippy, enforced ===
+    Checking sift-core v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/core)
+    Checking sift-resgen v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/resgen)
+    Checking sift-fs v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/fs)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.11s
+=== outer: lockfile --locked ===
+=== outer: clippy, everything it has to say ===
+    Checking sift-core v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/core)
+   Compiling sift-resgen v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/resgen)
+   Compiling sift-platform v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/platform)
+   Compiling sift-native v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native)
+    Checking sift-render-egui v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/render-egui)
+    Checking sift-fs v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/fs)
+    Checking sift-bench v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.17s
+=== outer: clippy, enforced ===
+   Compiling sift-platform v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/platform)
+    Checking sift-render-egui v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/render-egui)
+   Compiling sift-native v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native)
+    Checking sift-bench v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.45s
+=== outer: test ===
+   Compiling sift-core v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/core)
+   Compiling sift-platform v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/platform)
+   Compiling sift-native v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native)
+   Compiling sift-render-egui v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/render-egui)
+   Compiling sift-fs v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/fs)
+   Compiling sift-bench v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/bench)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.33s
+     Running unittests src/main.rs (target/debug/build/sift-bench/c4ae4dd7e91a0131/out/sift_bench-c4ae4dd7e91a0131)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/sift-native/4aada5decdc00078/out/sift-4aada5decdc00078)
+
+running 12 tests
+test cli::tests::a_folder_name_that_is_not_unicode_is_passed_through_untouched ... ok
+test cli::tests::a_folder_whose_name_looks_like_an_option_can_still_be_opened ... ok
+test cli::tests::a_profile_that_cannot_be_used_says_why ... ok
+test cli::tests::dump_names_the_folder_itself_however_roundabout_the_way_it_was_asked_for ... ok
+test cli::tests::dump_reports_a_folder_that_cannot_be_listed ... ok
+test cli::tests::mistakes_are_named_rather_than_guessed_at ... ok
+test cli::tests::the_arguments_are_read_in_any_order ... ok
+test cli::tests::the_clock_reads_a_plausible_time ... ok
+test cli::tests::the_shipped_fixture_loads_as_a_profile ... ok
+test tests::the_reason_the_window_did_not_open_is_passed_on_whole ... ok
+test cli::tests::the_start_folder_is_what_was_asked_for_or_else_home ... ok
+test cli::tests::dump_lists_a_real_folder_through_the_workers ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/end_to_end.rs (target/debug/build/sift-native/60cf5d66adbeeafb/out/end_to_end-60cf5d66adbeeafb)
+
+running 2 tests
+test off_windows_the_clipboard_and_the_recycle_bin_are_refused_and_nothing_is_touched ... ok
+test a_folder_is_made_named_and_renamed_on_the_disk ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/sift-platform/25366a77c77e0e5d/out/sift_platform-25366a77c77e0e5d)
+
+running 4 tests
+test watcher::tests::a_burst_is_due_when_it_has_been_quiet_long_enough ... ok
+test watcher::tests::an_overflow_anywhere_in_a_burst_marks_the_whole_report ... ok
+test watcher::tests::the_wait_for_a_burst_is_the_nearer_of_its_two_deadlines ... ok
+test watcher::tests::a_burst_that_never_goes_quiet_is_due_at_its_limit ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/bin_settings.rs (target/debug/build/sift-platform/cf4f262cca2e928a/out/bin_settings-cf4f262cca2e928a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/desktop.rs (target/debug/build/sift-platform/26894c81d628763a/out/desktop-26894c81d628763a)
+
+running 1 test
+test off_windows_every_operation_says_it_is_unsupported ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runner.rs (target/debug/build/sift-platform/395677654a03c30e/out/runner-395677654a03c30e)
+
+running 11 tests
+test a_panic_inside_a_system_call_is_reported_not_swallowed ... ok
+test deleting_and_the_clipboard_s_files_are_answered_each_with_their_own_event ... ok
+test each_request_is_answered_with_its_own_kind_of_event_and_wakes_the_window ... ok
+test deleting_and_copying_reach_the_system_through_the_driver ... ok
+test off_windows_the_real_system_says_it_is_unsupported ... ok
+test past_the_limit_new_requests_are_refused_rather_than_piled_up ... ok
+test the_application_reaches_the_system_through_the_driver ... ok
+test the_sidebar_places_exist ... ok
+test a_call_that_hangs_holds_up_nothing_else ... ok
+test dropping_the_runner_with_a_call_in_progress_is_harmless ... ok
+test effects_it_does_not_perform_are_handed_back_untouched ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/watcher.rs (target/debug/build/sift-platform/19008a9a5332077d/out/watcher-19008a9a5332077d)
+
+running 8 tests
+test a_folder_that_cannot_be_watched_is_answered_at_once ... ok
+test an_overflow_is_a_report_with_many_set ... ok
+test a_failed_wait_is_reported_once_and_the_watch_is_over ... ok
+test asking_for_the_folder_already_watched_opens_no_second_watch ... ok
+test effects_that_are_not_a_watch_are_handed_back ... ok
+test a_burst_of_changes_is_one_report ... ok
+test a_change_is_reported_once_the_burst_goes_quiet ... ok
+test asking_for_another_folder_stops_the_watch_there_was ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running unittests src/lib.rs (target/debug/build/sift-render-egui/0f1db570d567acc8/out/sift_render_egui-0f1db570d567acc8)
+
+running 21 tests
+test input::tests::a_paste_that_was_answered_is_not_delivered_twice ... ok
+test input::tests::a_release_with_no_sign_of_ctrl_is_ignored ... ok
+test input::tests::alt_gr_still_types ... ok
+test input::tests::an_input_method_commit_is_text ... ok
+test input::tests::a_paste_the_window_layer_swallowed_is_noticed_when_the_key_comes_up ... ok
+test input::tests::an_alt_chord_does_not_also_type_its_letter ... ok
+test input::tests::key_releases_and_unknown_keys_are_not_forwarded ... ok
+test input::tests::losing_the_window_forgets_a_chord_in_progress ... ok
+test input::tests::letting_go_of_ctrl_first_is_still_a_paste ... ok
+test input::tests::losing_focus_lets_go_of_a_drag_without_a_release_and_clears_the_hover ... ok
+test input::tests::one_wheel_notch_is_three_rows_and_up_reveals_what_is_above ... ok
+test input::tests::swallowed_copy_and_cut_become_their_chords_again ... ok
+test input::tests::repeats_are_marked ... ok
+test input::tests::paste_carries_the_text_the_window_layer_already_read ... ok
+test input::tests::shift_insert_is_the_same_paste ... ok
+test input::tests::the_reconstructed_copy_path_chord_resolves_to_the_command ... ok
+test input::tests::text_is_only_dropped_when_it_directly_follows_the_alt_key_press ... ok
+test input::tests::the_chord_it_stands_up_is_the_one_the_registry_binds_to_paste ... ok
+test input::tests::the_pointer_is_reported_in_order ... ok
+test input::tests::typing_a_v_is_not_a_paste ... ok
+test input::tests::typing_arrives_as_a_key_and_its_text ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/headless.rs (target/debug/build/sift-render-egui/4d8c6610447cb2df/out/headless-4d8c6610447cb2df)
+
+running 35 tests
+test a_click_selects_and_a_double_click_opens ... ok
+test a_blinking_caret_asks_for_a_repaint_at_its_next_flip ... ok
+test a_caret_costs_one_frame_per_blink ... ok
+test a_change_of_display_scale_forgets_the_old_widths ... ok
+test a_drag_held_at_the_bottom_of_the_list_keeps_the_frames_coming_and_the_list_moving ... ok
+test a_drag_reaches_the_core_and_letting_go_over_a_folder_asks_for_the_move ... ok
+test a_frame_draws_the_listing_as_shapes_and_nothing_else ... ok
+test a_new_window_size_reaches_the_layout ... ok
+test a_right_click_reaches_the_core_and_the_menu_it_opens_is_drawn_and_answers ... ok
+test a_paste_the_window_layer_did_report_is_not_delivered_twice ... ok
+test an_idle_window_is_not_asked_to_repaint ... ok
+test copying_cutting_and_deleting_reach_the_system_as_files ... ok
+test ctrl_pressed_during_a_drag_makes_it_a_copy_without_the_pointer_moving ... ok
+test ctrl_v_with_only_files_on_the_clipboard_still_pastes ... ok
+test egui_does_not_zoom_behind_the_registry ... ok
+test a_trail_with_room_is_drawn_whole_at_every_display_scale ... ok
+test files_carried_over_the_window_and_away_again_leave_nothing_behind ... ok
+test files_let_go_of_from_another_program_are_copied_into_the_folder_on_screen ... ok
+test every_character_the_interface_draws_exists_in_the_font ... ok
+test frame_times_are_recorded_for_the_diagnostics_panel ... ok
+test keys_reach_the_command_registry ... ok
+test losing_the_window_during_a_drag_moves_nothing ... ok
+test paste_arrives_from_the_window_layer_and_lands_in_the_field ... ok
+test quitting_closes_the_window ... ok
+test text_is_clipped_to_the_cell_it_belongs_to ... ok
+test the_pointer_becomes_an_i_beam_over_the_address_bar ... ok
+test the_report_counts_what_was_drawn ... ok
+test the_swallowed_copy_shortcut_still_copies_the_path ... ok
+test the_wheel_scrolls_three_rows_a_notch ... ok
+test typing_in_the_filter_narrows_the_list ... ok
+test what_is_held_when_the_button_comes_up_is_what_counts ... ok
+test widths_come_from_the_font_and_are_remembered ... ok
+test a_narrow_window_does_not_cut_into_a_size_a_date_or_a_kind ... ok
+test a_folder_keeps_its_whole_name_in_the_address_bar ... ok
+test the_address_bar_names_every_drive_at_every_display_scale ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.67s
+
+   Doc-tests sift_platform
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests sift_render_egui
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.10s
+=== sift ../assets --profile tests/fixtures/acme.bin --dump ===
+dir: /home/runner/work/Sift-File-Manager/Sift-File-Manager/assets
+load: idle
+rows: 15 of 15 | sort: Name asc | filter: "" | hidden: not shown
+selection: 0 [] lead None anchor None
+mode: browse
+history: back 0 forward 0
+scroll: 0
+status: none
+summary: 0 folders · 15 files · 1.4 MB
+listed in 0.3 ms
+Image        36 KB  just now     apple-touch-180.png
+Image       1.7 KB  just now     icon-16.png
+Image       2.1 KB  just now     icon-20.png
+Image       2.6 KB  just now     icon-24.png
+Image       3.6 KB  just now     icon-32.png
+Image       4.8 KB  just now     icon-40.png
+Image       6.2 KB  just now     icon-48.png
+Image       9.3 KB  just now     icon-64.png
+Image        27 KB  just now     icon-128.png
+Image        80 KB  just now     icon-256.png
+Image       249 KB  just now     icon-512.png
+Doc         3.0 KB  just now     README.md
+Image       684 KB  just now     sift-icon-1024.png
+Image       132 KB  just now     sift-icon-source.jpg
+Image       187 KB  just now     sift.ico
+=== a folder that does not exist: exit 1, and the message names it ===
+sift: /home/runner/work/Sift-File-Manager/Sift-File-Manager/native/no-such-folder does not exist
+=== node --test test/native-e2e.test.mjs (debug sift) ===
+TAP version 13
+# Subtest: tags and folder colours from the engine database reach the native listing
+ok 1 - tags and folder colours from the engine database reach the native listing
+  ---
+  duration_ms: 74.709578
+  type: 'test'
+  ...
+# Subtest: a folder that does not exist is an error with a reason, not an empty listing
+ok 2 - a folder that does not exist is an error with a reason, not an empty listing
+  ---
+  duration_ms: 3.402375
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 149.694753
+=== sift-bench --check ===
+   Compiling sift-core v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/nodeps/core)
+   Compiling sift-render-egui v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/render-egui)
+   Compiling sift-bench v1.11.0 (/home/runner/work/Sift-File-Manager/Sift-File-Manager/native/bench)
+    Finished `release` profile [optimized] target(s) in 7.95s
+     Running `target/release/sift-bench --check`
+sift-bench: CPU cost of a frame, no window, no GPU
+window 1180x720 logical px; 400 frames a run, 3 runs of each condition, the fastest shown; build: release
+
+1000 entries (23 rows on screen)
+    load    0.97 ms (one run: scan from memory, format every row, first sort)
+    sort    0.06 to 0.18 ms over 5 runs
+    filter  0.04 to 0.19 ms over 4 runs
+    key     median 0.48 µs, p99 0.55 µs, max 1.12 µs over 2000 presses (one cursor key, nothing drawn)
+                     frame (ms)              tessellate (ms)              both (ms)       
+                median     p99     max    median     p99     max    median     p99     max   shapes
+    idle         0.030   0.039   0.043     0.042   0.052   0.058     0.073   0.086   0.089      242
+    scrolling    0.037   0.047   0.063     0.047   0.058   0.079     0.084   0.098   0.135      242
+    paging       0.081   0.093   0.104     0.051   0.061   0.107     0.132   0.150   0.191      242
+
+10000 entries (23 rows on screen)
+    load    8.74 ms (one run: scan from memory, format every row, first sort)
+    sort    0.76 to 2.36 ms over 5 runs
+    filter  0.35 to 2.40 ms over 4 runs
+    key     median 0.45 µs, p99 0.49 µs, max 8.09 µs over 2000 presses (one cursor key, nothing drawn)
+                     frame (ms)              tessellate (ms)              both (ms)       
+                median     p99     max    median     p99     max    median     p99     max   shapes
+    idle         0.030   0.039   0.051     0.043   0.052   0.062     0.073   0.084   0.094      242
+    scrolling    0.037   0.047   0.056     0.047   0.059   0.067     0.085   0.100   0.104      242
+    paging       0.083   0.097   0.115     0.052   0.063   0.106     0.135   0.155   0.181      242
+
+100000 entries (23 rows on screen)
+    load    93.70 ms (one run: scan from memory, format every row, first sort)
+    sort    10.08 to 27.26 ms over 5 runs
+    filter  3.03 to 27.57 ms over 4 runs
+    key     median 0.47 µs, p99 0.51 µs, max 16.04 µs over 2000 presses (one cursor key, nothing drawn)
+                     frame (ms)              tessellate (ms)              both (ms)       
+                median     p99     max    median     p99     max    median     p99     max   shapes
+    idle         0.030   0.038   0.045     0.042   0.051   0.061     0.072   0.081   0.094      242
+    scrolling    0.037   0.047   0.053     0.047   0.057   0.063     0.084   0.095   0.104      242
+    paging       0.082   0.095   0.114     0.051   0.062   0.071     0.134   0.152   0.176      242
+
+not measured: GPU upload and present. That needs a device.
+
+does it cost more when the listing is longer? (median of the fastest run, 1000 against 100000 entries)
+    key press          0.0005 ms against   0.0005 ms, limit  0.0214 ms: no
+    idle frame         0.0303 ms against   0.0301 ms, limit  0.1409 ms: no
+    scrolling frame    0.0373 ms against   0.0370 ms, limit  0.1619 ms: no
+    paging frame       0.0805 ms against   0.0825 ms, limit  0.2916 ms: no
+
+worst p99 of frame + tessellate across every size, condition and run: 0.169 ms, 2.1 % of an 8 ms frame.
+The rest of that budget is the GPU's, and this harness does not measure it.
+=== results ===
+  nodeps     success
+  outer      success
+  smoke      success
+  e2e        success
+  bench      success
+every step passed
