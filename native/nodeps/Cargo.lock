@@ -4,15 +4,15 @@ version = 4
 
 [[package]]
 name = "sift-core"
-version = "1.10.0"
+version = "1.11.0"
 
 [[package]]
 name = "sift-fs"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "sift-core",
 ]
 
 [[package]]
 name = "sift-resgen"
-version = "1.10.0"
+version = "1.11.0"

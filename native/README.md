@@ -38,8 +38,9 @@ apps and in the Start menu
 ([NATIVE.md](../docs/NATIVE.md#the-setup-program) has that, and everything else
 the change brought and gave up).
 
-The latest release is 1.10.0, which changes the native shell and nothing
-else: the folder on screen is watched and read again by itself. 1.9.0
+The latest release is 1.11.0, which changes the web app and nothing here:
+the window it installs is 1.10.0's. 1.10.0 changed the native shell and
+nothing else: the folder on screen is watched and read again by itself. 1.9.0
 changed the web app and nothing here: the window it installs is 1.8.0's.
 1.8.0 was the first with *Open with…* and *Properties* in
 the right-click menu. 1.7.0 changed the web app and the documents: the
